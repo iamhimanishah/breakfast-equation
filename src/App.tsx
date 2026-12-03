@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Mascot, MOODS, type Mood } from './components/Mascot'
+import { Mascot } from './components/Mascot'
+import { MOODS, type Mood } from './components/mascot-moods'
 import { ProgressRing } from './components/ProgressRing'
 import './styles/app.css'
 

@@ -47,6 +47,9 @@ export function ProgressRing({
       </svg>
       <figcaption>
         <strong>{label}</strong>
+        <span className="visually-hidden">
+          {`, ${Math.round(value * 100)}% of target${met ? ', target met' : ''}. `}
+        </span>
         {detail && <span>{detail}</span>}
       </figcaption>
     </figure>
