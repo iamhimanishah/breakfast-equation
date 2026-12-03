@@ -53,11 +53,11 @@ a {
 }
 
 .mascot {
-  animation: bob 3s ease-in-out infinite;
+  animation: bob 3s ease-in-out 3;
 }
 
 .mascot-champion {
-  animation: bounce 0.9s ease-in-out infinite;
+  animation: bounce 0.9s ease-in-out 4;
 }
 
 @keyframes bob {
@@ -98,7 +98,7 @@ a {
 
 .soon {
   font-size: 0.9rem;
-  color: var(--pink);
+  color: var(--pink-text);
   margin: 0.9rem 0 0;
 }
 
