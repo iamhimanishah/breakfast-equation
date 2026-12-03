@@ -30,13 +30,21 @@ Superpowers owns the process. Agent Skills supplies specialist depth inside it.
 | Anything new | `brainstorming` (design doc in `docs/superpowers/specs/`, approved before any code) |
 | Plan | `writing-plans` (plans in `docs/superpowers/plans/`) |
 | Build | `subagent-driven-development` or `executing-plans`, with `test-driven-development` (Superpowers' version; Agent Skills' copy was left out to avoid a name clash) |
-| UI work | `frontend-ui-engineering`, `accessibility-engineering` |
+| Stress-test a plan | `grill-me` / `grilling` (on request: "grill me") |
+| UI work | `frontend-design` for the look, `frontend-ui-engineering` for the build, `accessibility-engineering` |
 | Worker and API keys | `security-and-hardening`, `api-and-interface-design` |
 | Bundle size, USDA data | `performance-optimization` |
 | Pages deploy, GitHub Actions | `ci-cd-and-automation`, `shipping-and-launch` |
 | Bugs | `systematic-debugging` |
-| Review | `requesting-code-review`, plus `code-review-and-quality` |
+| Review | `requesting-code-review`, plus `code-review-and-quality`; `code-simplification` to tidy |
 | Done | `verification-before-completion`, then `finishing-a-development-branch` |
+| Long session | `handoff` (on request) before starting a fresh context |
+
+While writing any code, follow `karpathy-guidelines`: change only what the task needs, no speculative abstractions, and say your assumptions.
+
+## Git guardrails
+
+`.claude/settings.json` asks for approval before `git push`, `gh pr create` and `gh pr merge`. `.claude/hooks/block-dangerous-git.sh` blocks force pushes, `reset --hard`, `clean -f`, `branch -D`, and `checkout .` / `restore .` outright. The hook needs `jq`.
 
 Agent Skills slash commands (`/spec`, `/plan`, `/build`, ...) are in `.claude/commands/`. Prefer the Superpowers flow for spec and plan so there is one source of truth; use `/review`, `/a11y`, `/webperf`, `/ship` freely. Reviewer personas are in `.claude/agents/`.
 
@@ -44,6 +52,9 @@ Agent Skills slash commands (`/spec`, `/plan`, `/build`, ...) are in `.claude/co
 
 - `obra/superpowers` at 22f0b46 (MIT, `.claude/licenses/superpowers-LICENSE`)
 - `addyosmani/agent-skills` at 57d90c8 (MIT, `.claude/licenses/agent-skills-LICENSE`)
+- `mattpocock/skills` at 58af1d7: `grill-me`, `grilling`, `handoff`, and the git guardrail hook (MIT, `.claude/licenses/mattpocock-skills-LICENSE`)
+- `forrestchang/andrej-karpathy-skills` at 2c60614: `karpathy-guidelines` (MIT, stated in the skill)
+- `anthropics/skills` at 6e83444: `frontend-design` (Apache 2.0, license inside the skill folder)
 
-To update, re-copy `skills/` from each repo. Or install the plugins in your own Claude Code instead and delete `.claude/skills/`:
+To update, re-copy the skill folders from each repo. Or install the plugins in your own Claude Code instead and delete `.claude/skills/`:
 `/plugin install superpowers@claude-plugins-official` and `/plugin marketplace add addyosmani/agent-skills` then `/plugin install agent-skills@addy-agent-skills`.
