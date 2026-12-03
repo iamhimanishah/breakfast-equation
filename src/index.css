@@ -1,0 +1,110 @@
+/* Theme tokens: the Breakfast Equation blueberry palette. */
+:root {
+  --berry-deep: #2e3a87;
+  --berry: #4b5fd6;
+  --bloom: #a8b2f0;
+  --bloom-soft: #e6e9fb;
+  --pink: #e0607e;
+  --leaf: #4caf7a;
+  --cream: #fff8ee;
+  --ink: #1e1b2e;
+  --ink-soft: #5a5670;
+  --card: #ffffff;
+
+  --font-display: 'Fredoka', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+
+  --radius: 20px;
+  --radius-sm: 12px;
+  --shadow: 0 6px 0 rgba(46, 58, 135, 0.12), 0 12px 32px rgba(46, 58, 135, 0.08);
+
+  color-scheme: light;
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--cream);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  color: var(--berry-deep);
+  margin: 0;
+  line-height: 1.15;
+}
+
+p {
+  line-height: 1.55;
+}
+
+button {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.05rem;
+  border: none;
+  border-radius: 999px;
+  padding: 0.8rem 1.6rem;
+  background: var(--berry);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--berry-deep);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
+}
+
+button:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--berry-deep);
+}
+
+button:disabled {
+  background: var(--bloom);
+  box-shadow: 0 4px 0 #8c97da;
+  cursor: not-allowed;
+  transform: none;
+}
+
+button.ghost {
+  background: transparent;
+  color: var(--berry-deep);
+  box-shadow: inset 0 0 0 2px var(--bloom);
+}
+
+textarea {
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--ink);
+  width: 100%;
+  min-height: 220px;
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--bloom);
+  background: #fffdf9;
+  resize: vertical;
+}
+
+textarea:focus,
+button:focus-visible {
+  outline: 3px solid var(--pink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
