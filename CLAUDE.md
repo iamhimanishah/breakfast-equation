@@ -12,7 +12,7 @@ Open-source (MIT) recipe nutrition tool on GitHub Pages. Paste a recipe, get mac
   - the testing done, including what was not tested
 - Every nutrition number must come from a cited source: bundled USDA FoodData Central data, USDA Branded Foods, or a label. LLM estimates are allowed only as a flagged fallback, with a disclaimer shown to the user.
 - No API keys in the client bundle. OpenAI and USDA keys live only in the Cloudflare Worker.
-- No em dashes in any copy, docs, code comments or commit messages.
+- No em dashes in any copy, docs, code comments or commit messages in project-authored files. Vendored `.claude/skills/` and `.claude/references/` are exempt.
 - Before a PR, run `npm run build` and `npx oxlint`, and check the page in a browser at desktop and mobile widths.
 
 ## Start of every session
@@ -54,7 +54,12 @@ Only Himani merges.
 
 ## Git guardrails
 
-`.claude/settings.json` asks for approval before `git push`, `gh pr create` and `gh pr merge`. `.claude/hooks/block-dangerous-git.sh` blocks force pushes, `reset --hard`, `clean -f`, `branch -D`, and `checkout .` / `restore .` outright. The hook needs `jq`.
+`.claude/hooks/block-dangerous-git.sh` (a PreToolUse hook on Bash):
+- Blocks common forms of force push (`-f`, `--force`, `+branch`), `reset --hard`, `clean -f`, `branch -D`, and `checkout .` / `restore .`.
+- Asks for approval before any `git push` and before `gh pr create` / `gh pr merge`, however the command is spelled (`git -C dir push`, `env git push`, ...). `.claude/settings.json` adds the same ask rules as prefix matches.
+- Fails closed: if `jq` is missing or the input can't be parsed, it blocks.
+
+No regex guard is complete, for example with commands built from variables inside `bash -c`. Tests: `bash .claude/hooks/test-block-dangerous-git.sh`.
 
 Agent Skills slash commands (`/spec`, `/plan`, `/build`, ...) are in `.claude/commands/`. Prefer the Superpowers flow for spec and plan so there is one source of truth; use `/review`, `/a11y`, `/webperf`, `/ship` freely. Reviewer personas are in `.claude/agents/`.
 
@@ -63,7 +68,7 @@ Agent Skills slash commands (`/spec`, `/plan`, `/build`, ...) are in `.claude/co
 - `obra/superpowers` at 22f0b46 (MIT, `.claude/licenses/superpowers-LICENSE`)
 - `addyosmani/agent-skills` at 57d90c8 (MIT, `.claude/licenses/agent-skills-LICENSE`)
 - `mattpocock/skills` at 58af1d7: `grill-me`, `grilling`, `handoff`, and the git guardrail hook (MIT, `.claude/licenses/mattpocock-skills-LICENSE`)
-- `forrestchang/andrej-karpathy-skills` at 2c60614: `karpathy-guidelines` (MIT, stated in the skill)
+- `forrestchang/andrej-karpathy-skills` at 2c60614: `karpathy-guidelines` (MIT, `.claude/licenses/karpathy-skills-LICENSE`; upstream ships no LICENSE file)
 - `anthropics/skills` at 6e83444: `frontend-design` (Apache 2.0, license inside the skill folder)
 
 To update, re-copy the skill folders from each repo. Or install the plugins in your own Claude Code instead and delete `.claude/skills/`:
