@@ -11,9 +11,10 @@ Each round:
 2. **Read the verdict** in the reviewer's PR comment.
    - `APPROVED`: go to step 4.
    - `CHANGES REQUESTED`: go to step 3.
-3. **Fix.** Use `receiving-code-review`. Fix every Required item, and fix or answer every Consider item. Fix Nits if they're cheap. Verify with `verification-before-completion` (build, lint, tests, browser check if UI changed). Push to the PR branch, then post a "Round N fixes" comment that maps each item to a commit or a reason. Next round.
-4. **Agree.** If you agree with the approval, post "Author: agree, ready for merge" and add the `ready-for-merge` label. If you disagree with something the reviewer approved, explain why and run one more round.
+3. **Fix.** Use `receiving-code-review`. Fix every Required item, and fix or answer every Consider item. Fix Nits if they're cheap. To push back on an item, Required included, give the reason in the fixes comment, and the next reviewer decides. Verify with `verification-before-completion` (build, lint, tests, browser check if UI changed). Push to the PR branch (see "Pushes and new PRs" in the doc for when this needs Himani's approval), then post a "Round N fixes" comment that maps each item to a commit or a reason. Next round.
+4. **Agree.** If you agree with the approval, post "Author: agree, ready for merge" and add the `ready-for-merge` label. If you disagree with something the reviewer approved, explain why. Run one more round only if fewer than 3 have been used; otherwise go to `needs-human`.
+5. **New commits after approval.** Remove `ready-for-merge` and run a new round on the new head. It counts toward the 3 unless the commit only brings in the base branch and the PR's own diff is unchanged.
 
-Stop after round 3 if there is still no approval. Add the `needs-human` label, post a short list of the open disagreements, and tell Himani in chat.
+Stop after round 3 if there is still no approval. There is no round 4. Add the `needs-human` label, post a short list of the open disagreements, and tell Himani in chat.
 
-Never merge. Never open a new PR without Himani's approval.
+Never merge. Pushes and new PRs follow CLAUDE.md and the "Pushes and new PRs" rule in the doc.
