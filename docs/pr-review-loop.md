@@ -21,7 +21,7 @@ author opens PR (after Himani approves)
   - the PR has the `ready-for-merge` label
 - **Approval belongs to a commit.** An approval covers only the sha in the verdict header. If any commit lands after it, the author removes `ready-for-merge` and asks a fresh reviewer for a new round.
   - That round counts toward the 3 if the PR's own diff changed.
-  - It doesn't count if the commit only brings in the base branch and the PR's own three-dot diff is the same. In that case the reviewer just confirms it.
+  - It doesn't count if the commit only brings in the base branch and the PR's own three-dot diff is the same. In that case the reviewer just confirms it, reusing the last round number with "(confirmation)" in the header, for example "round 2 of 3 (confirmation)".
 - **Disagreeing.** The author may push back on any item, Required included, by giving the reason in the "Round N fixes" comment, as `receiving-code-review` describes. The next reviewer decides. If the disagreement is still open after round 3, it goes to Himani through `needs-human`. If the author disagrees with an approval, the same rule applies: one more round only if the 3 aren't used up, otherwise `needs-human`.
 - **Pushes and new PRs.** CLAUDE.md's working rules apply: a push or a new PR needs Himani's approval in chat. On 2026-12-03 Himani approved in chat that, within the loop, Claude may push review fixes to an open PR's branch and open new PRs without asking each time (HIM-200). That approval covers the session it was given in. Other sessions follow CLAUDE.md as written until Himani updates it.
 - **Himani merges.** Agents never merge.
@@ -53,7 +53,7 @@ The verdict is `APPROVED` only when there are no open Required items, and every 
 
 Use this as the reviewer agent's prompt. Fill in `<PR>` and `<N>`.
 
-> You are the independent reviewer for PR #`<PR>` in iamhimanishah/breakfast-equation, round `<N>` of at most 3. You did not write this code.
+> You are the independent reviewer for PR #`<PR>` in iamhimanishah/breakfast-equation, round `<N>` of at most 3 (add "(confirmation)" if this is a confirmation round after a base-branch merge). You did not write this code.
 >
 > 1. Read `CLAUDE.md` and `docs/pr-review-loop.md`. Then read these skills from `.claude/skills/`: `code-review-and-quality`, `test-driven-development`, `security-and-hardening`, `karpathy-guidelines`. If the PR changes UI, also read `accessibility-engineering` and `frontend-design`. Use `.claude/skills/requesting-code-review/code-reviewer.md` as a checklist of what to look at. Where its severity names or output format differ, this doc's labels (Required, Consider, Nit, FYI) and the comment format below win.
 > 2. Read the PR body, the linked Linear issue, and every comment on the PR. Use `env -u GH_TOKEN gh api repos/iamhimanishah/breakfast-equation/...` (REST only; GraphQL is blocked). In rounds 2 and 3, check that each item from the earlier rounds is fixed or answered with a reasonable reason.
