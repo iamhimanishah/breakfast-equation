@@ -30,7 +30,10 @@ for c in \
   "git branch -df foo" "git branch -fd foo" "git push --mirror" "git checkout -- ./" \
   "'git' push -f" "\"git\" reset --hard" "git 'push' --force" "git reset '--hard'" \
   "git checkout -f main" "git switch --discard-changes main" "git stash clear" \
-  "echo ok; git reset --hard"; do
+  "echo ok; git reset --hard" \
+  "git -C \"dir with space\" push -f" "git -C 'a b' reset --hard" "git --git-dir x push --force" \
+  "git -P push -f" "git --work-tree /x clean -fd" "git -C \"a b\" branch -D old" \
+  $'git reset \\\n--hard' $'git push \\\n--force'; do
   expect_block "$c"
 done
 
@@ -43,7 +46,9 @@ for c in \
   "env -u GH_TOKEN gh api --method PUT repos/x/y/pulls/2/merge" \
   "env -u GH_TOKEN gh api repos/x/y/pulls -f title=t -f head=a -f base=main" \
   "sh -c 'git push'" "(git push)" "\$(git push)" "git push;echo ok" "git push&&echo ok" \
-  "git push|tee log" "git push -u origin feat && gh pr create -f"; do
+  "git push|tee log" "git push -u origin feat && gh pr create -f" \
+  "git -C \"dir with space\" push" "git -C 'a b' push -u origin feat" "gh api -XPUT repos/x/y/pulls/2/merge" \
+  "git -c user.name=\"A B\" push"; do
   expect_ask "$c"
 done
 
@@ -54,7 +59,8 @@ for c in \
   "gh api repos/x/y/pulls" "npm run build" "echo pushing" "git fetch origin" \
   "env -u GH_TOKEN gh api repos/x/y/pulls/2" "gh api repos/x/y/issues/2/comments -F body=@f" \
   "git checkout main && find . -name x" "git checkout -b feat && cp ../x ." "git restore src/a.ts && ls ." \
-  "git stash push -m x" "git commit -m 'docs: explain reset --hard and push -f'" "git checkout -b feat"; do
+  "git stash push -m x" "git commit -m 'docs: explain reset --hard and push -f'" "git checkout -b feat" \
+  "git -C \"a b\" commit -m \"fix: push -f docs\"" "git -C \"a b\" stash push -m x" "git -C \"a b\" status"; do
   expect_allow "$c"
 done
 

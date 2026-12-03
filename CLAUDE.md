@@ -57,7 +57,7 @@ Only Himani merges.
 `.claude/hooks/block-dangerous-git.sh` (a PreToolUse hook on Bash):
 - Blocks common forms of commands that destroy work: force push (`-f`, `--force`, `--mirror`, `+branch`), `reset --hard`, `clean -f`, force branch delete (`-D`, `-df`, `--delete --force`), `checkout .` / `restore .`, `checkout -f`, `switch --discard-changes` and `stash clear`.
 - Asks for approval before any `git push`, and before opening or merging a PR, through `gh pr create` / `gh pr merge` (including `gh -R repo pr ...`) or the REST API (`gh api ...pulls` with `-X`, `-f`, `-F` or `--input`). `.claude/settings.json` adds prefix ask rules as a backup.
-- Reads each shell segment separately (split at `&&`, `||`, `;`, `|`, `&`), with quotes and parentheses removed, and checks the git subcommand after global options like `-C dir`. So `sh -c 'git push'` asks, and `git commit -m "reset --hard"` is allowed.
+- Reads each shell segment separately (split at `&&`, `||`, `;`, `|`, `&`), with quotes and parentheses removed, and checks the git subcommand after global options like `-C dir` (a quoted path with spaces counts as one word; backslash line continuations are joined). So `sh -c 'git push'` asks, and `git commit -m "reset --hard"` is allowed.
 - Fails closed: if `jq` is missing or the input can't be parsed, it blocks.
 
 No regex guard is complete: git aliases and commands built from variables get through. Tests: `bash .claude/hooks/test-block-dangerous-git.sh`.

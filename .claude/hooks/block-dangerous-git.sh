@@ -14,18 +14,22 @@
 # are removed, then the command is split into segments at && || ; | & and
 # newlines. Each segment is checked on its own, and a pattern only fires when
 # the git subcommand itself is push, reset, ... (after global options such as
-# -C dir or -c k=v). So `git commit -m "reset --hard"` is not blocked, and
-# `sh -c 'git push'` still asks.
+# -C dir, -c k=v, --git-dir dir or -P). A quoted path with spaces counts as
+# one word, and backslash line continuations are joined first. So
+# `git commit -m "reset --hard"` is not blocked, `git -C "my dir" push -f` is,
+# and `sh -c 'git push'` still asks.
 #
 # No regex guard is complete (git aliases, commands built from variables).
 # This catches common forms; review still matters.
 
 command -v jq >/dev/null || { echo "BLOCKED: jq is required by .claude/hooks/block-dangerous-git.sh" >&2; exit 2; }
 COMMAND=$(jq -r '.tool_input.command // empty') || { echo "BLOCKED: could not parse hook input" >&2; exit 2; }
+# Join backslash line continuations so one command isn't split in two.
+COMMAND=${COMMAND//$'\\\n'/ }
 
 S='[[:space:]]'
 # "git" (possibly /usr/bin/git), then global options, then the subcommand.
-G="(^|[[:space:]/])git$S+((-C|-c)$S+[^[:space:]]+$S+|--[a-zA-Z-]+(=[^[:space:]]+)?$S+)*"
+G="(^|[[:space:]/])git$S+((-C|-c|--git-dir|--work-tree|--namespace)$S+[^[:space:]]+$S+|--[a-zA-Z-]+(=[^[:space:]]+)?$S+|-[pP]$S+)*"
 GH="(^|[[:space:]/])gh$S(.*$S)?"
 
 DANGEROUS_PATTERNS=(
@@ -49,7 +53,13 @@ ask() {
   exit 0
 }
 
-SEGMENTS=$(tr -d "'\"\\\\()\`\$" <<<"$COMMAND" | sed -E 's/(&&|\|\||[;|&])/\n/g')
+# Second view of the command: whitespace inside quotes becomes _, so a quoted
+# path like -C "my dir" stays one word. Both views are checked; the second can
+# only join words, so it adds no false blocks.
+JOINED=$(awk -v sq="'" '{o=""; q=""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1)
+  if (q == "" && (c == "\"" || c == sq)) q = c; else if (c == q) q = ""; else if (q != "" && c ~ /[[:space:]]/) c = "_"
+  o = o c } print o }' <<<"$COMMAND")
+SEGMENTS=$(printf '%s\n%s\n' "$COMMAND" "$JOINED" | tr -d "'\"\\\\()\`\$" | sed -E 's/(&&|\|\||[;|&])/\n/g')
 
 while IFS= read -r seg; do
   for pattern in "${DANGEROUS_PATTERNS[@]}"; do
@@ -66,7 +76,7 @@ while IFS= read -r seg; do
   done
   # REST equivalents: create is POST .../pulls, merge is PUT .../pulls/N/merge.
   if grep -qE -- "${GH}api$S.*pulls" <<<"$seg" &&
-     grep -qE -- "$S(-X|--method|-f|-F|--field|--raw-field|--input)($S|=|$)" <<<"$seg"; then
+     grep -qE -- "$S(-X[A-Za-z]*|--method|-f|-F|--field|--raw-field|--input)($S|=|$)" <<<"$seg"; then
     ask
   fi
 done <<<"$SEGMENTS"
