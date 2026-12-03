@@ -53,7 +53,13 @@ Breakfast Equation tells a reader what is in a recipe, with every number traceab
 
 ### Label foods (`src/data/label-foods.json`)
 
-A small hand-kept file for branded items until M5 brings branded search. It starts with the two brand-label entries the article uses: NOW Sports pea protein and Silk Simply Plain soy yogurt. Each entry has its USDA Branded `fdcId`, brand, and label values per 100 g, with unlisted nutrients left out.
+A small hand-kept file for branded items until M5 brings branded search. It starts with the two brand-label entries the article uses, copied from `usda_verified.json`: NOW Sports pea protein (`fdcId` 2586352) and Silk Simply Plain soy yogurt (`fdcId` 2751967). Each entry has its USDA Branded `fdcId`, brand, and label values per 100 g, with unlisted nutrients left out.
+
+### Verified reference values (`src/engine/__fixtures__/usda-verified.json`)
+
+Duet's `usda_verified.json`, committed as is: 37 foods with `fdcId`, source URL and per-100 g values, where `null` means USDA lists no value. It is the source for the fixture tests, so the engine math is tested independently of the CSV build. A second test checks that `foods.json` gives the same values for those `fdcId`s, which tests the build script.
+
+Omega-3: use `ala_n3` (18:3 n-3 c,c,c) where USDA lists it, otherwise `ala18_3` (18:3 total), and record an assumption when the total is used.
 
 ### Engine (`src/engine/`)
 
@@ -78,7 +84,6 @@ A small hand-kept file for branded items until M5 brings branded search. It star
 ## Left to the builder
 
 - Exact USDA nutrient IDs (for example, which ALA field to prefer). Document the choice in the script.
-- Which USDA `fdcId` each fixture ingredient uses. Start from the IDs in Part 2's method note, and where it gives none, pick the closest SR Legacy entry and comment it.
 - File layout inside `src/engine/`, and type names.
 
 ## Calls I made (check these)
