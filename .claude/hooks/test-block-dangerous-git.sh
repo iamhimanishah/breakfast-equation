@@ -33,7 +33,8 @@ for c in \
   "echo ok; git reset --hard" \
   "git -C \"dir with space\" push -f" "git -C 'a b' reset --hard" "git --git-dir x push --force" \
   "git -P push -f" "git --work-tree /x clean -fd" "git -C \"a b\" branch -D old" \
-  $'git reset \\\n--hard' $'git push \\\n--force'; do
+  $'git reset \\\n--hard' $'git push \\\n--force' \
+  'git -C a\ b push -f' 'git -C ~/Library/Application\ Support/x reset --hard' 'git -C "a\" b" push -f'; do
   expect_block "$c"
 done
 
@@ -48,7 +49,7 @@ for c in \
   "sh -c 'git push'" "(git push)" "\$(git push)" "git push;echo ok" "git push&&echo ok" \
   "git push|tee log" "git push -u origin feat && gh pr create -f" \
   "git -C \"dir with space\" push" "git -C 'a b' push -u origin feat" "gh api -XPUT repos/x/y/pulls/2/merge" \
-  "git -c user.name=\"A B\" push"; do
+  "git -c user.name=\"A B\" push" 'git -C a\ b push'; do
   expect_ask "$c"
 done
 
@@ -60,9 +61,16 @@ for c in \
   "env -u GH_TOKEN gh api repos/x/y/pulls/2" "gh api repos/x/y/issues/2/comments -F body=@f" \
   "git checkout main && find . -name x" "git checkout -b feat && cp ../x ." "git restore src/a.ts && ls ." \
   "git stash push -m x" "git commit -m 'docs: explain reset --hard and push -f'" "git checkout -b feat" \
-  "git -C \"a b\" commit -m \"fix: push -f docs\"" "git -C \"a b\" stash push -m x" "git -C \"a b\" status"; do
+  "git -C \"a b\" commit -m \"fix: push -f docs\"" "git -C \"a b\" stash push -m x" "git -C \"a b\" status" \
+  'git -C a\ b status' 'git -C a\ b commit -m "push -f docs"'; do
   expect_allow "$c"
 done
+
+# Stays fast on long commands (one grep per pattern, not per line)
+big=$(printf 'cat > f.md <<EOF\n'; for i in $(seq 2000); do echo "line $i with some words"; done; echo EOF)
+start=$SECONDS
+run "$big" >/dev/null
+(( SECONDS - start <= 3 )) || { echo "FAIL: 2000-line command took $((SECONDS - start)) s"; fail=1; }
 
 # Fails closed without jq
 out=$(echo '{"tool_input":{"command":"ls"}}' | env PATH=/nonexistent /bin/bash "$HOOK" 2>/dev/null; echo "exit=$?")

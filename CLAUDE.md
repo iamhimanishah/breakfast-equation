@@ -12,7 +12,7 @@ Open-source (MIT) recipe nutrition tool on GitHub Pages. Paste a recipe, get mac
   - the testing done, including what was not tested
 - Every nutrition number must come from a cited source: bundled USDA FoodData Central data, USDA Branded Foods, or a label. LLM estimates are allowed only as a flagged fallback, with a disclaimer shown to the user.
 - No API keys in the client bundle. OpenAI and USDA keys live only in the Cloudflare Worker.
-- No em dashes in any copy, docs, code comments or commit messages in project-authored files. Vendored `.claude/skills/` and `.claude/references/` are exempt.
+- No em dashes in any copy, docs, code comments or commit messages in project-authored files. Vendored `.claude/skills/`, `.claude/references/`, `.claude/agents/` and `.claude/commands/` are exempt (except the project's own `.claude/commands/review-loop.md`).
 - Before a PR, run `npm run build` and `npx oxlint`, and check the page in a browser at desktop and mobile widths.
 
 ## Start of every session
@@ -57,7 +57,7 @@ Only Himani merges.
 `.claude/hooks/block-dangerous-git.sh` (a PreToolUse hook on Bash):
 - Blocks common forms of commands that destroy work: force push (`-f`, `--force`, `--mirror`, `+branch`), `reset --hard`, `clean -f`, force branch delete (`-D`, `-df`, `--delete --force`), `checkout .` / `restore .`, `checkout -f`, `switch --discard-changes` and `stash clear`.
 - Asks for approval before any `git push`, and before opening or merging a PR, through `gh pr create` / `gh pr merge` (including `gh -R repo pr ...`) or the REST API (`gh api ...pulls` with `-X`, `-f`, `-F` or `--input`). `.claude/settings.json` adds prefix ask rules as a backup.
-- Reads each shell segment separately (split at `&&`, `||`, `;`, `|`, `&`), with quotes and parentheses removed, and checks the git subcommand after global options like `-C dir` (a quoted path with spaces counts as one word; backslash line continuations are joined). So `sh -c 'git push'` asks, and `git commit -m "reset --hard"` is allowed.
+- Reads each shell segment separately (split at `&&`, `||`, `;`, `|`, `&`), with quotes and parentheses removed, and checks the git subcommand after global options like `-C dir` (a path with spaces, quoted or backslash-escaped, counts as one word; backslash line continuations are joined). So `sh -c 'git push'` asks, and `git commit -m "reset --hard"` is allowed.
 - Fails closed: if `jq` is missing or the input can't be parsed, it blocks.
 
 No regex guard is complete: git aliases and commands built from variables get through. Tests: `bash .claude/hooks/test-block-dangerous-git.sh`.

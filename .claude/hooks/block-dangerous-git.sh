@@ -14,8 +14,8 @@
 # are removed, then the command is split into segments at && || ; | & and
 # newlines. Each segment is checked on its own, and a pattern only fires when
 # the git subcommand itself is push, reset, ... (after global options such as
-# -C dir, -c k=v, --git-dir dir or -P). A quoted path with spaces counts as
-# one word, and backslash line continuations are joined first. So
+# -C dir, -c k=v, --git-dir dir or -P). A path with spaces, quoted or
+# backslash-escaped, counts as one word, and backslash line continuations are joined first. So
 # `git commit -m "reset --hard"` is not blocked, `git -C "my dir" push -f` is,
 # and `sh -c 'git push'` still asks.
 #
@@ -53,32 +53,31 @@ ask() {
   exit 0
 }
 
-# Second view of the command: whitespace inside quotes becomes _, so a quoted
-# path like -C "my dir" stays one word. Both views are checked; the second can
-# only join words, so it adds no false blocks.
+# Second view of the command: whitespace inside quotes, or escaped with a
+# backslash, becomes _, so a path like -C "my dir" or -C my\ dir stays one word.
+# Both views are checked; the second can only join words, so it adds no false
+# blocks.
 JOINED=$(awk -v sq="'" '{o=""; q=""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1)
-  if (q == "" && (c == "\"" || c == sq)) q = c; else if (c == q) q = ""; else if (q != "" && c ~ /[[:space:]]/) c = "_"
+  if (c == "\\" && q != sq && i < length($0)) { i++; c = substr($0, i, 1); if (c ~ /[[:space:]]/) c = "_"; c = "\\" c }
+  else if (q == "" && (c == "\"" || c == sq)) q = c; else if (c == q) q = ""; else if (q != "" && c ~ /[[:space:]]/) c = "_"
   o = o c } print o }' <<<"$COMMAND")
 SEGMENTS=$(printf '%s\n%s\n' "$COMMAND" "$JOINED" | tr -d "'\"\\\\()\`\$" | sed -E 's/(&&|\|\||[;|&])/\n/g')
 
-while IFS= read -r seg; do
-  for pattern in "${DANGEROUS_PATTERNS[@]}"; do
-    if grep -qE -- "$pattern" <<<"$seg"; then
-      echo "BLOCKED: '$COMMAND' matches dangerous pattern '$pattern'. The user has prevented you from doing this." >&2
-      exit 2
-    fi
-  done
-done <<<"$SEGMENTS"
-
-while IFS= read -r seg; do
-  for pattern in "${ASK_PATTERNS[@]}"; do
-    grep -qE -- "$pattern" <<<"$seg" && ask
-  done
-  # REST equivalents: create is POST .../pulls, merge is PUT .../pulls/N/merge.
-  if grep -qE -- "${GH}api$S.*pulls" <<<"$seg" &&
-     grep -qE -- "$S(-X[A-Za-z]*|--method|-f|-F|--field|--raw-field|--input)($S|=|$)" <<<"$seg"; then
-    ask
+# grep matches line by line, so each pattern runs once over all segments.
+for pattern in "${DANGEROUS_PATTERNS[@]}"; do
+  if grep -qE -- "$pattern" <<<"$SEGMENTS"; then
+    echo "BLOCKED: '$COMMAND' matches dangerous pattern '$pattern'. The user has prevented you from doing this." >&2
+    exit 2
   fi
-done <<<"$SEGMENTS"
+done
+
+for pattern in "${ASK_PATTERNS[@]}"; do
+  grep -qE -- "$pattern" <<<"$SEGMENTS" && ask
+done
+
+# REST equivalents: create is POST .../pulls, merge is PUT .../pulls/N/merge.
+# The pipe keeps both conditions on the same segment.
+grep -E -- "${GH}api$S.*pulls" <<<"$SEGMENTS" |
+  grep -qE -- "$S(-X[A-Za-z]*|--method|-f|-F|--field|--raw-field|--input)($S|=|$)" && ask
 
 exit 0
