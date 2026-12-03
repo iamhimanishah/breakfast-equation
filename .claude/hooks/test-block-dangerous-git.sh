@@ -26,7 +26,11 @@ for c in \
   "git reset  --hard" "git clean -f" "git clean -fd" "git clean -df" "git clean -xdf" \
   "git clean -d -f" "git clean --force" "git branch -D foo" "git branch --delete --force foo" \
   "git branch --force --delete foo" "git branch -d -f foo" "git checkout ." "git checkout -- ." \
-  "git restore ." "git restore -- ." "cd x && git reset --hard" "env git push -f"; do
+  "git restore ." "git restore -- ." "cd x && git reset --hard" "env git push -f" \
+  "git branch -df foo" "git branch -fd foo" "git push --mirror" "git checkout -- ./" \
+  "'git' push -f" "\"git\" reset --hard" "git 'push' --force" "git reset '--hard'" \
+  "git checkout -f main" "git switch --discard-changes main" "git stash clear" \
+  "echo ok; git reset --hard"; do
   expect_block "$c"
 done
 
@@ -34,7 +38,12 @@ done
 for c in \
   "git push" "git push -u origin feat" "git push origin feat-f" "git push --follow-tags" \
   "git -C /tmp/repo push" "git -c push.negotiate=true push -u origin x" "env git push" \
-  "/usr/bin/git push" "gh pr create --fill" "gh pr merge 3" "gh  pr  create"; do
+  "/usr/bin/git push" "gh pr create --fill" "gh pr merge 3" "gh  pr  create" \
+  "gh -R x/y pr merge 2" "gh --repo x/y pr create" "gh api -X PUT repos/x/y/pulls/2/merge" \
+  "env -u GH_TOKEN gh api --method PUT repos/x/y/pulls/2/merge" \
+  "env -u GH_TOKEN gh api repos/x/y/pulls -f title=t -f head=a -f base=main" \
+  "sh -c 'git push'" "(git push)" "\$(git push)" "git push;echo ok" "git push&&echo ok" \
+  "git push|tee log" "git push -u origin feat && gh pr create -f"; do
   expect_ask "$c"
 done
 
@@ -42,9 +51,16 @@ done
 for c in \
   "git status" "git checkout .github/x" "git checkout -- src/" "git branch -d feat-fix" \
   "git clean -n" "git reset --soft HEAD~1" "git log --oneline" "gh pr view 3" \
-  "gh api repos/x/y/pulls" "npm run build" "echo pushing" "git fetch origin"; do
+  "gh api repos/x/y/pulls" "npm run build" "echo pushing" "git fetch origin" \
+  "env -u GH_TOKEN gh api repos/x/y/pulls/2" "gh api repos/x/y/issues/2/comments -F body=@f" \
+  "git checkout main && find . -name x" "git checkout -b feat && cp ../x ." "git restore src/a.ts && ls ." \
+  "git stash push -m x" "git commit -m 'docs: explain reset --hard and push -f'" "git checkout -b feat"; do
   expect_allow "$c"
 done
+
+# Fails closed without jq
+out=$(echo '{"tool_input":{"command":"ls"}}' | env PATH=/nonexistent /bin/bash "$HOOK" 2>/dev/null; echo "exit=$?")
+[[ "$out" == *"exit=2"* ]] || { echo "FAIL: missing jq not blocked"; fail=1; }
 
 # Fails closed on bad input
 out=$(echo 'not json' | bash "$HOOK" 2>/dev/null; echo "exit=$?")
