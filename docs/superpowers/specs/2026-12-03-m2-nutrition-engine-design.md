@@ -76,8 +76,29 @@ Omega-3: use `ala_n3` (18:3 n-3 c,c,c) where USDA lists it, otherwise `ala18_3` 
 
 ### Tests
 
-- `src/engine/__fixtures__/part2-recipes.ts`: the 10 Part 2 recipes as structured ingredients, one serving each, listing only the ingredients the article counts. The article skips flavorings other than cocoa, so the fixtures do too, with a comment saying why. Each fixture records the article's protein, fiber and micros-hit numbers.
-- Checks per recipe: protein and fiber within 1 g of the article (it rounds to whole grams). The engine's micronutrient hits plus 1 if `polyphenols` is true must equal the article's "of 13" number exactly.
+- `src/engine/__fixtures__/part2-recipes.ts`: the 10 Part 2 recipes as written, one serving each, listing only the ingredients the article counts (it skips optional rows and flavorings other than cocoa; a comment says why).
+- Source of truth (decided Dec 3): the recipes, not Part 2's old table, which didn't match them. Expected values were recomputed from the recipes with `usda-verified.json`, USDA measure weights and Part 1's targets. Corrections are laid in Part 2 as suggestions; HIM-201 asks Duet to re-run the ranking.
+- Rules the fixtures follow:
+  - Baked oats use fortified soy milk (Part 1's first choice). With dairy milk, #1 and #2 score 9.
+  - Chia: USDA has no tablespoon weight, only per ounce, so `units.ts` uses 1 tbsp = 12 g and records the assumption "chia: 1 tbsp = 12 g assumed (no USDA measure)".
+  - "Mixed blueberries, blackberries and raspberries" splits evenly into thirds.
+  - 6 tbsp milk = 90 ml, converted with USDA's cup weight (soy milk 243 g, 2% milk 244 g per cup).
+  - Magnesium target 77.5 mg (25% of 310 mg, women 19 to 30); the rest as in Part 1.
+- Expected values per serving. Protein and fiber must be within 0.2 g; points (12 nutrients plus 1 if `polyphenols`) must match exactly.
+
+| # | Breakfast | Protein (g) | Fiber (g) | Points of 13 | Misses |
+|---|---|---|---|---|---|
+| 1 | Cocoa tri berry baked oats | 25.5 | 15.0 | 10 | calcium, D, A |
+| 2 | Vanilla strawberry baked oats | 24.7 | 12.5 | 10 | potassium, D, A |
+| 3 | Honey blackberry quinoa porridge | 35.1 | 15.3 | 8 | calcium, D, B12, A, selenium |
+| 4 | Pumpkin spice yogurt bowl | 27.8 | 8.3 | 7 | iron, calcium, D, A, C, E |
+| 5 | Chai spice yogurt bowl | 26.3 | 10.4 | 8 | iron, D, A, C, E |
+| 6 | Cardamom mango overnight oats | 28.7 | 7.6 | 10 | D, A, E |
+| 7 | Coffee banana overnight oats | 18.0 | 9.3 | 8 | iron, D, A, C, E |
+| 8 | Citrus mango quinoa porridge | 20.1 | 8.5 | 9 | iron, D, E (no polyphenol food) |
+| 9 | Maple blueberry smoothie | 18.4 | 9.7 | 6 | iron, D, omega-3, A, C, E, selenium |
+| 10 | Chocolate banana smoothie | 18.3 | 11.9 | 9 | D, A, C, E |
+
 - Unit tests for conversion, totals and per-serving math, the IU rule and the unlisted-nutrient rule.
 - CI: the deploy workflow runs `npm test` before building, and a `pull_request` job runs build, lint and test.
 
@@ -88,7 +109,7 @@ Omega-3: use `ala_n3` (18:3 n-3 c,c,c) where USDA lists it, otherwise `ala18_3` 
 
 ## Calls I made (check these)
 
-1. The tolerance: 1 g for protein and fiber, exact for the micros count.
+1. The tolerance: 0.2 g for protein and fiber (the expected values are now exact recomputations, not the article's rounded numbers), exact for the points.
 2. The 1 MB gzipped size budget, loaded on first analysis.
 3. `label-foods.json` as a stopgap for the two branded items until M5.
 4. Pieces with no USDA portion are an error, not a guess.
