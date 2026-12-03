@@ -42,6 +42,16 @@ Superpowers owns the process. Agent Skills supplies specialist depth inside it.
 
 While writing any code, follow `karpathy-guidelines`: change only what the task needs, no speculative abstractions, and say your assumptions.
 
+## PR review loop
+
+Every PR goes through `docs/pr-review-loop.md`. Run it with `/review-loop <PR>`:
+- A fresh reviewer agent comments, using the skills.
+- The author fixes and pushes.
+- They repeat, up to 3 rounds, until the reviewer's verdict is APPROVED and the author agrees.
+- The PR then gets the `ready-for-merge` label. If there's still no approval after round 3, it gets `needs-human`.
+
+Only Himani merges.
+
 ## Git guardrails
 
 `.claude/hooks/block-dangerous-git.sh` (a PreToolUse hook on Bash):
