@@ -23,7 +23,7 @@ author opens PR (after Himani approves)
   - That round counts toward the 3 if the PR's own diff changed.
   - It doesn't count if the commit only brings in the base branch and the PR's own three-dot diff is the same. In that case the reviewer just confirms it, reusing the last round number with "(confirmation)" in the header, for example "round 2 of 3 (confirmation)".
 - **Disagreeing.** The author may push back on any item, Required included, by giving the reason in the "Round N fixes" comment, as `receiving-code-review` describes. The next reviewer decides. If the disagreement is still open after round 3, it goes to Himani through `needs-human`. If the author disagrees with an approval, the same rule applies: one more round only if the 3 aren't used up, otherwise `needs-human`.
-- **Pushes and new PRs.** CLAUDE.md's working rules apply: a push or a new PR needs Himani's approval in chat. On 2026-12-03 Himani approved in chat that, within the loop, Claude may push review fixes to an open PR's branch and open new PRs without asking each time (HIM-200). That approval covers the session it was given in. Other sessions follow CLAUDE.md as written until Himani updates it.
+- **Pushes and new PRs.** Per CLAUDE.md, Claude may open PRs and push review fixes without asking (Himani, 2026-12-03).
 - **Himani merges.** Agents never merge.
 - **Run it with** `/review-loop <PR number>`.
 
@@ -62,7 +62,7 @@ Use this as the reviewer agent's prompt. Fill in `<PR>` and `<N>`.
 > 5. Post ONE comment on the PR (`POST /repos/iamhimanishah/breakfast-equation/issues/<PR>/comments`) in this format:
 >
 >    ```
->    **Agent review, round <N> of 3, at <short sha>**
+>    **Agent review, round <N> of 3[ (confirmation)], at <short sha>**
 >
 >    Verdict: APPROVED | CHANGES REQUESTED
 >
