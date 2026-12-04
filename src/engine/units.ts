@@ -41,7 +41,7 @@ function normalizeUnit(unit: string): string {
   if (u === 't') return 'tsp'
   if (u === 'mL') return 'ml'
   const lower = u.toLowerCase()
-  return ALIASES[lower] ?? lower
+  return Object.hasOwn(ALIASES, lower) ? ALIASES[lower] : lower
 }
 
 /** The volume unit a portion label counts as, from its first word ("cup, chopped" is a cup). */
@@ -49,7 +49,7 @@ function portionVolumeUnit(label: string): string | undefined {
   const lower = label.toLowerCase()
   if (lower === 'fl oz' || lower.startsWith('fl oz,') || lower.startsWith('fl oz ')) return 'fl oz'
   const first = normalizeUnit(lower.split(/[\s,(]/)[0])
-  return first in VOLUME_ML ? first : undefined
+  return Object.hasOwn(VOLUME_ML, first) ? first : undefined
 }
 
 const round4 = (n: number): number => Math.round(n * 10000) / 10000
@@ -58,17 +58,17 @@ export function toGrams(food: Food, amount: number, unit: string): GramsResult {
   const u = normalizeUnit(unit)
 
   // 1. weight units
-  if (u in WEIGHT_G) return { grams: round4(amount * WEIGHT_G[u]) }
+  if (Object.hasOwn(WEIGHT_G, u)) return { grams: round4(amount * WEIGHT_G[u]) }
 
   // 2. a USDA portion named by the unit
   const portion = food.portions.find((p) => {
     const label = p.label.toLowerCase()
-    return label === u || label.startsWith(`${u},`)
+    return label === u || label.startsWith(`${u},`) || label.startsWith(`${u} (`)
   })
   if (portion) return { grams: round4(amount * portion.grams) }
 
   // 3. volume derived from another volume portion of the same food (USDA-derived, no assumption)
-  if (u in VOLUME_ML) {
+  if (Object.hasOwn(VOLUME_ML, u)) {
     const volumePortions = food.portions
       .map((p) => ({ p, vu: portionVolumeUnit(p.label) }))
       .filter((x): x is { p: (typeof food.portions)[number]; vu: string } => x.vu !== undefined)

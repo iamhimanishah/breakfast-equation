@@ -20,3 +20,8 @@ test('tbsp from a cup portion with a modifier', () =>
   ).toBeCloseTo(6.8125, 4))
 test('unknown unit is an error, not a guess', () =>
   expect(toGrams(soy, 1, 'banana')).toEqual({ error: 'No gram weight for "banana" of Soymilk' }))
+
+test('a piece portion with a parenthetical size matches its bare name', () =>
+  expect(toGrams(food({ fdcId: 173944, name: 'Bananas, raw', portions: [{ label: 'medium (7" to 7-7/8" long)', grams: 118 }] }), 1, 'medium')).toEqual({ grams: 118 }))
+test.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('prototype key "%s" is not a unit', (u) =>
+  expect(toGrams(soy, 1, u)).toEqual({ error: `No gram weight for "${u}" of Soymilk` }))
