@@ -17,6 +17,9 @@
 - [ ] `npm run build` passes
 - [ ] `npx oxlint` passes
 - [ ] Checked in the browser (desktop and mobile width)
+- [ ] Reviewed with the `code-review-and-quality` skill (five axes, findings labeled by severity)
+- [ ] New behavior has tests written first (`test-driven-development`), or this PR says why not
+- [ ] UI changes checked with `accessibility-engineering`
 
 ## Screenshots
 
