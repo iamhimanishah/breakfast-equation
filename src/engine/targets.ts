@@ -9,6 +9,7 @@ export interface Target {
 const ODS = 'https://ods.od.nih.gov/factsheets/'
 
 // 25% of the daily values for women 19 to 50, per the NIH ODS fact sheets.
+// Magnesium: 77.5 mg is 25% of the 310 mg RDA for women 19 to 30 (Part 1 range 310 to 320 mg).
 export const DEFAULT_TARGETS: Record<MicroKey, Target> = {
   iron: { amount: 4.5, unit: 'mg', sourceUrl: `${ODS}Iron-HealthProfessional/` },
   calcium: { amount: 250, unit: 'mg', sourceUrl: `${ODS}Calcium-HealthProfessional/` },

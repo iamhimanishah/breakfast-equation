@@ -16,7 +16,7 @@ test.each(EXPECTED)('Part 2 recipe #%i', (n, protein, fiber, points, polyphenols
   expect(r.polyphenols).toBe(polyphenols)
 })
 test('#2 and #3 record the chia assumption', () => {
-  expect(analyzeRecipe(PART2[1].ingredients, 1).assumptions).toContain('chia: 1 tbsp = 12 g assumed (no USDA measure)')
+  for (const n of [2, 3]) expect(analyzeRecipe(PART2[n - 1].ingredients, 1).assumptions).toContain('chia: 1 tbsp = 12 g assumed (no USDA measure)')
 })
 test('baked oats with dairy milk score 9', () => {
   const dairy = PART2[0].ingredients.map(i => i.name === 'soy milk' ? { ...i, name: '2% milk', food: verifiedFood('dairy milk') } : i)
