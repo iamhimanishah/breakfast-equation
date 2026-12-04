@@ -5,6 +5,10 @@
   --bloom: #a8b2f0;
   --bloom-soft: #e6e9fb;
   --pink: #e0607e;
+  /* Darker pink for text: 5.0:1 on white (WCAG AA). --pink is for shapes only. */
+  --pink-text: #c2405f;
+  /* Field borders: 3.8:1 against white (WCAG 1.4.11). */
+  --field-border: #6f7cd0;
   --leaf: #4caf7a;
   --cream: #fff8ee;
   --ink: #1e1b2e;
@@ -91,7 +95,7 @@ textarea {
   min-height: 220px;
   padding: 1rem;
   border-radius: var(--radius-sm);
-  border: 2px solid var(--bloom);
+  border: 2px solid var(--field-border);
   background: #fffdf9;
   resize: vertical;
 }
@@ -100,6 +104,19 @@ textarea:focus,
 button:focus-visible {
   outline: 3px solid var(--pink);
   outline-offset: 2px;
+}
+
+/* Read by screen readers, hidden visually. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

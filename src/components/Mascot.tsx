@@ -2,9 +2,7 @@
  * Placeholder blueberry mascot. Swap this SVG for hand-drawn art later:
  * keep the `mood` prop and the same four moods, and the rest of the app won't change.
  */
-export type Mood = 'sleepy' | 'okay' | 'happy' | 'champion'
-
-export const MOODS: Mood[] = ['sleepy', 'okay', 'happy', 'champion']
+import type { Mood } from './mascot-moods'
 
 const MOOD_LABEL: Record<Mood, string> = {
   sleepy: 'Sleepy berry: this recipe needs more balance',

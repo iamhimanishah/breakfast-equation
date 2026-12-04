@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Mascot, MOODS, type Mood } from './components/Mascot'
+import { Mascot } from './components/Mascot'
+import { MOODS, type Mood } from './components/mascot-moods'
 import { ProgressRing } from './components/ProgressRing'
 import './styles/app.css'
 
@@ -40,8 +41,9 @@ export default function App() {
 
       <main>
         <section className="hero">
-          <button className="mascot-button" onClick={nextMood} aria-label="Change the mascot's mood">
+          <button className="mascot-button" onClick={nextMood}>
             <Mascot mood={mood} size={170} />
+            <span className="visually-hidden">(click to change mood)</span>
           </button>
           <div>
             <h1>What's really in your recipe?</h1>
