@@ -40,7 +40,7 @@ export function analyzeRecipe(
   servings: number,
   targets: Record<MicroKey, Target> = DEFAULT_TARGETS,
 ): RecipeResult {
-  if (!(servings > 0)) throw new RangeError('servings must be a positive number')
+  if (!(Number.isFinite(servings) && servings > 0)) throw new RangeError('servings must be a positive number')
 
   const totals = zeroed(NUTRIENT_KEYS, 0)
   const lines: LineResult[] = []
@@ -60,6 +60,11 @@ export function analyzeRecipe(
     if (ing.counted === false) continue
     if (!ing.food) {
       errors.push({ name: ing.name, message: `No food matched for "${ing.name}"` })
+      continue
+    }
+
+    if (!Number.isFinite(ing.amount) || ing.amount < 0) {
+      errors.push({ name: ing.name, message: 'Amount must be a non-negative number' })
       continue
     }
 

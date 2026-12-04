@@ -98,3 +98,27 @@ test('omega3Basis total gives its assumption', () => {
   const r = analyzeRecipe([{ name: 'x', food: f, amount: 10, unit: 'g' }], 1)
   expect(r.assumptions).toContain('Flax: omega-3 uses total 18:3')
 })
+
+test('a NaN amount is an error, never NaN totals', () => {
+  const r = analyzeRecipe([{ name: 'oats', food: oats, amount: NaN, unit: 'g' }], 1)
+  expect(r.errors).toEqual([{ name: 'oats', message: 'Amount must be a non-negative number' }])
+  expect(r.totals.protein).toBe(0)
+  expect(r.lines).toEqual([])
+})
+
+test('a negative amount is an error and is skipped', () => {
+  const r = analyzeRecipe(
+    [
+      { name: 'oats', food: oats, amount: -5, unit: 'g' },
+      { name: 'oats ok', food: oats, amount: 100, unit: 'g' },
+    ],
+    1,
+  )
+  expect(r.errors).toEqual([{ name: 'oats', message: 'Amount must be a non-negative number' }])
+  expect(r.totals.protein).toBeCloseTo(13.2)
+})
+
+test('non-finite servings throw', () => {
+  expect(() => analyzeRecipe([], Infinity)).toThrow(new RangeError('servings must be a positive number'))
+  expect(() => analyzeRecipe([], NaN)).toThrow(RangeError)
+})
