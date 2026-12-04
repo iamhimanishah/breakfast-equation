@@ -274,6 +274,6 @@ Map by `nutrient.csv` `nutrient_nbr`: 208 kcal, 203 protein, 205 carbs, 204 fat,
 
 ### Task 8: Finish
 
-- [ ] **Step 1:** `npm test && npm run build && npx oxlint`, and `grep -rn "—" src scripts docs` prints nothing.
+- [ ] **Step 1:** `npm test && npm run build && npx oxlint`, and `grep -rnP "\x{2014}" src scripts docs` prints nothing.
 - [ ] **Step 2:** Review with `code-review-and-quality`; fix findings.
 - [ ] **Step 3:** Ask Himani to approve the push and PR (base `chore/agent-skills-setup` until it merges), with the template filled and HIM-194 linked.
