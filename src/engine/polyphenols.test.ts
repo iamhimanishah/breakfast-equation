@@ -1,0 +1,5 @@
+import { expect, test } from 'vitest'
+import { isPolyphenolFood } from './polyphenols.ts'
+
+test.each(['Blueberries, raw', 'Cocoa, dry powder, unsweetened', 'Apples, raw, with skin', 'apple', 'Espresso', 'cardamom', 'Pumpkin spice', 'Chai spice', 'Mixed blueberries, blackberries and raspberries'])('%s is a polyphenol food', n => expect(isPolyphenolFood(n)).toBe(true))
+test.each(['Pineapple, raw, all varieties', 'Orange zest', 'Mangos, raw', 'Pumpkin, canned', 'Maple syrup', 'Honey'])('%s is not', n => expect(isPolyphenolFood(n)).toBe(false))
