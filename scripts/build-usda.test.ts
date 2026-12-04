@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
@@ -12,7 +12,7 @@ const foods = buildFoods(dirs)
 const byId = (id: number) => foods.find((f) => f.fdcId === id)!
 
 test('SR food gets per100g by nutrient_nbr and portions', () => {
-  const flax = byId(170554)
+  const flax = byId(169414)
   expect(flax.name).toBe('Seeds, flaxseed')
   expect(flax.source).toBe('sr_legacy')
   expect(flax.per100g).toEqual({
@@ -63,7 +63,7 @@ test("omega3Basis is 'total' when only 619 exists", () => {
 })
 
 test('non-foundation data types in the Foundation folder are ignored', () => {
-  expect(foods.map((f) => f.fdcId)).toEqual([168913, 170554, 175167, 2000001, 2000002])
+  expect(foods.map((f) => f.fdcId)).toEqual([168462, 168913, 169414, 170393, 172336, 175167, 2000001, 2000002])
 })
 
 test('nutrient values and portion grams are rounded to 4 decimals', () => {
@@ -82,4 +82,44 @@ test('two runs give byte-identical JSON', () => {
   const a = readFileSync(join(out, 'a.json'), 'utf8')
   expect(a).toBe(readFileSync(join(out, 'b.json'), 'utf8'))
   expect(a).not.toContain('\n  ')
+})
+
+test('a food with vitamin A only in IU is flagged and the IU value is not stored', () => {
+  const carrots = byId(170393)
+  expect(carrots.vitaminAInIUOnly).toBe(true)
+  expect('vitaminA' in carrots.per100g).toBe(false)
+})
+
+test('a food with 320 is not flagged, and 320 is used', () => {
+  const spinach = byId(168462)
+  expect(spinach.vitaminAInIUOnly).toBeUndefined()
+  expect(spinach.per100g.vitaminA).toBe(469)
+})
+
+test("851 wins over 619 when both exist, with omega3Basis 'n3'", () => {
+  const canola = byId(172336)
+  expect(canola.per100g.omega3).toBe(9.137)
+  expect(canola.omega3Basis).toBe('n3')
+})
+
+function copyFixture(edit: (dir: string) => void) {
+  const d = mkdtempSync(join(tmpdir(), 'usda-bad-'))
+  cpSync(dirs.srLegacy, join(d, 'sr'), { recursive: true })
+  cpSync(dirs.foundation, join(d, 'foundation'), { recursive: true })
+  edit(d)
+  return { srLegacy: join(d, 'sr'), foundation: join(d, 'foundation') }
+}
+
+test('a missing required column throws naming the file and column', () => {
+  const bad = copyFixture((d) =>
+    writeFileSync(join(d, 'sr', 'food_nutrient.csv'), '"id","fdc_id","nutrient_id"\n"1","170393","1104"\n'),
+  )
+  expect(() => buildFoods(bad)).toThrow(/food_nutrient\.csv.*amount/)
+})
+
+test('a run that matches zero foods throws', () => {
+  const bad = copyFixture((d) =>
+    writeFileSync(join(d, 'foundation', 'food.csv'), '"fdc_id","data_type","description"\n"1","sample_food","x"\n'),
+  )
+  expect(() => buildFoods(bad)).toThrow(/no foods/i)
 })

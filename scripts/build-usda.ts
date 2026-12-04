@@ -28,6 +28,16 @@ const NBR_TO_KEY: ReadonlyMap<number, NutrientKey> = new Map([
 ])
 const KCAL_FALLBACK_NBR = 957
 const OMEGA3_TOTAL_NBR = 619
+const VITAMIN_A_RAE_NBR = 320
+const VITAMIN_A_IU_NBR = 318
+
+const REQUIRED_COLUMNS: Record<string, string[]> = {
+  'food.csv': ['fdc_id', 'data_type', 'description'],
+  'nutrient.csv': ['id', 'nutrient_nbr'],
+  'food_nutrient.csv': ['fdc_id', 'nutrient_id', 'amount'],
+  'measure_unit.csv': ['id', 'name'],
+  'food_portion.csv': ['fdc_id', 'seq_num', 'id', 'amount', 'measure_unit_id', 'modifier', 'gram_weight'],
+}
 
 const DATA_TYPE: Record<Food['source'], string> = {
   sr_legacy: 'sr_legacy_food',
@@ -36,8 +46,14 @@ const DATA_TYPE: Record<Food['source'], string> = {
 }
 
 function readCsv(dir: string, file: string): Row[] {
+  const required = REQUIRED_COLUMNS[file] ?? []
   return parse(readFileSync(join(dir, file), 'utf8'), {
-    columns: true,
+    columns: (header: string[]) => {
+      for (const col of required) {
+        if (!header.includes(col)) throw new Error(`${join(dir, file)}: missing required column "${col}"`)
+      }
+      return header
+    },
     skip_empty_lines: true,
     bom: true,
     relax_column_count: true,
@@ -57,6 +73,9 @@ function portionLabel(unit: string, modifier: string): string {
 
 function buildFromDir(dir: string, source: 'sr_legacy' | 'foundation'): Food[] {
   const foodRows = readCsv(dir, 'food.csv').filter((r) => r.data_type === DATA_TYPE[source])
+  if (foodRows.length === 0) {
+    throw new Error(`${join(dir, 'food.csv')}: no foods with data_type "${DATA_TYPE[source]}"`)
+  }
   const ids = new Set(foodRows.map((r) => r.fdc_id))
 
   const nbrById = new Map<string, number>()
@@ -102,6 +121,7 @@ function buildFromDir(dir: string, source: 'sr_legacy' | 'foundation'): Food[] {
     if (per100g.kcal === undefined && values.has(KCAL_FALLBACK_NBR)) {
       per100g.kcal = round4(values.get(KCAL_FALLBACK_NBR)!)
     }
+    const iuOnly = !values.has(VITAMIN_A_RAE_NBR) && values.has(VITAMIN_A_IU_NBR)
     const food: Food = {
       fdcId: Number(r.fdc_id),
       name: r.description,
@@ -109,6 +129,7 @@ function buildFromDir(dir: string, source: 'sr_legacy' | 'foundation'): Food[] {
       per100g,
       portions: portions.get(r.fdc_id) ?? [],
     }
+    if (iuOnly) food.vitaminAInIUOnly = true
     if (per100g.omega3 !== undefined) {
       food.omega3Basis = 'n3'
     } else if (values.has(OMEGA3_TOTAL_NBR)) {
