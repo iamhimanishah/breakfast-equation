@@ -1,0 +1,25 @@
+import type { MicroKey } from './types.ts'
+
+export interface Target {
+  amount: number
+  unit: string
+  sourceUrl: string
+}
+
+const ODS = 'https://ods.od.nih.gov/factsheets/'
+
+// 25% of the daily values for women 19 to 50, per the NIH ODS fact sheets.
+export const DEFAULT_TARGETS: Record<MicroKey, Target> = {
+  iron: { amount: 4.5, unit: 'mg', sourceUrl: `${ODS}Iron-HealthProfessional/` },
+  calcium: { amount: 250, unit: 'mg', sourceUrl: `${ODS}Calcium-HealthProfessional/` },
+  magnesium: { amount: 77.5, unit: 'mg', sourceUrl: `${ODS}Magnesium-HealthProfessional/` },
+  potassium: { amount: 650, unit: 'mg', sourceUrl: `${ODS}Potassium-HealthProfessional/` },
+  vitaminD: { amount: 3.75, unit: 'mcg', sourceUrl: `${ODS}VitaminD-HealthProfessional/` },
+  b12: { amount: 0.6, unit: 'mcg', sourceUrl: `${ODS}VitaminB12-HealthProfessional/` },
+  vitaminA: { amount: 175, unit: 'mcg RAE', sourceUrl: `${ODS}VitaminA-HealthProfessional/` },
+  vitaminC: { amount: 18.75, unit: 'mg', sourceUrl: `${ODS}VitaminC-HealthProfessional/` },
+  vitaminE: { amount: 3.75, unit: 'mg', sourceUrl: `${ODS}VitaminE-HealthProfessional/` },
+  omega3: { amount: 0.275, unit: 'g', sourceUrl: `${ODS}Omega3FattyAcids-Consumer/` },
+  zinc: { amount: 2, unit: 'mg', sourceUrl: `${ODS}Zinc-HealthProfessional/` },
+  selenium: { amount: 13.75, unit: 'mcg', sourceUrl: `${ODS}Selenium-HealthProfessional/` },
+}
