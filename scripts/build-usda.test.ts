@@ -66,8 +66,13 @@ test('non-foundation data types in the Foundation folder are ignored', () => {
   expect(foods.map((f) => f.fdcId)).toEqual([168913, 170554, 175167, 2000001, 2000002])
 })
 
-test('nutrient values are rounded to 4 decimals', () => {
-  expect(byId(175167).per100g).toEqual({ kcal: 208, protein: 20.42 })
+test('nutrient values and portion grams are rounded to 4 decimals', () => {
+  const salmon = byId(175167)
+  expect(salmon.per100g).toEqual({ kcal: 208, protein: 20.42, iron: 12.3457 })
+  expect(salmon.portions).toEqual([
+    { label: 'fillet', grams: 178 },
+    { label: 'cup', grams: 33.3333 },
+  ])
 })
 
 test('two runs give byte-identical JSON', () => {
