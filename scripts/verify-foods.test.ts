@@ -44,3 +44,11 @@ test('skips label (Branded) entries, which are not in the USDA build', () => {
   const v: VerifiedEntries = { pea: { fdcId: 2582290, desc: 'pea protein', dataType: 'Branded', p: 80 } }
   expect(verifyFoods([], v)).toEqual([])
 })
+
+test('tolerance edges: 0.051 absolute for small values, 0.6% for large ones', () => {
+  const v: VerifiedEntries = { x: { fdcId: 1, desc: 'x', p: 1.2, k: 1000 } }
+  const food = (protein: number, potassium: number): Food => ({ fdcId: 1, name: 'x', source: 'sr_legacy', per100g: { protein, potassium }, portions: [] })
+  expect(verifyFoods([food(1.15, 1006)], v)).toEqual([])
+  expect(verifyFoods([food(1.14, 1000)], v)).toEqual(['x (1): protein is 1.14, verified 1.2'])
+  expect(verifyFoods([food(1.2, 1006.1)], v)).toEqual(['x (1): potassium is 1006.1, verified 1000'])
+})

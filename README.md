@@ -20,7 +20,7 @@ Paste a recipe and see what's really in it: calories, protein, carbs, fat, fiber
 
 ## Refreshing the food data
 
-`src/data/foods.json` is built from USDA FoodData Central by `scripts/build-usda.ts` and committed, so every data change shows up as a reviewable diff.
+`src/data/foods.json` is built from USDA FoodData Central by `scripts/build-usda.ts` and committed, one food per line, so each refresh shows up as a line-by-line diff in its PR.
 
 1. In the repo settings, under **Actions > General > Workflow permissions**, turn on **Allow GitHub Actions to create and approve pull requests**. You only need to do this once.
 2. On the [FDC download page](https://fdc.nal.usda.gov/download-datasets), copy the newest **CSV** link under **Foundation Foods**. SR Legacy is final (April 2018), so its link doesn't change.

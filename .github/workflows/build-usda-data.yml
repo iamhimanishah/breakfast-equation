@@ -4,6 +4,9 @@ name: Build USDA data
 # builds src/data/foods.json, checks it against the verified test foods, and
 # opens a PR with the result. Agent sessions can't reach fdc.nal.usda.gov, so
 # this is how the data gets refreshed. See README, "Refreshing the food data".
+#
+# Two jobs: "build" runs npm with a read-only token; only "open-pr", which runs
+# no project code, gets write access.
 
 on:
   workflow_dispatch:
@@ -17,8 +20,7 @@ on:
         required: true
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: build-usda-data
@@ -27,8 +29,17 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      summary: ${{ steps.build.outputs.summary }}
+      size: ${{ steps.build.outputs.size }}
+      verify: ${{ steps.verify.outputs.summary }}
+      bundle: ${{ steps.site.outputs.bundle }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -47,14 +58,21 @@ jobs:
               *) echo "Expected an https://fdc.nal.usda.gov/...zip URL, got: $url" >&2; exit 1 ;;
             esac
           done
-          mkdir -p "$RUNNER_TEMP/usda/sr" "$RUNNER_TEMP/usda/foundation"
+          for name in sr foundation; do
+            mkdir -p "$RUNNER_TEMP/usda/$name"
+          done
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/usda/sr.zip" "$SR_URL"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/usda/foundation.zip" "$FOUNDATION_URL"
-          unzip -q "$RUNNER_TEMP/usda/sr.zip" -d "$RUNNER_TEMP/usda/sr"
-          unzip -q "$RUNNER_TEMP/usda/foundation.zip" -d "$RUNNER_TEMP/usda/foundation"
-          # Each zip holds one folder; find the one that has food.csv.
-          echo "SR_DIR=$(dirname "$(find "$RUNNER_TEMP/usda/sr" -name food.csv | head -1)")" >> "$GITHUB_ENV"
-          echo "FOUNDATION_DIR=$(dirname "$(find "$RUNNER_TEMP/usda/foundation" -name food.csv | head -1)")" >> "$GITHUB_ENV"
+          for name in sr foundation; do
+            unzip -q "$RUNNER_TEMP/usda/$name.zip" -d "$RUNNER_TEMP/usda/$name"
+            # Each zip holds one folder; find the one that has food.csv.
+            food_csv=$(find "$RUNNER_TEMP/usda/$name" -name food.csv | head -1)
+            if [ -z "$food_csv" ]; then
+              echo "No food.csv in the $name zip. Is it the CSV download, not the JSON one?" >&2
+              exit 1
+            fi
+            echo "$(echo "$name" | tr a-z A-Z)_DIR=$(dirname "$food_csv")" >> "$GITHUB_ENV"
+          done
 
       - name: Build foods.json
         id: build
@@ -76,33 +94,52 @@ jobs:
         run: |
           set -euo pipefail
           npm test
-          npm run build | tee site.log
+          npm run build
           echo "bundle=$(du -sh dist | cut -f1)" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foods-json
+          path: src/data/foods.json
+          if-no-files-found: error
+
+  open-pr:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: foods-json
+          path: src/data
       - name: Open a data PR
-        uses: peter-evans/create-pull-request@v7
+        # Pinned to the commit the v7 tag pointed to on 2026-12-03.
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
           branch: data/usda-foods
           delete-branch: true
           add-paths: src/data/foods.json
           commit-message: |
-            data: build foods.json from USDA FoodData Central
+            data: refresh foods.json from USDA FoodData Central
 
             SR Legacy: ${{ inputs.sr_url }}
             Foundation: ${{ inputs.foundation_url }}
-          title: "data: USDA foods.json (HIM-204)"
+          title: "data: refresh USDA foods.json"
           body: |
             ## Linear issue
 
-            [HIM-204](https://linear.app/himanishah/issue/HIM-204/add-a-hand-run-github-action-that-builds-foodsjson-from-usda-and-opens)
+            Data refresh from the "Build USDA data" Action ([HIM-204](https://linear.app/himanishah/issue/HIM-204/add-a-hand-run-github-action-that-builds-foodsjson-from-usda-and-opens) set it up). If this refresh belongs to a newer issue, link it here.
 
             ## Problem statement
 
-            The engine needs the full USDA food data in `src/data/foods.json`. Agent sessions can't download it, so this PR was built by the "Build USDA data" Action.
+            The engine needs the full USDA food data in `src/data/foods.json`. Agent sessions can't download it, so the Action built this PR.
 
             ## What changed
 
-            - `src/data/foods.json`: ${{ steps.build.outputs.summary }} (${{ steps.build.outputs.size }})
+            - `src/data/foods.json`: ${{ needs.build.outputs.summary }} (${{ needs.build.outputs.size }})
             - SR Legacy: ${{ inputs.sr_url }}
             - Foundation: ${{ inputs.foundation_url }}
 
@@ -110,9 +147,10 @@ jobs:
 
             This PR was opened by the Action's token, so CI doesn't run on it automatically. The Action ran these checks first and would have stopped if any failed:
 
-            - [x] Verified against the 37 verified test foods: ${{ steps.verify.outputs.summary }}
+            - [x] The 37 verified test foods match within USDA's display rounding: ${{ needs.build.outputs.verify }}
             - [x] `npm test` passed
-            - [x] `npm run build` passed. Built site size: ${{ steps.site.outputs.bundle }}
+            - [x] `npm run build` passed. Built site size: ${{ needs.build.outputs.bundle }}
+            - [ ] **Not tested:** only the 37 verified SR Legacy foods are checked value by value. Every other food, including all Foundation foods, comes straight from the USDA CSVs through `scripts/build-usda.ts` with no independent check.
             - [ ] Browser check: not applicable (data only)
 
             ## Notes and follow-ups
