@@ -84,6 +84,19 @@ test('two runs give byte-identical JSON', () => {
   expect(a).not.toContain('\n  ')
 })
 
+test('writes one food per line so data refreshes show reviewable diffs', () => {
+  const out = mkdtempSync(join(tmpdir(), 'usda-'))
+  const foods = buildFoods(dirs)
+  writeFoods(foods, join(out, 'f.json'))
+  const text = readFileSync(join(out, 'f.json'), 'utf8')
+  const lines = text.trimEnd().split('\n')
+  expect(lines).toHaveLength(foods.length + 2)
+  expect(lines[0]).toBe('[')
+  expect(lines.at(-1)).toBe(']')
+  expect(JSON.parse(lines[1].replace(/,$/, '')).fdcId).toBe(foods[0].fdcId)
+  expect(JSON.parse(text)).toEqual(foods)
+})
+
 test('a food with vitamin A only in IU is flagged and the IU value is not stored', () => {
   const carrots = byId(170393)
   expect(carrots.vitaminAInIUOnly).toBe(true)
