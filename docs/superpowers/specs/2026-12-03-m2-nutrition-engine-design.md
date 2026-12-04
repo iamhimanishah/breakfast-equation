@@ -1,7 +1,7 @@
 # M2: USDA data build, nutrition engine and unit conversion
 
 Linear: [HIM-194](https://linear.app/himanishah/issue/HIM-194/m2-usda-data-build-nutrition-engine-and-unit-conversion)
-Status: draft, awaiting Himani's approval
+Status: approved by Himani, Dec 3, 2026
 
 ## Intent
 
