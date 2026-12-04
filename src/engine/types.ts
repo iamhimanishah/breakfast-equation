@@ -1,0 +1,69 @@
+export type MicroKey =
+  | 'iron'
+  | 'calcium'
+  | 'magnesium'
+  | 'potassium'
+  | 'vitaminD'
+  | 'b12'
+  | 'vitaminA'
+  | 'vitaminC'
+  | 'vitaminE'
+  | 'omega3'
+  | 'zinc'
+  | 'selenium'
+
+export type NutrientKey = 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber' | MicroKey
+
+export const MICRO_KEYS: readonly MicroKey[] = [
+  'iron',
+  'calcium',
+  'magnesium',
+  'potassium',
+  'vitaminD',
+  'b12',
+  'vitaminA',
+  'vitaminC',
+  'vitaminE',
+  'omega3',
+  'zinc',
+  'selenium',
+]
+
+export const NUTRIENT_KEYS: readonly NutrientKey[] = ['kcal', 'protein', 'carbs', 'fat', 'fiber', ...MICRO_KEYS]
+
+export const NUTRIENT_LABELS: Record<NutrientKey, string> = {
+  kcal: 'calories',
+  protein: 'protein',
+  carbs: 'carbohydrates',
+  fat: 'fat',
+  fiber: 'fiber',
+  iron: 'iron',
+  calcium: 'calcium',
+  magnesium: 'magnesium',
+  potassium: 'potassium',
+  vitaminD: 'vitamin D',
+  b12: 'vitamin B12',
+  vitaminA: 'vitamin A',
+  vitaminC: 'vitamin C',
+  vitaminE: 'vitamin E',
+  omega3: 'omega-3 (ALA)',
+  zinc: 'zinc',
+  selenium: 'selenium',
+}
+
+/** label is normalized lower case without the amount, for example "tbsp", "cup", "tbsp, ground", "medium". */
+export interface Portion {
+  label: string
+  grams: number
+}
+
+export interface Food {
+  fdcId: number
+  name: string
+  source: 'sr_legacy' | 'foundation' | 'label'
+  brand?: string
+  per100g: Partial<Record<NutrientKey, number>>
+  portions: Portion[]
+  omega3Basis?: 'n3' | 'total'
+  vitaminAInIUOnly?: boolean
+}

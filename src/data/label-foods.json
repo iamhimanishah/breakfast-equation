@@ -1,0 +1,34 @@
+[
+  {
+    "fdcId": 2586352,
+    "name": "PEA PROTEIN 24 G PROTEIN POWDER",
+    "source": "label",
+    "per100g": {
+      "kcal": 364,
+      "protein": 72.7,
+      "fiber": 0,
+      "iron": 24.2,
+      "calcium": 130,
+      "potassium": 252,
+      "vitaminD": 0
+    },
+    "portions": [],
+    "brand": "NOW Sports (Now Health Group Inc.)"
+  },
+  {
+    "fdcId": 2751967,
+    "name": "Silk Dairy Free Soy Yogurt Alternative 24oz Simply Plain",
+    "source": "label",
+    "per100g": {
+      "kcal": 65,
+      "protein": 4.12,
+      "fiber": 1.2,
+      "iron": 0.59,
+      "calcium": 153,
+      "potassium": 259,
+      "vitaminD": 2
+    },
+    "portions": [],
+    "brand": "Silk (Danone US LLC)"
+  }
+]

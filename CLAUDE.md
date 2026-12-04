@@ -42,6 +42,8 @@ Superpowers owns the process. Agent Skills supplies specialist depth inside it.
 
 While writing any code, follow `karpathy-guidelines`: change only what the task needs, no speculative abstractions, and say your assumptions.
 
+Agent Skills slash commands (`/spec`, `/plan`, `/build`, ...) are in `.claude/commands/`. Prefer the Superpowers flow for spec and plan so there is one source of truth; use `/review`, `/a11y`, `/webperf`, `/ship` freely. Reviewer personas are in `.claude/agents/`.
+
 ## PR review loop
 
 Every PR goes through `docs/pr-review-loop.md`. Run it with `/review-loop <PR>`:
@@ -61,8 +63,6 @@ Only Himani merges.
 - Fails closed: if `jq` is missing or the input can't be parsed, it blocks.
 
 No regex guard is complete: git aliases and commands built from variables get through. Tests: `bash .claude/hooks/test-block-dangerous-git.sh`.
-
-Agent Skills slash commands (`/spec`, `/plan`, `/build`, ...) are in `.claude/commands/`. Prefer the Superpowers flow for spec and plan so there is one source of truth; use `/review`, `/a11y`, `/webperf`, `/ship` freely. Reviewer personas are in `.claude/agents/`.
 
 ## Vendored skills
 
