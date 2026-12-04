@@ -57,7 +57,11 @@ export function analyzeRecipe(
 
   for (const ing of ingredients) {
     if (isPolyphenolFood(ing.name) || (ing.food && isPolyphenolFood(ing.food.name))) polyphenols = true
-    if (ing.counted === false || !ing.food) continue
+    if (ing.counted === false) continue
+    if (!ing.food) {
+      errors.push({ name: ing.name, message: `No food matched for "${ing.name}"` })
+      continue
+    }
 
     const f = ing.food
     const g = toGrams(f, ing.amount, ing.unit)

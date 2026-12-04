@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest'
 import { food } from './__fixtures__/food-helper.ts'
 import { analyzeRecipe } from './analyze.ts'
+import { DEFAULT_TARGETS } from './targets.ts'
 
-const oats = food({ name: 'Oats', per100g: { protein: 13.2 } })
-const peaProtein = food({ name: 'Pea protein', per100g: { protein: 72.7 } })
-const soy = food({ name: 'Soymilk', portions: [{ label: 'cup', grams: 243 }] })
+const oats = food({ fdcId: 1, name: 'Oats', per100g: { protein: 13.2 } })
+const peaProtein = food({ fdcId: 2, name: 'Pea protein', per100g: { protein: 72.7 } })
+const soy = food({ fdcId: 3, name: 'Soymilk', portions: [{ label: 'cup', grams: 243 }] })
 
 test('totals, per serving and lines', () => {
   const r = analyzeRecipe([{ name: 'oats', food: oats, amount: 100, unit: 'g' }], 2)
@@ -52,4 +53,48 @@ test('uncounted flavoring still lights the badge and adds nothing', () => {
   expect(r.polyphenols).toBe(true)
   expect(r.totals.protein).toBeCloseTo(5.28)
   expect(r.errors).toEqual([])
+})
+
+test('a counted line with no food goes to errors', () => {
+  const r = analyzeRecipe([{ name: 'oats', amount: 40, unit: 'g' }], 1)
+  expect(r.errors).toEqual([{ name: 'oats', message: 'No food matched for "oats"' }])
+  expect(r.lines).toEqual([])
+})
+
+test('hits use >= against the target and points count them', () => {
+  const atTarget = food({ fdcId: 4, name: 'Iron food', per100g: { iron: DEFAULT_TARGETS.iron.amount, zinc: 100 } })
+  const r = analyzeRecipe([{ name: 'x', food: atTarget, amount: 100, unit: 'g' }], 1)
+  expect(r.hits.iron).toBe(true)
+  expect(r.hits.zinc).toBe(true)
+  expect(r.hits.calcium).toBe(false)
+  expect(r.points).toBe(2)
+  const below = analyzeRecipe([{ name: 'x', food: atTarget, amount: 99.9, unit: 'g' }], 1)
+  expect(below.hits.iron).toBe(false)
+})
+
+test('a custom targets argument is honored', () => {
+  const f = food({ fdcId: 5, name: 'Some food', per100g: { iron: 1 } })
+  const targets = { ...DEFAULT_TARGETS, iron: { amount: 1, unit: 'mg', sourceUrl: 'https://example.com' } }
+  const ing = [{ name: 'x', food: f, amount: 100, unit: 'g' }]
+  expect(analyzeRecipe(ing, 1, targets).hits.iron).toBe(true)
+  expect(analyzeRecipe(ing, 1).hits.iron).toBe(false)
+})
+
+test('the badge lights when only food.name matches', () => {
+  const f = food({ fdcId: 6, name: 'Cocoa powder' })
+  const r = analyzeRecipe([{ name: 'my dark stuff', food: f, amount: 5, unit: 'g' }], 1)
+  expect(r.polyphenols).toBe(true)
+})
+
+test('vitaminAInIUOnly gives the IU assumption and no unlisted vitamin A one', () => {
+  const f = food({ fdcId: 7, name: 'IU food', vitaminAInIUOnly: true })
+  const r = analyzeRecipe([{ name: 'x', food: f, amount: 10, unit: 'g' }], 1)
+  expect(r.assumptions).toContain('IU food gives vitamin A only in IU; counted as 0')
+  expect(r.assumptions.some((a) => a.includes('lists no vitamin A'))).toBe(false)
+})
+
+test('omega3Basis total gives its assumption', () => {
+  const f = food({ fdcId: 8, name: 'Flax', omega3Basis: 'total', per100g: { omega3: 20 } })
+  const r = analyzeRecipe([{ name: 'x', food: f, amount: 10, unit: 'g' }], 1)
+  expect(r.assumptions).toContain('Flax: omega-3 uses total 18:3')
 })
