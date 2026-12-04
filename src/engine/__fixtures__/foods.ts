@@ -1,32 +1,6 @@
-import type { Food, MicroKey, Portion } from '../types.ts'
+import type { Food, Portion } from '../types.ts'
+import { FIELD_MAP, type VerifiedEntry } from './verified-fields.ts'
 import verified from './usda-verified.json'
-
-interface VerifiedEntry {
-  fdcId: number
-  dataType?: string
-  desc: string
-  brand?: string
-  ala18_3?: number | null
-  ala_n3?: number | null
-  [field: string]: unknown
-}
-
-const FIELD_MAP: Record<string, 'kcal' | 'protein' | 'fiber' | MicroKey> = {
-  kcal: 'kcal',
-  p: 'protein',
-  f: 'fiber',
-  fe: 'iron',
-  ca: 'calcium',
-  mg: 'magnesium',
-  k: 'potassium',
-  d: 'vitaminD',
-  b12: 'b12',
-  va: 'vitaminA',
-  vc: 'vitaminC',
-  ve: 'vitaminE',
-  zn: 'zinc',
-  se: 'selenium',
-}
 
 /** USDA measure pages, read Dec 3, 2026. Keys without an entry are weighed in grams. */
 const PORTIONS: Record<string, Portion[]> = {

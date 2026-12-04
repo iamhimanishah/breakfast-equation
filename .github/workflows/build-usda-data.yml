@@ -1,0 +1,120 @@
+name: Build USDA data
+
+# Run by hand from the Actions tab. It downloads the USDA FoodData Central CSVs,
+# builds src/data/foods.json, checks it against the verified test foods, and
+# opens a PR with the result. Agent sessions can't reach fdc.nal.usda.gov, so
+# this is how the data gets refreshed. See README, "Refreshing the food data".
+
+on:
+  workflow_dispatch:
+    inputs:
+      sr_url:
+        description: SR Legacy CSV zip (this dataset is final; the default should not change)
+        required: true
+        default: https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip
+      foundation_url:
+        description: Foundation Foods CSV zip, the newest "CSV" link under Foundation Foods at https://fdc.nal.usda.gov/download-datasets
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: build-usda-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Download and unzip the USDA CSVs
+        env:
+          SR_URL: ${{ inputs.sr_url }}
+          FOUNDATION_URL: ${{ inputs.foundation_url }}
+        run: |
+          set -euo pipefail
+          for url in "$SR_URL" "$FOUNDATION_URL"; do
+            case "$url" in
+              https://fdc.nal.usda.gov/*.zip) ;;
+              *) echo "Expected an https://fdc.nal.usda.gov/...zip URL, got: $url" >&2; exit 1 ;;
+            esac
+          done
+          mkdir -p "$RUNNER_TEMP/usda/sr" "$RUNNER_TEMP/usda/foundation"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/usda/sr.zip" "$SR_URL"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/usda/foundation.zip" "$FOUNDATION_URL"
+          unzip -q "$RUNNER_TEMP/usda/sr.zip" -d "$RUNNER_TEMP/usda/sr"
+          unzip -q "$RUNNER_TEMP/usda/foundation.zip" -d "$RUNNER_TEMP/usda/foundation"
+          # Each zip holds one folder; find the one that has food.csv.
+          echo "SR_DIR=$(dirname "$(find "$RUNNER_TEMP/usda/sr" -name food.csv | head -1)")" >> "$GITHUB_ENV"
+          echo "FOUNDATION_DIR=$(dirname "$(find "$RUNNER_TEMP/usda/foundation" -name food.csv | head -1)")" >> "$GITHUB_ENV"
+
+      - name: Build foods.json
+        id: build
+        run: |
+          set -euo pipefail
+          npm run -s data:build -- --sr "$SR_DIR" --foundation "$FOUNDATION_DIR" --out src/data/foods.json | tee build.log
+          echo "summary=$(tail -1 build.log)" >> "$GITHUB_OUTPUT"
+          echo "size=$(du -h src/data/foods.json | cut -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Check against the verified test foods
+        id: verify
+        run: |
+          set -euo pipefail
+          npm run -s data:verify -- src/data/foods.json | tee verify.log
+          echo "summary=$(tail -1 verify.log)" >> "$GITHUB_OUTPUT"
+
+      - name: Test and build the site
+        id: site
+        run: |
+          set -euo pipefail
+          npm test
+          npm run build | tee site.log
+          echo "bundle=$(du -sh dist | cut -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Open a data PR
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: data/usda-foods
+          delete-branch: true
+          add-paths: src/data/foods.json
+          commit-message: |
+            data: build foods.json from USDA FoodData Central
+
+            SR Legacy: ${{ inputs.sr_url }}
+            Foundation: ${{ inputs.foundation_url }}
+          title: "data: USDA foods.json (HIM-204)"
+          body: |
+            ## Linear issue
+
+            [HIM-204](https://linear.app/himanishah/issue/HIM-204/add-a-hand-run-github-action-that-builds-foodsjson-from-usda-and-opens)
+
+            ## Problem statement
+
+            The engine needs the full USDA food data in `src/data/foods.json`. Agent sessions can't download it, so this PR was built by the "Build USDA data" Action.
+
+            ## What changed
+
+            - `src/data/foods.json`: ${{ steps.build.outputs.summary }} (${{ steps.build.outputs.size }})
+            - SR Legacy: ${{ inputs.sr_url }}
+            - Foundation: ${{ inputs.foundation_url }}
+
+            ## Testing done
+
+            This PR was opened by the Action's token, so CI doesn't run on it automatically. The Action ran these checks first and would have stopped if any failed:
+
+            - [x] Verified against the 37 verified test foods: ${{ steps.verify.outputs.summary }}
+            - [x] `npm test` passed
+            - [x] `npm run build` passed. Built site size: ${{ steps.site.outputs.bundle }}
+            - [ ] Browser check: not applicable (data only)
+
+            ## Notes and follow-ups
+
+            - Bundle size vs fetching on demand is tracked in HIM-205.
