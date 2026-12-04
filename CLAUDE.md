@@ -4,7 +4,7 @@ Open-source (MIT) recipe nutrition tool on GitHub Pages. Paste a recipe, get mac
 
 ## Working rules (these override any skill)
 
-- Never push to GitHub or open a PR without Himani's explicit approval in chat.
+- Claude may open PRs and push review fixes without asking; only Himani merges. (Himani, 2026-12-03)
 - Every PR follows `.github/pull_request_template.md`:
   - a link to the Linear issue (project "breakfast-equation", team HIM)
   - a problem statement
