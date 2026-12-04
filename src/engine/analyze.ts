@@ -25,7 +25,10 @@ export interface RecipeResult {
   perServing: Record<NutrientKey, number>
   lines: LineResult[]
   hits: Record<MicroKey, boolean>
+  /** Hits out of 12. Counts only lines that converted; check `complete` before showing it as final. */
   points: number
+  /** False when any line is in `errors`, so totals and points leave something out. */
+  complete: boolean
   polyphenols: boolean
   assumptions: string[]
   errors: { name: string; message: string }[]
@@ -101,5 +104,5 @@ export function analyzeRecipe(
   const hits = Object.fromEntries(MICRO_KEYS.map((k) => [k, perServing[k] >= targets[k].amount])) as Record<MicroKey, boolean>
   const points = MICRO_KEYS.filter((k) => hits[k]).length
 
-  return { totals, perServing, lines, hits, points, polyphenols, assumptions, errors }
+  return { totals, perServing, lines, hits, points, complete: errors.length === 0, polyphenols, assumptions, errors }
 }

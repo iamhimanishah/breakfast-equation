@@ -25,3 +25,10 @@ test('a piece portion with a parenthetical size matches its bare name', () =>
   expect(toGrams(food({ fdcId: 173944, name: 'Bananas, raw', portions: [{ label: 'medium (7" to 7-7/8" long)', grams: 118 }] }), 1, 'medium')).toEqual({ grams: 118 }))
 test.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('prototype key "%s" is not a unit', (u) =>
   expect(toGrams(soy, 1, u)).toEqual({ error: `No gram weight for "${u}" of Soymilk` }))
+
+test('volume derived from a modified portion records an assumption', () => {
+  const pecans = food({ fdcId: 170182, name: 'Nuts, pecans', portions: [{ label: 'cup, chopped', grams: 109 }] })
+  expect(toGrams(pecans, 1, 'tbsp')).toEqual({ grams: 6.8125, assumption: 'Nuts, pecans: tbsp derived from the USDA "cup, chopped" weight' })
+})
+test('volume derived from a plain portion needs no assumption', () => expect(toGrams(soy, 1, 'tbsp')).toEqual({ grams: 15.1875 }))
+test.each([Number.NaN, -1, Number.POSITIVE_INFINITY])('amount %s is an error', (a) => expect(toGrams(cocoa, a, 'g')).toEqual({ error: 'Amount must be a non-negative number' }))

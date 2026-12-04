@@ -55,6 +55,7 @@ function portionVolumeUnit(label: string): string | undefined {
 const round4 = (n: number): number => Math.round(n * 10000) / 10000
 
 export function toGrams(food: Food, amount: number, unit: string): GramsResult {
+  if (!Number.isFinite(amount) || amount < 0) return { error: 'Amount must be a non-negative number' }
   const u = normalizeUnit(unit)
 
   // 1. weight units
@@ -67,7 +68,8 @@ export function toGrams(food: Food, amount: number, unit: string): GramsResult {
   })
   if (portion) return { grams: round4(amount * portion.grams) }
 
-  // 3. volume derived from another volume portion of the same food (USDA-derived, no assumption)
+  // 3. volume derived from another volume portion of the same food. From a plain portion ("cup") it is
+  //    exact; from a modified one ("cup, chopped") density can differ, so it records an assumption.
   if (Object.hasOwn(VOLUME_ML, u)) {
     const volumePortions = food.portions
       .map((p) => ({ p, vu: portionVolumeUnit(p.label) }))
@@ -76,7 +78,9 @@ export function toGrams(food: Food, amount: number, unit: string): GramsResult {
     const source = volumePortions.find((x) => isPlain(x.p.label)) ?? volumePortions[0]
     if (source) {
       const gramsPerMl = source.p.grams / VOLUME_ML[source.vu]
-      return { grams: round4(amount * VOLUME_ML[u] * gramsPerMl) }
+      const grams = round4(amount * VOLUME_ML[u] * gramsPerMl)
+      if (isPlain(source.p.label)) return { grams }
+      return { grams, assumption: `${food.name}: ${u} derived from the USDA "${source.p.label}" weight` }
     }
   }
 

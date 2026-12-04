@@ -122,3 +122,10 @@ test('non-finite servings throw', () => {
   expect(() => analyzeRecipe([], Infinity)).toThrow(new RangeError('servings must be a positive number'))
   expect(() => analyzeRecipe([], NaN)).toThrow(RangeError)
 })
+
+test('complete is true only when no line has an error', () => {
+  const ok = analyzeRecipe([{ name: 'oats', food: oats, amount: 40, unit: 'g' }], 1)
+  expect(ok.complete).toBe(true)
+  const bad = analyzeRecipe([{ name: 'oats', food: oats, amount: 40, unit: 'g' }, { name: '1 soy', food: soy, amount: 1, unit: 'banana' }], 1)
+  expect(bad.complete).toBe(false)
+})
