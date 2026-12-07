@@ -18,6 +18,22 @@ Paste a recipe and see what's really in it: calories, protein, carbs, fat, fiber
 - [USDA FoodData Central](https://fdc.nal.usda.gov/): SR Legacy and Foundation foods are bundled with the site; branded foods are searched on demand.
 - Daily targets: NIH Office of Dietary Supplements fact sheets and the National Academies DRIs. The default is 25% of the daily value for women 19 to 50, one breakfast in a four-meal day.
 
+## Refreshing the food data
+
+`src/data/foods.json` is built from USDA FoodData Central by `scripts/build-usda.ts` and committed, one food per line, so each refresh shows up as a line-by-line diff in its PR.
+
+1. In the repo settings, under **Actions > General > Workflow permissions**, turn on **Allow GitHub Actions to create and approve pull requests**. You only need to do this once.
+2. On the [FDC download page](https://fdc.nal.usda.gov/download-datasets), copy the newest **CSV** link under **Foundation Foods**. SR Legacy is final (April 2018), so its link doesn't change.
+3. Go to **Actions > Build USDA data > Run workflow** and paste the Foundation link.
+4. The Action builds `foods.json` and checks it against the 37 verified test foods (`npm run data:verify`). It then runs the tests and the site build, and opens a PR called `data: USDA foods.json`.
+
+To build locally from downloaded CSVs:
+
+```bash
+npm run data:build -- --sr <sr-legacy-dir> --foundation <foundation-dir> --out src/data/foods.json
+npm run data:verify -- src/data/foods.json
+```
+
 ## Develop
 
 ```bash

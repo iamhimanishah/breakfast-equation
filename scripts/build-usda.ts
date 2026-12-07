@@ -148,7 +148,8 @@ export function buildFoods(dirs: { srLegacy: string; foundation: string }): Food
 
 export function writeFoods(foods: Food[], out: string): void {
   mkdirSync(dirname(resolve(out)), { recursive: true })
-  writeFileSync(out, JSON.stringify(foods) + '\n')
+  // One food per line, so each data refresh shows a reviewable diff.
+  writeFileSync(out, `[\n${foods.map((f) => JSON.stringify(f)).join(',\n')}\n]\n`)
 }
 
 function main(): void {
