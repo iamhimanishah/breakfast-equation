@@ -59,6 +59,7 @@ describe('groupAssumptions', () => {
         'PEA PROTEIN 24 G PROTEIN POWDER lists no carbohydrates; counted as 0',
         'PEA PROTEIN 24 G PROTEIN POWDER lists no zinc; counted as 0',
         'PEA PROTEIN 24 G PROTEIN POWDER lists no fat; counted as 0',
+        'PEA PROTEIN 24 G PROTEIN POWDER: omega-3 uses total 18:3',
       ],
       lines,
     )
@@ -67,9 +68,8 @@ describe('groupAssumptions', () => {
         food: 'pea protein powder',
         fdcId: 2586352,
         source: 'label',
-        notes: ['NOW Sports pea protein label assumed', 'lists no carbohydrates, fat, zinc; counted as 0'],
+        notes: ['NOW Sports pea protein label assumed', 'lists no carbohydrates, fat, zinc; counted as 0', 'omega-3 uses total 18:3'],
       },
     ])
   })
 })
-
