@@ -36,11 +36,22 @@ function portionUnit(food: Food | undefined, unit: string, words: string[]): str
   return portion ? portion.label : unit
 }
 
-function row(line: ParsedLine, id: string, name: string, amount: number | undefined, m: Match, extra: string[]): DraftLine {
+// Portion qualifiers a split line can share: "sliced" in "sliced bananas and strawberries".
+const SHARED_QUALIFIERS = new Set(['sliced', 'chopped', 'diced', 'whole', 'ground', 'halved', 'mashed', 'slivered', 'shredded', 'cubed', 'crushed', 'pureed'])
+
+function row(
+  line: ParsedLine,
+  id: string,
+  name: string,
+  amount: number | undefined,
+  m: Match,
+  extra: string[],
+  sharedWords: string[] = [],
+): DraftLine {
   // "Marked optional" wins: adding an amount later must not tick an optional line.
   const why = line.optional ? 'Marked optional' : line.amount === undefined ? 'No amount given' : undefined
   // This row's own words (a split row's part, not its siblings'), plus the line's notes.
-  const words = normalize([name, ...line.notes].join(' '))
+  const words = [...normalize([name, ...line.notes].join(' ')), ...sharedWords]
   return {
     id,
     raw: line.raw,
@@ -77,8 +88,14 @@ export function draftRecipe(recipe: ParsedRecipe, matcher: Matcher): DraftLine[]
     if (parts) {
       const note = `"${line.name}": split evenly into ${parts.length} parts`
       const amount = line.amount === undefined ? undefined : line.amount / parts.length
+      // Qualifiers written once at the front reach later parts that name none of their own.
+      const leading: string[] = []
+      for (const w of normalize(line.name.replace(/^mixed\s+/i, ''))) {
+        if (!SHARED_QUALIFIERS.has(w)) break
+        leading.push(w)
+      }
       return parts.map(({ part, m }, k) => ({
-        ...row(line, `${i}-${k}`, part, amount, m, [note]),
+        ...row(line, `${i}-${k}`, part, amount, m, [note], normalize(part).some((w) => SHARED_QUALIFIERS.has(w)) ? [] : leading),
         split: { index: k + 1, of: parts.length },
       }))
     }
@@ -91,11 +108,16 @@ export function draftRecipe(recipe: ParsedRecipe, matcher: Matcher): DraftLine[]
  * only for having no amount is ticked once it has one.
  */
 export function withAmount(line: DraftLine, amount: number | undefined): DraftLine {
+  // A range's "used the midpoint" note only holds while the midpoint is still the amount.
+  const assumptions = amount === line.amount ? line.assumptions : line.assumptions.filter((a) => !RANGE_NOTE.test(a))
   if (amount !== undefined && !line.counted && line.why === 'No amount given') {
-    return { ...line, amount, counted: true, why: undefined }
+    return { ...line, amount, assumptions, counted: true, why: undefined }
   }
-  return { ...line, amount }
+  return { ...line, amount, assumptions }
 }
+
+// The parser's note for a range: "maple syrup: 2 to 3 tbsp given; used 2.5".
+const RANGE_NOTE = / given; used [\d.]+$/
 
 /** The person ticked or unticked the line: their choice replaces any automatic reason. */
 export function withCounted(line: DraftLine, counted: boolean): DraftLine {

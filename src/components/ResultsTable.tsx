@@ -14,7 +14,8 @@ export function ResultsTable({ result, assumptions, servings, onBack }: { result
   const all = [...assumptions, ...result.assumptions.filter((a) => !assumptions.includes(a))]
   return (
     <section className="card" aria-labelledby="results-title">
-      <h2 id="results-title">Per serving{servings > 1 ? ` (1 of ${servings})` : ''}</h2>
+      <h2 id="results-title">Per serving</h2>
+      {servings !== 1 && <p className="hint small">The recipe makes {fmt(servings)} servings; every number below is for one.</p>}
       <p className="hint">
         A plain table for now; the full results screen comes next.
         {!result.complete && ' Some lines were left out (listed below), so these totals are incomplete.'}

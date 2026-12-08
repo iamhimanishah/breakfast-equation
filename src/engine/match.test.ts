@@ -105,6 +105,29 @@ describe('shortlist', () => {
     expect(matcher.match('frozen blueberries')).toMatchObject({ confidence: 'high', food: { fdcId: 173950 } })
   })
 
+  it('lets words from the shortlist note agree, as before', () => {
+    for (const [name, id] of [
+      ['homemade granola', 171646],
+      ['firm tofu', 172475],
+      ['salted butter', 173410],
+      ['part skim ricotta', 171248],
+      ['nonfat greek yogurt', 170894],
+    ] as const) {
+      expect(matcher.match(name), name).toMatchObject({ confidence: 'high', food: { fdcId: id } })
+    }
+  })
+
+  it('treats "ground" as agreeing with USDA spices and with foods that have a ground portion', () => {
+    for (const [name, id] of [
+      ['ground cardamom', 170919],
+      ['ground pumpkin spice', 171332],
+      ['ground black pepper', 170931],
+      ['ground almonds', 170567],
+    ] as const) {
+      expect(matcher.match(name), name).toMatchObject({ confidence: 'high', food: { fdcId: id } })
+    }
+  })
+
   it('warns about missing core values on a shortlist match too', () => {
     expect(matcher.match('pea protein powder').assumptions).toEqual([
       'pea protein: NOW Sports pea protein label assumed',

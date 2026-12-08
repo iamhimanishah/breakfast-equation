@@ -9,6 +9,9 @@ describe('formatAgainstTarget', () => {
 
   it('never lets rounding make a missed target look met', () => {
     expect(formatAgainstTarget(13.749, 13.75)).toEqual({ value: '13.749', target: '13.75' })
+    expect(formatAgainstTarget(249.6, 250)).toEqual({ value: '249.6', target: '250' })
+    expect(formatAgainstTarget(649.7, 650)).toEqual({ value: '649.7', target: '650' })
+    expect(formatAgainstTarget(1.96, 2)).toEqual({ value: '1.96', target: '2' })
     expect(formatAgainstTarget(13.7499999, 13.75)).toEqual({ value: 'under 13.75', target: '13.75' })
   })
 

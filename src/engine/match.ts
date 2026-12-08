@@ -186,9 +186,17 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
     // agree with the shortlist note or the food's own USDA name. "canned pumpkin" and "fresh
     // spinach" (Spinach, raw) agree; "raw quinoa" and "fresh pumpkin puree" (canned) don't.
     const food = ids.get(hit.alias.fdcId)!
-    const formWords = new Set([...normalize(hit.alias.note ?? ''), ...normalize(food.name)])
+    const noteWords = new Set(normalize(hit.alias.note ?? ''))
+    // The food's form: its note, its USDA name, and its portion qualifiers ("cup, ground").
+    const formWords = new Set([
+      ...noteWords,
+      ...normalize(food.name),
+      ...food.portions.flatMap((p) => normalize(p.label.split(',').slice(1).join(' '))),
+    ])
     if (formWords.has('raw')) formWords.add('fresh')
-    const agrees = (w: string) => (STATE_WORDS.has(w) ? formWords.has(w) : MODIFIERS.has(w))
+    // USDA spice names often leave out "ground" ("Spices, cardamom"), but they are ground.
+    if (/^spices,/i.test(food.name)) formWords.add('ground')
+    const agrees = (w: string) => (STATE_WORDS.has(w) ? formWords.has(w) : noteWords.has(w) || MODIFIERS.has(w))
     if (!hit.extra.every(agrees)) return undefined
     const missing = missingCore(food)
     return {

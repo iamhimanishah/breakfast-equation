@@ -212,14 +212,14 @@ export function ConfirmIngredients({
         <span>Servings</span>
         <input
           type="number"
-          inputMode="numeric"
-          min="1"
-          step="1"
+          inputMode="decimal"
+          min="0"
+          step="any"
           value={servingsText}
           onChange={(e) => {
             setServingsText(e.target.value)
             const n = Number(e.target.value)
-            if (Number.isFinite(n) && n >= 1) onServings(n)
+            if (Number.isFinite(n) && n > 0) onServings(n)
           }}
           onBlur={() => setServingsText(String(servings))}
         />

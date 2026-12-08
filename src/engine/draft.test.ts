@@ -100,6 +100,23 @@ describe('draftRecipe', () => {
     expect(toGrams(almonds.food!, almonds.amount!, almonds.unit)).toEqual({ grams: 46 })
   })
 
+  it('shares a qualifier written once at the front with later parts that have none', () => {
+    const [bananas, straw] = draft('1 cup sliced bananas and strawberries')
+    expect([bananas.unit, straw.unit]).toEqual(['cup, sliced', 'cup, sliced'])
+    const [walnuts, pecans] = draft('1 cup chopped walnuts and pecans')
+    expect([walnuts.unit, pecans.unit]).toEqual(['cup, chopped', 'cup, chopped'])
+  })
+
+  it('retires the range note once the amount is edited', () => {
+    const [syrup] = draft('2-3 tbsp maple syrup, plus 1 tbsp to serve')
+    expect(syrup.assumptions).toContain('maple syrup: 2 to 3 tbsp given; used 2.5')
+    const edited = withAmount(syrup, 2)
+    expect(draftAssumptions([edited])).not.toContain('maple syrup: 2 to 3 tbsp given; used 2.5')
+    // Other parse notes stay.
+    expect(draftAssumptions([edited])).toContain('maple syrup: "plus 1 tbsp to serve" is not counted; add it as its own line to count it')
+    expect(draftAssumptions([withAmount(syrup, 2.5)])).toContain('maple syrup: 2 to 3 tbsp given; used 2.5')
+  })
+
   it('makes engine ingredients, leaving uncounted lines uncounted', () => {
     const ingredients = toIngredients(draft('1 cup oats\nsalt to taste'))
     expect(ingredients.map((i) => [i.name, i.counted])).toEqual([
