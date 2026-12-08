@@ -18,6 +18,11 @@ export function createFoodLoader(load: () => Promise<Food[]>): () => Promise<Foo
  * The USDA foods followed by the label foods. foods.json is about 0.5 MB gzipped, so it
  * is imported dynamically: the build puts it in its own file, downloaded on first call.
  * Never import foods.json statically; a test guards this.
+ *
+ * After a failed call, the next call imports again, but the browser may not download
+ * again: before whatwg/html#10327, browsers cached failed module imports (Chrome
+ * before 156, Firefox before 155, Safari until it ships its fix). So on failure,
+ * offer a page reload as well as a retry.
  */
 export const loadFoods = createFoodLoader(async () => {
   const [usda, label] = await Promise.all([import('./foods.json'), import('./label-foods.json')])
