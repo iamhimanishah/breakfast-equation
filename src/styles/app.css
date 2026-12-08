@@ -675,6 +675,12 @@ input[aria-invalid='true'] {
   gap: 0.6rem;
 }
 
+@media (min-width: 720px) {
+  .slots {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 .slot {
   border: 2px solid var(--bloom-soft);
   border-radius: var(--radius-sm);

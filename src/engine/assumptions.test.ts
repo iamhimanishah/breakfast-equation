@@ -50,4 +50,26 @@ describe('groupAssumptions', () => {
   it('lists a repeated General note once', () => {
     expect(groupAssumptions(['pinch = 0.4 g assumed', 'pinch = 0.4 g assumed'], lines)).toEqual([{ food: 'General', notes: ['pinch = 0.4 g assumed'] }])
   })
+
+  it('merges one food\'s "lists no" notes into one, in first-seen order without repeats', () => {
+    const groups = groupAssumptions(
+      [
+        'PEA PROTEIN 24 G PROTEIN POWDER: NOW Sports pea protein label assumed',
+        'PEA PROTEIN 24 G PROTEIN POWDER: USDA lists no carbohydrates, fat; counted as 0',
+        'PEA PROTEIN 24 G PROTEIN POWDER lists no carbohydrates; counted as 0',
+        'PEA PROTEIN 24 G PROTEIN POWDER lists no zinc; counted as 0',
+        'PEA PROTEIN 24 G PROTEIN POWDER lists no fat; counted as 0',
+      ],
+      lines,
+    )
+    expect(groups).toEqual([
+      {
+        food: 'pea protein powder',
+        fdcId: 2586352,
+        source: 'label',
+        notes: ['NOW Sports pea protein label assumed', 'lists no carbohydrates, fat, zinc; counted as 0'],
+      },
+    ])
+  })
 })
+
