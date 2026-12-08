@@ -73,7 +73,7 @@ function toNumber(text: string): number {
 const round = (n: number): number => Math.round(n * 1000) / 1000
 
 function normalizeText(raw: string): string {
-  let s = raw.replace(/[–—]/g, '-')
+  let s = raw.replace(/[\u2013\u2014]/g, '-')
   for (const [glyph, frac] of Object.entries(FRACTIONS)) {
     s = s.replace(new RegExp(String.raw`(\d)\s*${glyph}`, 'g'), `$1 ${frac}`).replaceAll(glyph, frac)
   }
