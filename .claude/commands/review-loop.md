@@ -11,12 +11,10 @@ Each round:
 2. **Read the verdict** in the reviewer's PR comment.
    - `APPROVED`: go to step 4.
    - `CHANGES REQUESTED`: go to step 3.
-3. **Fix.** Use `receiving-code-review`. Fix every Required item, and fix or answer every Consider item. Fix Nits if they're cheap. To push back on an item, Required included, give the reason in the fixes comment, and the next reviewer decides. Verify with `verification-before-completion` (build, lint, tests, browser check if UI changed). Push to the PR branch, then post a "Round N fixes" comment that maps each item to a commit or a reason. Next round.
-4. **Agree.** If you agree with the approval, post "Author: agree, ready for merge" and add the `ready-for-merge` label. If you disagree with something the reviewer approved, explain why. Run one more round only if fewer than 3 have been used; otherwise go to `needs-human`.
-5. **New commits after approval.** Remove `ready-for-merge` and run a new round on the new head. It counts toward the 3 unless the commit only brings in the base branch and the PR's own diff is unchanged.
+3. **Fix.** Use `receiving-code-review`. Fix every Required item, and fix or answer every Consider item. Fix Nits if they're cheap. Handle every open CodeRabbit comment in the same pass, as `docs/pr-review-loop.md` ("CodeRabbit comments") describes. To push back on an item, Required included, give the reason in the fixes comment, and the next reviewer decides. Verify with `verification-before-completion` (build, lint, tests, browser check if UI changed). Push to the PR branch, then post a "Round N fixes" comment that maps each item to a commit or a reason. Next round.
+4. **Agree.** First check the CodeRabbit gate: CodeRabbit has finished reviewing the current head, and every one of its comments that raises a problem has a reply on its thread. If it finished with new findings, handle them as in step 3; a fix pushed now goes through step 5. Then, if you agree with the approval, post "Author: agree, ready for merge" and add the `ready-for-merge` label. If you disagree with something the reviewer approved, explain why. Run one more round only if fewer than 3 have been used; otherwise go to `needs-human`.
+5. **New commits after approval.** Remove `ready-for-merge` and run a new round on the new head. It counts toward the 3 unless the commit only brings in the base branch and the PR's own diff is unchanged. CodeRabbit comments that arrive after the label is added reopen step 4's gate.
 
 Stop after round 3 if there is still no approval. There is no round 4. Add the `needs-human` label, post a short list of the open disagreements, and tell Himani in chat.
-
-Also address every CodeRabbit comment on the PR, as `docs/pr-review-loop.md` describes: check it against the current code, fix it if it's still valid, and reply on its thread with the fixing commit or the reason it doesn't apply.
 
 Never merge. Opening PRs and pushing review fixes don't need approval (CLAUDE.md); only Himani merges.
