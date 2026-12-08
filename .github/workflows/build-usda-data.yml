@@ -29,6 +29,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Backstop so nothing can run until GitHub's 6-hour limit. A stalled download
+    # is normally stopped sooner by curl's speed limit in the download step.
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:
@@ -73,12 +76,16 @@ jobs:
             for attempt in 1 2 3 4 5; do
               rm -rf "$dir" "$zip"
               mkdir -p "$dir"
-              curl -fsSL --retry 3 -o "$zip" "$url"
+              # Give up on a transfer slower than 1 KB/s for 60 s, so a stall fails
+              # with curl's own error well inside the job limit.
+              curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$zip" "$url"
               unzip -q "$zip" -d "$dir"
               food_csv=$(find "$dir" -name food.csv | head -1 || true)
               missing=""
               if [ -z "$food_csv" ]; then
-                missing=" $required"
+                for f in $required; do
+                  [ -n "$(find "$dir" -name "$f" | head -1)" ] || missing="$missing $f"
+                done
               else
                 folder=$(dirname "$food_csv")
                 for f in $required; do
@@ -120,6 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           npm test
+          npx oxlint
           npm run build
           echo "bundle=$(du -sh dist | cut -f1)" >> "$GITHUB_OUTPUT"
 
@@ -175,10 +183,14 @@ jobs:
 
             - [x] The 37 verified test foods match within USDA's display rounding: ${{ needs.build.outputs.verify }}
             - [x] `npm test` passed
+            - [x] `npx oxlint` passed
             - [x] `npm run build` passed. Built site size: ${{ needs.build.outputs.bundle }}
             - [ ] **Not tested:** only the 37 verified SR Legacy foods are checked value by value. Every other food, including all Foundation foods, comes straight from the USDA CSVs through `scripts/build-usda.ts` with no independent check.
             - [ ] Browser check: not applicable (data only)
+            - [ ] Reviewed with the `code-review-and-quality` skill: run `/review-loop` on this PR
+            - [ ] Tests written first: not applicable (data only, no new behavior)
+            - [ ] If the Foundation link is a new release, update its date in the README's "Data sources"
 
             ## Notes and follow-ups
 
-            - Bundle size vs fetching on demand is tracked in HIM-205.
+            - The site loads `foods.json` on demand, so its size doesn't slow the first page (HIM-205).

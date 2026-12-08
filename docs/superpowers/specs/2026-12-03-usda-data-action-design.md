@@ -4,7 +4,7 @@ Linear: [HIM-204](https://linear.app/himanishah/issue/HIM-204/add-a-hand-run-git
 
 - **Intent:** `scripts/build-usda.ts` (PR #5) can build `src/data/foods.json`, but nothing runs it, and agent sessions can't download from fdc.nal.usda.gov. Without the real data, M3's food matching only has the 37 test foods.
 - **Goal:** a GitHub Action that Himani runs by hand. It downloads the SR Legacy and Foundation CSVs, builds `foods.json`, checks it, and opens a data PR.
-- **Non-goals:** changing the build script's output; deciding whether the data is bundled or fetched on demand (HIM-205).
+- **Non-goals:** changing what the build script outputs (it only changed to one food per line, so each refresh is a readable line-by-line diff); deciding whether the data is bundled or fetched on demand (HIM-205).
 - **Approaches:**
   - **(a) committed data, refreshed by a hand-run Action that opens a PR (picked by Himani)**
   - (b) build the data during every deploy (rejected: a USDA outage would break deploys, and tests couldn't run offline)
