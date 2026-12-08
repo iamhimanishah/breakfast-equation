@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import { parseLine, parseRecipe } from './parse.ts'
+
+describe('parseLine amounts', () => {
+  it.each([
+    ['40 g rolled oats', 40, 'g', 'rolled oats'],
+    ['1.5 cups soy milk', 1.5, 'cup', 'soy milk'],
+    ['1/2 tsp vanilla', 0.5, 'tsp', 'vanilla'],
+    ['1 1/2 cups soy milk', 1.5, 'cup', 'soy milk'],
+    ['½ cup blueberries', 0.5, 'cup', 'blueberries'],
+    ['1½ tbsp honey', 1.5, 'tbsp', 'honey'],
+    ['1 ¼ cups oats', 1.25, 'cup', 'oats'],
+    ['a pinch of salt', 1, 'pinch', 'salt'],
+    ['an apple', 1, '', 'apple'],
+    ['2 bananas', 2, '', 'bananas'],
+    ['1 medium banana', 1, 'medium', 'banana'],
+    ['15g almonds', 15, 'g', 'almonds'],
+    ['2 Tablespoons chia seeds', 2, 'tbsp', 'chia seeds'],
+    ['1 T tahini', 1, 'tbsp', 'tahini'],
+    ['1 t cinnamon', 1, 'tsp', 'cinnamon'],
+    ['8 fl oz milk', 8, 'fl oz', 'milk'],
+    ['8 fluid ounces milk', 8, 'fl oz', 'milk'],
+    ['1 lb strawberries', 1, 'lb', 'strawberries'],
+    ['250 ml soy milk', 250, 'ml', 'soy milk'],
+    ['0.25 l milk', 250, 'ml', 'milk'],
+  ])('%s', (raw, amount, unit, name) => {
+    const line = parseLine(raw)
+    expect(line).toMatchObject({ amount, unit, name })
+  })
+
+  it('takes the midpoint of a range and says so', () => {
+    for (const raw of ['2-3 tbsp maple syrup', '2 to 3 tbsp maple syrup', '2–3 tbsp maple syrup']) {
+      const line = parseLine(raw)
+      expect(line).toMatchObject({ amount: 2.5, unit: 'tbsp', name: 'maple syrup' })
+      expect(line.assumptions).toEqual(['maple syrup: 2 to 3 tbsp given; used 2.5'])
+    }
+  })
+})
+
+describe('parseLine names and notes', () => {
+  it('keeps a parenthetical after the unit as a note', () => {
+    expect(parseLine('6 tbsp (90 ml) soy or dairy milk')).toMatchObject({
+      amount: 6,
+      unit: 'tbsp',
+      name: 'soy or dairy milk',
+      notes: ['90 ml'],
+    })
+  })
+
+  it('moves parentheticals and trailing comma phrases in the name to notes', () => {
+    expect(parseLine('40 g rolled oats (half blended into flour)')).toMatchObject({
+      name: 'rolled oats',
+      notes: ['half blended into flour'],
+    })
+    expect(parseLine('1 cup strawberries, chopped')).toMatchObject({ name: 'strawberries', notes: ['chopped'] })
+  })
+
+  it('keeps commas between foods in a list of foods', () => {
+    expect(parseLine('100 g mixed blueberries, blackberries and raspberries (frozen is fine)')).toMatchObject({
+      name: 'mixed blueberries, blackberries and raspberries',
+      notes: ['frozen is fine'],
+    })
+  })
+
+  it('strips bullets and numbering', () => {
+    expect(parseLine('- 1 tbsp cocoa')).toMatchObject({ amount: 1, unit: 'tbsp', name: 'cocoa' })
+    expect(parseLine('• 1 tbsp cocoa').name).toBe('cocoa')
+    expect(parseLine('3. 1 tbsp cocoa').name).toBe('cocoa')
+    expect(parseLine('3) 1 tbsp cocoa').name).toBe('cocoa')
+  })
+
+  it('flags optional lines', () => {
+    expect(parseLine('1 tbsp honey (optional)')).toMatchObject({ name: 'honey', optional: true, notes: ['optional'] })
+    expect(parseLine('optional: 1 tbsp honey')).toMatchObject({ amount: 1, name: 'honey', optional: true })
+  })
+
+  it('keeps a line with no amount, with no amount', () => {
+    expect(parseLine('salt to taste')).toMatchObject({ amount: undefined, unit: '', name: 'salt', notes: ['to taste'] })
+    expect(parseLine('Fresh mint')).toMatchObject({ amount: undefined, name: 'Fresh mint' })
+  })
+})
+
+describe('parseRecipe', () => {
+  it('reads a title with servings, skips headings and blank lines', () => {
+    const r = parseRecipe('Cocoa tri berry baked oats (serves 4)\n\nIngredients:\n160 g rolled oats\n4 tbsp cocoa\n')
+    expect(r.title).toBe('Cocoa tri berry baked oats')
+    expect(r.servings).toBe(4)
+    expect(r.lines.map((l) => l.name)).toEqual(['rolled oats', 'cocoa'])
+  })
+
+  it.each([
+    ['Serves 2', 2],
+    ['Serves: 3', 3],
+    ['makes 6 servings', 6],
+    ['4 servings', 4],
+    ['Yield: 8', 8],
+  ])('reads servings from "%s"', (text, servings) => {
+    const r = parseRecipe(`${text}\n1 cup oats`)
+    expect(r.servings).toBe(servings)
+    expect(r.lines).toHaveLength(1)
+  })
+
+  it('stops at the directions', () => {
+    const r = parseRecipe('1 cup oats\n1 banana\n\nDirections\n1. Mash the banana.\n2. Bake 20 minutes.')
+    expect(r.lines.map((l) => l.name)).toEqual(['oats', 'banana'])
+  })
+
+  it('treats the first amount-less line as the title only when it comes first', () => {
+    const r = parseRecipe('1 cup oats\nsalt to taste')
+    expect(r.title).toBeUndefined()
+    expect(r.lines.map((l) => l.name)).toEqual(['oats', 'salt'])
+  })
+
+  it('handles Windows line endings', () => {
+    expect(parseRecipe('1 cup oats\r\n1 banana\r\n').lines).toHaveLength(2)
+  })
+})
