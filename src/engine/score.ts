@@ -1,4 +1,3 @@
-import type { Mood } from '../components/mascot-moods.ts'
 import { MACRO_TARGETS } from './targets.ts'
 import type { MicroKey, NutrientKey } from './types.ts'
 
@@ -22,7 +21,9 @@ export function venn1(perServing: { protein: number; fiber: number }, hits: Reco
   return { protein, fiber, micros, microHits, lit: Number(protein) + Number(fiber) + Number(micros) }
 }
 
-const MOODS: Mood[] = ['sleepy', 'okay', 'happy', 'champion']
+export type Mood = 'sleepy' | 'okay' | 'happy' | 'champion'
+
+export const MOODS: Mood[] = ['sleepy', 'okay', 'happy', 'champion']
 
 /** One mood step per lit circle. */
 export function moodFor(lit: number): Mood {

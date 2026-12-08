@@ -1,5 +1,6 @@
 import { ALIASES, type Slot } from '../data/aliases.ts'
 import type { DraftLine } from './draft.ts'
+import type { Food } from './types.ts'
 
 export type { Slot }
 
@@ -24,17 +25,23 @@ export function slotFor(fdcId: number): Slot | undefined {
   return BY_FDC_ID.get(fdcId)
 }
 
+/** The slot a line gets when the person picks a food for it: the food's own shortlist slot, or none for a searched or hand-entered food (it starts as "Not in a slot"). */
+export function slotOnPick(food: Pick<Food, 'fdcId' | 'source'>): Slot | undefined {
+  return food.source === 'manual' ? undefined : slotFor(food.fdcId)
+}
+
 /** Part 1 allows up to two fruits; the other slots take one pick (several proteins are fine, as in Part 1's example). */
 const FRUIT_LIMIT = 2
 
 export interface SlotSummary {
-  slots: { slot: Slot; picks: string[]; warning?: string }[]
+  /** Each pick is one typed line: `id` is its typed-line id, `name` joins its split rows. */
+  slots: { slot: Slot; picks: { id: string; name: string }[]; warning?: string }[]
   /** Counted lines with no slot, for the person to place. */
   unslotted: DraftLine[]
 }
 
 /** The typed line a row came from: split rows ("2-0", "2-1") share one. */
-const typedLine = (line: DraftLine) => line.id.split('-')[0]
+export const typedLine = (line: DraftLine) => line.id.split('-')[0]
 
 export function slotSummary(lines: DraftLine[]): SlotSummary {
   const counted = lines.filter((l) => l.counted)
@@ -51,7 +58,7 @@ export function slotSummary(lines: DraftLine[]): SlotSummary {
   }
   return {
     slots: SLOTS.map((slot) => {
-      const names = [...picks.get(slot)!.values()].map((parts) => parts.join(', '))
+      const names = [...picks.get(slot)!].map(([id, parts]) => ({ id, name: parts.join(', ') }))
       const warning =
         names.length === 0
           ? 'Empty: add one for balance'

@@ -24,7 +24,7 @@ export function groupAssumptions(assumptions: string[], lines: { name: string; f
     // Some engine notes read "<USDA name> lists no zinc; ..." with no colon.
     const named = at > 0 ? undefined : lines.find((l) => l.food && norm(a).startsWith(`${norm(l.food.name)} `))
     if (at <= 0 && !named?.food) {
-      general.push(a)
+      if (!general.includes(a)) general.push(a)
       continue
     }
     const head = named?.food ? named.food.name : a.slice(0, at)

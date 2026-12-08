@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { slotFor, toGrams, withAmount, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { slotOnPick, toGrams, withAmount, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
 
@@ -21,8 +21,7 @@ function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
       : missing.length > 0
         ? [`${food.name}: USDA lists no ${missing.join(', ')}; counted as 0`]
         : []
-  // A shortlist food brings its slot; a searched or hand-entered one keeps the slot the line had.
-  const slot = food.source === 'manual' ? line.slot : (slotFor(food.fdcId) ?? line.slot)
+  const slot = slotOnPick(food)
   return { ...line, food, slot, matchAssumptions, match: { ...line.match, via: 'user', confidence: 'high', reason: 'Picked by you' } }
 }
 

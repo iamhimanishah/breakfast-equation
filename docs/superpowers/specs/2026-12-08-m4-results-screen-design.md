@@ -36,7 +36,7 @@ M3 ends in a plain table. M4 turns it into the screen the article promises: the 
 
 - Protein: **20 g per serving**, the low end of Part 1's 20 to 30 g. The ring fills as progress, so 18.4 g reads 92%, close but not hit.
 - Fiber: **6 g** (25% of the 25 g DRI, as Part 1 says).
-- Calories: **400 kcal** shown as a reference band (25% of a 1,600 kcal day), not scored.
+- Calories: **400 kcal** shown as a reference band (25% of 1,600 kcal, the low end of the adult women range in the Dietary Guidelines for Americans 2020-2025), not scored.
 - Carbs and fat: shown as numbers, no target (Part 1 sets none).
 
 These live in `src/engine/targets.ts` beside the micronutrient targets, each with its source link (Part 1's Schoenfeld and Aragon 2018 for protein, the National Academies fiber DRI).

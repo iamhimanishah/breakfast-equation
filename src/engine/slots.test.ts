@@ -4,7 +4,7 @@ import { loadFoods } from '../data/load-foods.ts'
 import { draftRecipe } from './draft.ts'
 import { createMatcher } from './match.ts'
 import { parseRecipe } from './parse.ts'
-import { slotFor, slotSummary } from './slots.ts'
+import { slotFor, slotOnPick, slotSummary, typedLine } from './slots.ts'
 import { PART2_TEXT } from './__fixtures__/part2-text.ts'
 
 const matcher = createMatcher(await loadFoods())
@@ -23,6 +23,17 @@ describe('slotFor', () => {
   })
 })
 
+describe('slotOnPick', () => {
+  it('brings the shortlist slot of a picked food, and no slot for a searched or hand-entered one', () => {
+    const oats = matcher.byId(ALIASES['rolled oats'].fdcId)!
+    expect(slotOnPick(oats)).toBe('base')
+    const searched = matcher.search('beef jerky')[0]
+    expect(slotFor(searched.fdcId)).toBeUndefined()
+    expect(slotOnPick(searched)).toBeUndefined()
+    expect(slotOnPick({ ...oats, fdcId: -1, source: 'manual' })).toBeUndefined()
+  })
+})
+
 describe('slotSummary', () => {
   it('fills every slot for the Part 2 recipes, counting a split line once', () => {
     const lines = draft(PART2_TEXT[0].text)
@@ -35,7 +46,7 @@ describe('slotSummary', () => {
       ['nut', 1],
       ['protein', 2],
     ])
-    expect(s.slots.find((x) => x.slot === 'fruit')?.picks).toEqual(['blueberries, blackberries, raspberries'])
+    expect(s.slots.find((x) => x.slot === 'fruit')?.picks.map((p) => p.name)).toEqual(['blueberries, blackberries, raspberries'])
     expect(s.slots.every((x) => x.warning === undefined)).toBe(true)
     expect(s.unslotted).toEqual([])
   })
@@ -44,6 +55,12 @@ describe('slotSummary', () => {
     const s = slotSummary(draft('40 g rolled oats\n50 g banana\n50 g mango\n50 g blueberries\n1 tbsp chia'))
     expect(s.slots.find((x) => x.slot === 'fruit')?.warning).toBe('3 fruits: Part 1 allows up to two')
     expect(s.slots.find((x) => x.slot === 'nut')?.warning).toBe('Empty: add one for balance')
+  })
+
+  it('does not warn about exactly two fruits', () => {
+    const s = slotSummary(draft('40 g rolled oats\n50 g banana\n50 g blueberries'))
+    expect(s.slots.find((x) => x.slot === 'fruit')?.picks).toHaveLength(2)
+    expect(s.slots.find((x) => x.slot === 'fruit')?.warning).toBeUndefined()
   })
 
   it('lists counted lines with no slot, and leaves uncounted lines out', () => {
@@ -56,6 +73,6 @@ describe('slotSummary', () => {
   it('uses a slot the person picked', () => {
     const lines = draft('100 g zorblax')
     lines[0].slot = 'fruit'
-    expect(slotSummary(lines).slots.find((x) => x.slot === 'fruit')?.picks).toEqual(['zorblax'])
+    expect(slotSummary(lines).slots.find((x) => x.slot === 'fruit')?.picks).toEqual([{ id: typedLine(lines[0]), name: 'zorblax' }])
   })
 })

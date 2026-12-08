@@ -46,4 +46,8 @@ describe('groupAssumptions', () => {
       { food: 'soy milk', fdcId: 175215, source: 'sr_legacy', notes: ['gives vitamin A only in IU; counted as 0'] },
     ])
   })
+
+  it('lists a repeated General note once', () => {
+    expect(groupAssumptions(['pinch = 0.4 g assumed', 'pinch = 0.4 g assumed'], lines)).toEqual([{ food: 'General', notes: ['pinch = 0.4 g assumed'] }])
+  })
 })

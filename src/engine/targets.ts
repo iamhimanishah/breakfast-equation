@@ -50,7 +50,8 @@ export const MACRO_TARGETS = {
   kcal: {
     amount: 400,
     unit: 'kcal',
-    sourceUrl: 'https://www.fda.gov/food/nutrition-facts-label/daily-value-nutrition-and-supplement-facts-labels',
-    basis: '25% of a 1,600 kcal day; a reference, not scored',
+    sourceUrl: 'https://www.dietaryguidelines.gov/about-dietary-guidelines/previous-editions/2020-dietary-guidelines',
+    basis:
+      '25% of 1,600 kcal, the low end of the 1,600 to 2,400 kcal a day the Dietary Guidelines for Americans 2020-2025 (Appendix 2) estimate for adult women; a reference, not scored',
   },
 } satisfies Record<'protein' | 'fiber' | 'kcal', MacroTarget>

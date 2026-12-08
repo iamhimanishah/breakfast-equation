@@ -56,3 +56,17 @@ describe('feeds (Venn 2)', () => {
     expect(feeds(nutrients)).toEqual({ protein, carbs, fat })
   })
 })
+
+describe('feeds boundaries', () => {
+  it('feeds at exactly 12% of the energy and not just below', () => {
+    // protein 3 g = 12 kcal, net carbs 22 g = 88 kcal: protein is exactly 12% of 100 kcal
+    expect(feeds({ protein: 3, carbs: 22 }).protein).toBe(true)
+    expect(feeds({ protein: 2.9, carbs: 22 }).protein).toBe(false)
+  })
+
+  it('feeds at exactly 1 g and not just below', () => {
+    // fat is about 18% of the energy either way, so only the grams decide
+    expect(feeds({ fat: 1, carbs: 10 }).fat).toBe(true)
+    expect(feeds({ fat: 0.99, carbs: 9.9 }).fat).toBe(false)
+  })
+})

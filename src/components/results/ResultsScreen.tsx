@@ -98,7 +98,9 @@ export function ResultsScreen({
                     {`Target ${target.amount} g per serving: ${per[key] >= target.amount ? 'hit' : `${Math.min(99, Math.floor(pct * 100))}%`}`}
                   </a>
                 ) : key === 'kcal' ? (
-                  `About ${MACRO_TARGETS.kcal.amount} per breakfast, not scored`
+                  <a href={MACRO_TARGETS.kcal.sourceUrl} target="_blank" rel="noreferrer">
+                    {`About ${MACRO_TARGETS.kcal.amount} per breakfast, not scored`}
+                  </a>
                 ) : (
                   'No target in Part 1'
                 )}
@@ -107,6 +109,25 @@ export function ResultsScreen({
           )
         })}
       </section>
+
+      <details className="card targets-basis">
+        <summary>Where these targets come from</summary>
+        <ul>
+          {(['protein', 'fiber', 'kcal'] as const).map((key) => (
+            <li key={key}>
+              <strong>
+                {NUTRIENT_LABELS[key].charAt(0).toUpperCase() + NUTRIENT_LABELS[key].slice(1)}, {MACRO_TARGETS[key].amount}{' '}
+                {MACRO_TARGETS[key].unit}:
+              </strong>{' '}
+              {MACRO_TARGETS[key].basis}.{' '}
+              <a href={MACRO_TARGETS[key].sourceUrl} target="_blank" rel="noreferrer">
+                Source
+                <span className="visually-hidden"> for the {NUTRIENT_LABELS[key]} target</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
 
       <section className="card" aria-labelledby="micros-title">
         <div className="micros-head">
