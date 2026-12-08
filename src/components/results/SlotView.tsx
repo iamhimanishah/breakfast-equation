@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { SLOT_LABELS, SLOTS, slotSummary, typedLine, type DraftLine, type Slot } from '../../engine/index.ts'
+import { placeLine, removeFromSlot, SLOT_LABELS, SLOTS, slotSummary, type DraftLine, type Slot } from '../../engine/index.ts'
 
 /** The six slots of the breakfast equation, filled by this recipe. Changing a slot changes no number. */
 export function SlotView({ lines, onLines }: { lines: DraftLine[]; onLines: (lines: DraftLine[]) => void }) {
@@ -24,29 +24,25 @@ export function SlotView({ lines, onLines }: { lines: DraftLine[]; onLines: (lin
       return next
     })
 
-  const removeId = (typed: string) => `${id}-remove-${typed}`
+  // A split line ("strawberries and greek yogurt") can sit in two slots, so a Remove id names both.
+  const removeId = (slot: Slot, typed: string) => `${id}-remove-${slot}-${typed}`
   const pickerId = (typed: string) => `${id}-picker-${typed}`
-
-  // Setting a slot sets it on every row of the same typed line ("2-0", "2-1").
-  const setSlot = (typed: string, slot: Slot | undefined) =>
-    onLines(lines.map((l) => (typedLine(l) === typed ? { ...l, slot } : l)))
 
   const place = (typed: string, name: string) => {
     const slot = chosen[typed]
     if (!slot) return
-    focusNext.current = removeId(typed)
+    focusNext.current = removeId(slot, typed)
     choose(typed, '')
     setStatus(`${name} placed in ${SLOT_LABELS[slot]}.`)
-    setSlot(typed, slot)
+    onLines(placeLine(lines, typed, slot))
   }
 
   const remove = (typed: string, name: string, slot: Slot) => {
     focusNext.current = pickerId(typed)
-    setStatus(`${name} taken out of ${SLOT_LABELS[slot]}. It is now under Not in a slot.`)
-    setSlot(typed, undefined)
+    setStatus(`${name} removed from ${SLOT_LABELS[slot]}. It is now under Not in a slot.`)
+    onLines(removeFromSlot(lines, typed, slot))
   }
 
-  const unslottedLines = summary.unslotted.filter((l, i, all) => all.findIndex((x) => typedLine(x) === typedLine(l)) === i)
   return (
     <section className="card" aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`} className="results-sub">
@@ -63,9 +59,9 @@ export function SlotView({ lines, onLines }: { lines: DraftLine[]; onLines: (lin
                     <span>{p.name}</span>
                     <button
                       type="button"
-                      id={removeId(p.id)}
+                      id={removeId(s.slot, p.id)}
                       className="small slot-remove"
-                      aria-label={`Take ${p.name} out of ${SLOT_LABELS[s.slot]}`}
+                      aria-label={`Remove ${p.name} from ${SLOT_LABELS[s.slot]}`}
                       onClick={() => remove(p.id, p.name, s.slot)}
                     >
                       Remove
@@ -81,11 +77,11 @@ export function SlotView({ lines, onLines }: { lines: DraftLine[]; onLines: (lin
           </li>
         ))}
       </ul>
-      {unslottedLines.length > 0 && (
+      {summary.unslotted.length > 0 && (
         <div className="unslotted">
           <span className="slot-name">Not in a slot</span>
-          {unslottedLines.map((l) => {
-            const typed = typedLine(l)
+          {summary.unslotted.map((l) => {
+            const typed = l.id
             return (
               <div key={typed} className="unslotted-item">
                 <label htmlFor={pickerId(typed)}>{l.name}</label>

@@ -36,8 +36,8 @@ const FRUIT_LIMIT = 2
 export interface SlotSummary {
   /** Each pick is one typed line: `id` is its typed-line id, `name` joins its split rows. */
   slots: { slot: Slot; picks: { id: string; name: string }[]; warning?: string }[]
-  /** Counted lines with no slot, for the person to place. */
-  unslotted: DraftLine[]
+  /** Counted rows with no slot, one entry per typed line, for the person to place. */
+  unslotted: { id: string; name: string }[]
 }
 
 /** The typed line a row came from: split rows ("2-0", "2-1") share one. */
@@ -46,10 +46,10 @@ export const typedLine = (line: DraftLine) => line.id.split('-')[0]
 export function slotSummary(lines: DraftLine[]): SlotSummary {
   const counted = lines.filter((l) => l.counted)
   const picks = new Map<Slot, Map<string, string[]>>(SLOTS.map((s) => [s, new Map()]))
-  const unslotted: DraftLine[] = []
+  const unslotted = new Map<string, string[]>()
   for (const line of counted) {
     if (!line.slot) {
-      unslotted.push(line)
+      unslotted.set(typedLine(line), [...(unslotted.get(typedLine(line)) ?? []), line.name])
       continue
     }
     const group = picks.get(line.slot)!
@@ -67,6 +67,16 @@ export function slotSummary(lines: DraftLine[]): SlotSummary {
             : undefined
       return { slot, picks: names, ...(warning ? { warning } : {}) }
     }),
-    unslotted,
+    unslotted: [...unslotted].map(([id, parts]) => ({ id, name: parts.join(', ') })),
   }
+}
+
+/** Puts a typed line's unslotted rows into `slot`. Rows of the same line already in a slot stay where they are. */
+export function placeLine(lines: DraftLine[], typed: string, slot: Slot): DraftLine[] {
+  return lines.map((l) => (typedLine(l) === typed && l.counted && !l.slot ? { ...l, slot } : l))
+}
+
+/** Takes a typed line's rows out of `slot`, leaving its rows in other slots alone. */
+export function removeFromSlot(lines: DraftLine[], typed: string, slot: Slot): DraftLine[] {
+  return lines.map((l) => (typedLine(l) === typed && l.slot === slot ? { ...l, slot: undefined } : l))
 }

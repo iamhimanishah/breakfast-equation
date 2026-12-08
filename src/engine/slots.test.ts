@@ -4,7 +4,7 @@ import { loadFoods } from '../data/load-foods.ts'
 import { draftRecipe } from './draft.ts'
 import { createMatcher } from './match.ts'
 import { parseRecipe } from './parse.ts'
-import { slotFor, slotOnPick, slotSummary, typedLine } from './slots.ts'
+import { placeLine, removeFromSlot, slotFor, slotOnPick, slotSummary, typedLine } from './slots.ts'
 import { PART2_TEXT } from './__fixtures__/part2-text.ts'
 
 const matcher = createMatcher(await loadFoods())
@@ -76,3 +76,33 @@ describe('slotSummary', () => {
     expect(slotSummary(lines).slots.find((x) => x.slot === 'fruit')?.picks).toEqual([{ id: typedLine(lines[0]), name: 'zorblax' }])
   })
 })
+
+describe('placeLine and removeFromSlot', () => {
+  const split = () => draft('100 g strawberries and greek yogurt\n40 g rolled oats')
+  const slotOf = (lines: ReturnType<typeof split>, name: string) => lines.find((l) => l.name === name)?.slot
+
+  it('starts a split line with each food in its own slot', () => {
+    const lines = split()
+    expect([slotOf(lines, 'strawberries'), slotOf(lines, 'greek yogurt')]).toEqual(['fruit', 'protein'])
+  })
+
+  it('removes only the rows of the typed line that are in that slot', () => {
+    const lines = split()
+    const typed = typedLine(lines.find((l) => l.name === 'greek yogurt')!)
+    const out = removeFromSlot(lines, typed, 'protein')
+    expect([slotOf(out, 'strawberries'), slotOf(out, 'greek yogurt'), slotOf(out, 'rolled oats')]).toEqual(['fruit', undefined, 'base'])
+    expect(slotSummary(out).unslotted).toEqual([{ id: typed, name: 'greek yogurt' }])
+  })
+
+  it('places only the rows of the typed line that have no slot', () => {
+    const lines = removeFromSlot(split(), typedLine(split()[0]), 'protein')
+    const out = placeLine(lines, typedLine(lines[0]), 'flavor')
+    expect([slotOf(out, 'strawberries'), slotOf(out, 'greek yogurt')]).toEqual(['fruit', 'flavor'])
+  })
+
+  it('groups a split line\'s unslotted rows into one entry', () => {
+    const lines = split().map((l) => (l.name === 'rolled oats' ? l : { ...l, slot: undefined }))
+    expect(slotSummary(lines).unslotted).toEqual([{ id: typedLine(lines[0]), name: 'strawberries, greek yogurt' }])
+  })
+})
+
