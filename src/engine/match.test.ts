@@ -15,6 +15,10 @@ const food = (overrides: Partial<Food> & Pick<Food, 'fdcId' | 'name'>): Food => 
 })
 
 describe('normalize', () => {
+  it('leaves past-tense words alone', () => {
+    expect(normalize('crushed mixed mashed')).toEqual(['crushed', 'mixed', 'mashed'])
+  })
+
   it('lower-cases, drops punctuation and makes plurals singular', () => {
     expect(normalize('Blueberries, raw')).toEqual(['blueberry', 'raw'])
     expect(normalize('Rolled Oats')).toEqual(['rolled', 'oat'])
@@ -67,6 +71,23 @@ describe('shortlist', () => {
     expect(m.confidence).not.toBe('high')
   })
 
+  it('does not trust a shortlist food whose assumed form the line contradicts', () => {
+    const raw = matcher.match('raw quinoa')
+    expect(raw.food?.fdcId).not.toBe(168917)
+    const ginger = matcher.match('fresh ginger')
+    expect(ginger.food?.fdcId).not.toBe(170926)
+    expect(ginger.food?.name).toMatch(/^Ginger root, raw/)
+    const figs = matcher.match('fresh figs')
+    expect(figs.food?.fdcId).not.toBe(174665)
+    expect(figs.confidence).not.toBe('high')
+    // A state word on a shortlist food with no assumed form is still fine.
+    expect(matcher.match('fresh blueberries')).toMatchObject({ confidence: 'high', food: { fdcId: 171711 } })
+  })
+
+  it('offers the shortlist food it did not trust', () => {
+    expect(matcher.match('coconut milk').candidates.map((f) => f.fdcId)).toContain(171267)
+  })
+
   it('returns the alias note as an assumption', () => {
     expect(matcher.match('quinoa').assumptions).toEqual(['quinoa: cooked quinoa assumed'])
     expect(matcher.match('rolled oats').assumptions).toEqual([])
@@ -116,6 +137,16 @@ describe('search', () => {
 
   it('lists candidates for the confirm screen', () => {
     expect(matcher.match('kiwifruit').candidates.length).toBeGreaterThan(1)
+  })
+})
+
+describe('brand penalty', () => {
+  it('ranks an upper-case brand name below a plain food', () => {
+    const m = createMatcher([
+      food({ fdcId: 1, name: 'Oats, rolled, QUAKER' }),
+      food({ fdcId: 2, name: 'Oats, rolled, plain' }),
+    ])
+    expect(m.search('rolled oats')[0].fdcId).toBe(2)
   })
 })
 

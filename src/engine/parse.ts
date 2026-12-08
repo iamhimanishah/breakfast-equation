@@ -32,7 +32,7 @@ const UNIT_WORDS: [RegExp, string][] = [
   [/^(?:fluid ounces?|fl\.? oz\.?)/i, 'fl oz'],
   [/^(?:tablespoons?|tbsps?\.?|tbs\.?)/i, 'tbsp'],
   [/^(?:teaspoons?|tsps?\.?)/i, 'tsp'],
-  [/^cups?/i, 'cup'],
+  [/^(?:cups?|c\.)/i, 'cup'],
   [/^(?:kilograms?|kgs?)/i, 'kg'],
   [/^(?:grams?|g)/i, 'g'],
   [/^(?:ounces?|oz\.?)/i, 'oz'],
@@ -54,16 +54,17 @@ const UNIT_WORDS: [RegExp, string][] = [
 ]
 
 const PREP_WORDS =
-  /^(?:chopped|sliced|diced|minced|melted|softened|divided|mashed|toasted|frozen|fresh|packed|sifted|peeled|pitted|halved|thawed|grated|crushed|cubed|rinsed|drained|warmed|cooled|at room temperature|room temperature|or more|or to taste|plus more)\b/i
+  /^(?:chopped|sliced|diced|minced|melted|softened|divided|mashed|toasted|frozen|fresh|packed|sifted|peeled|pitted|halved|thawed|grated|crushed|cubed|rinsed|drained|warmed|cooled|beaten|cored|finely|roughly|thinly|optional|at room temperature|room temperature|or more|plus)\b/i
 
 const NUM = String.raw`\d+(?:\.\d+)?`
-const AMOUNT = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|${NUM})`
+// "1 1/2" and "1-1/2" are mixed numbers; "1-2" is a range.
+const AMOUNT = String.raw`(?:\d+(?:\s+|-)\d+\/\d+|\d+\/\d+|${NUM})`
 const RANGE_RE = new RegExp(String.raw`^(${AMOUNT})\s*(?:-|to)\s*(${AMOUNT})\s*`, 'i')
 const AMOUNT_RE = new RegExp(String.raw`^(${AMOUNT})\s*`)
 const WORD_AMOUNT_RE = /^(?:a|an|one)\s+/i
 
 function toNumber(text: string): number {
-  const parts = text.trim().split(/\s+/)
+  const parts = text.trim().split(/\s+|-/)
   return parts.reduce((sum, part) => {
     const [n, d] = part.split('/')
     return sum + (d === undefined ? Number(n) : Number(n) / Number(d))
@@ -89,7 +90,7 @@ function readUnit(rest: string): { unit: string; rest: string } | undefined {
     const m = re.exec(rest)
     if (!m) continue
     const after = rest.slice(m[0].length)
-    if (after !== '' && !/^[\s(.,]/.test(after)) continue
+    if (after !== '' && !/^[\s(.,/]/.test(after)) continue
     return { unit: canonical || m[0].toLowerCase(), rest: after.trim() }
   }
   return undefined
@@ -111,7 +112,9 @@ export function parseLine(raw: string): ParsedLine {
 
   let amount: number | undefined
   let range: [string, string] | undefined
-  const r = RANGE_RE.exec(s)
+  const rangeMatch = RANGE_RE.exec(s)
+  // A falling pair ("3-2") isn't a range; read the first number only.
+  const r = rangeMatch && toNumber(rangeMatch[2]) > toNumber(rangeMatch[1]) ? rangeMatch : null
   const a = r ? undefined : AMOUNT_RE.exec(s)
   const w = r || a ? undefined : WORD_AMOUNT_RE.exec(s)
   if (r) {
@@ -139,6 +142,12 @@ export function parseLine(raw: string): ParsedLine {
         unit = 'ml'
         amount = round(amount * 1000)
       }
+      // A second measure: "1 cup/240ml" or "1 cup (240 ml)".
+      const second = /^\/\s*(\d+(?:\.\d+)?\s*[a-z]+\.?)\s*/i.exec(s)
+      if (second) {
+        notes.push(second[1].trim())
+        s = s.slice(second[0].length)
+      }
       const paren = /^\(([^)]*)\)\s*/.exec(s)
       if (paren) {
         notes.push(paren[1].trim())
@@ -154,7 +163,7 @@ export function parseLine(raw: string): ParsedLine {
     return ' '
   })
   // "to taste" anywhere becomes a note.
-  s = s.replace(/,?\s*\bto taste\b/i, () => {
+  s = s.replace(/,?\s*\b(?:or\s+)?to taste\b/i, () => {
     notes.push('to taste')
     return ' '
   })
@@ -180,7 +189,8 @@ const SERVINGS_RES = [
   /\b(?:serves|servings|yield|yields|makes)\s*:?\s*(\d+)/i,
   /\b(\d+)\s+servings?\b/i,
 ]
-const DIRECTIONS_RE = /^(?:directions|method|instructions|steps|preparation|to make)\b/i
+// Only a line that is just the heading word ends the ingredients ("Preparation: 5 minutes" doesn't).
+const DIRECTIONS_RE = /^(?:directions|method|instructions|steps|preparation)\s*:?$/i
 
 function readServings(line: string): { servings: number; rest: string } | undefined {
   for (const re of SERVINGS_RES) {

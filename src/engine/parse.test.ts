@@ -27,6 +27,8 @@ describe('parseLine amounts', () => {
     ['1 shot espresso', 1, 'shot', 'espresso'],
     ['2 slices whole wheat bread', 2, 'slice', 'whole wheat bread'],
     ['1 scoop pea protein', 1, 'scoop', 'pea protein'],
+    ['1-1/2 cups soy milk', 1.5, 'cup', 'soy milk'],
+    ['1 c. flour', 1, 'cup', 'flour'],
   ])('%s', (raw, amount, unit, name) => {
     const line = parseLine(raw)
     expect(line).toMatchObject({ amount, unit, name })
@@ -38,6 +40,30 @@ describe('parseLine amounts', () => {
       expect(line).toMatchObject({ amount: 2.5, unit: 'tbsp', name: 'maple syrup' })
       expect(line.assumptions).toEqual(['maple syrup: 2 to 3 tbsp given; used 2.5'])
     }
+  })
+})
+
+describe('parseLine edge cases from review', () => {
+  it('does not read a falling pair as a range', () => {
+    const line = parseLine('3-2 tbsp honey')
+    expect(line.assumptions).toEqual([])
+    expect(line.amount).toBe(3)
+  })
+
+  it('keeps a second measure after a slash as a note', () => {
+    expect(parseLine('1 cup/240ml soy milk')).toMatchObject({ amount: 1, unit: 'cup', name: 'soy milk', notes: ['240ml'] })
+  })
+
+  it('reads trailing ", optional" and more preparation words', () => {
+    expect(parseLine('1 tbsp honey, optional')).toMatchObject({ name: 'honey', optional: true })
+    expect(parseLine('2 eggs, beaten')).toMatchObject({ name: 'eggs', notes: ['beaten'] })
+    expect(parseLine('1 apple, cored')).toMatchObject({ name: 'apple', notes: ['cored'] })
+    expect(parseLine('15 g walnuts, finely chopped')).toMatchObject({ name: 'walnuts', notes: ['finely chopped'] })
+    expect(parseLine('1 tbsp maple syrup, plus extra to serve')).toMatchObject({ name: 'maple syrup' })
+  })
+
+  it('drops "or to taste" cleanly', () => {
+    expect(parseLine('1 tbsp maple syrup, or to taste')).toMatchObject({ name: 'maple syrup' })
   })
 })
 
@@ -107,6 +133,12 @@ describe('parseRecipe', () => {
   it('stops at the directions', () => {
     const r = parseRecipe('1 cup oats\n1 banana\n\nDirections\n1. Mash the banana.\n2. Bake 20 minutes.')
     expect(r.lines.map((l) => l.name)).toEqual(['oats', 'banana'])
+    expect(parseRecipe('1 cup oats\nMethod:\nStir.').lines).toHaveLength(1)
+  })
+
+  it('does not stop at lines that only start with a heading word', () => {
+    const r = parseRecipe('Preparation: 5 minutes\n1 cup oats\nTo make the topping:\n1 tbsp honey')
+    expect(r.lines.filter((l) => l.amount !== undefined).map((l) => l.name)).toEqual(['oats', 'honey'])
   })
 
   it('treats the first amount-less line as the title only when it comes first', () => {

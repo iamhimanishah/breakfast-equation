@@ -89,5 +89,6 @@ export function toGrams(food: Food, amount: number, unit: string): GramsResult {
   if (fallback) return { grams: round4(amount * fallback.grams), assumption: fallback.note }
 
   // 5. no guess
+  if (u === '') return { error: `Pick a size or unit: USDA has no weight for a count of ${food.name}` }
   return { error: `No gram weight for "${unit}" of ${food.name}` }
 }

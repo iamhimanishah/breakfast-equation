@@ -84,13 +84,14 @@ export function draftRecipe(recipe: ParsedRecipe, matcher: Matcher): DraftLine[]
   })
 }
 
+/** Ticked lines go to the engine even without an amount, so the engine lists them as left out. */
 export function toIngredients(lines: DraftLine[]): Ingredient[] {
   return lines.map((l) => ({
     name: l.name || l.raw,
     food: l.food,
-    amount: l.amount ?? 0,
+    amount: l.amount ?? Number.NaN,
     unit: l.unit,
-    counted: l.counted && l.amount !== undefined,
+    counted: l.counted,
   }))
 }
 

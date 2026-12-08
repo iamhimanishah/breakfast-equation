@@ -17,8 +17,9 @@ const FLAGS: Record<Confidence, string> = { high: 'Matched', medium: 'Check this
 /** The status shown for a line: a flag word and whether it needs a look. */
 export function lineFlag(line: DraftLine, gramsError?: string): { text: string; needsLook: boolean } {
   if (!line.counted) return { text: 'Not counted', needsLook: false }
+  if (line.amount === undefined) return { text: 'Needs an amount', needsLook: true }
   if (!line.food) return { text: FLAGS.none, needsLook: true }
-  if (gramsError) return { text: 'Needs a unit', needsLook: true }
+  if (gramsError) return { text: gramsError.startsWith('Amount') ? 'Check the amount' : 'Needs a unit', needsLook: true }
   if (line.match.via === 'user') return { text: 'Your pick', needsLook: false }
   return { text: FLAGS[line.match.confidence], needsLook: line.match.confidence !== 'high' }
 }

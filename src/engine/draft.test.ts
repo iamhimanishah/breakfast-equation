@@ -59,6 +59,14 @@ describe('draftRecipe', () => {
     ])
   })
 
+  it('reports a ticked line with no amount instead of dropping it', () => {
+    const lines = draft('1 cup milk\ncinnamon')
+    lines[1].counted = true
+    const r = analyzeRecipe(toIngredients(lines), 1)
+    expect(r.complete).toBe(false)
+    expect(r.errors).toEqual([{ name: 'cinnamon', message: 'No amount given' }])
+  })
+
   it('makes engine ingredients, leaving uncounted lines uncounted', () => {
     const ingredients = toIngredients(draft('1 cup oats\nsalt to taste'))
     expect(ingredients.map((i) => [i.name, i.counted])).toEqual([

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { toGrams, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
@@ -27,6 +27,14 @@ function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
 function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matcher; onChange: (line: DraftLine) => void }) {
   const id = useId()
   const [panel, setPanel] = useState<'none' | 'pick' | 'manual'>('none')
+  const pickButton = useRef<HTMLButtonElement>(null)
+  const manualButton = useRef<HTMLButtonElement>(null)
+  // Close the panel and put focus back on the button that opened it.
+  const close = (from: 'pick' | 'manual') => {
+    setPanel('none')
+    ;(from === 'pick' ? pickButton : manualButton).current?.focus()
+  }
+  const rowNotes = line.counted ? [...line.assumptions, ...line.matchAssumptions] : []
   const [query, setQuery] = useState(line.name)
   const g = grams(line)
   const flag = lineFlag(line, g.error)
@@ -106,15 +114,22 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
         )}
         <p className="reason">
           {line.match.reason}
-          {line.why ? `. Not counted: ${line.why.toLowerCase()}.` : ''}
+          {!line.counted && line.why ? `. Not counted: ${line.why.toLowerCase()}.` : ''}
         </p>
+        {rowNotes.length > 0 && (
+          <ul className="row-notes" aria-label="Assumptions for this line">
+            {rowNotes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="line-actions">
-        <button type="button" className="ghost small" aria-expanded={panel === 'pick'} aria-controls={`${id}-panel`} onClick={() => setPanel(panel === 'pick' ? 'none' : 'pick')}>
+        <button type="button" ref={pickButton} className="ghost small" aria-expanded={panel === 'pick'} aria-controls={`${id}-panel`} onClick={() => setPanel(panel === 'pick' ? 'none' : 'pick')}>
           Change food
         </button>
-        <button type="button" className="ghost small" aria-expanded={panel === 'manual'} aria-controls={`${id}-panel`} onClick={() => setPanel(panel === 'manual' ? 'none' : 'manual')}>
+        <button type="button" ref={manualButton} className="ghost small" aria-expanded={panel === 'manual'} aria-controls={`${id}-panel`} onClick={() => setPanel(panel === 'manual' ? 'none' : 'manual')}>
           Enter values by hand
         </button>
       </div>
@@ -138,7 +153,7 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
                       aria-pressed={f.fdcId === line.food?.fdcId}
                       onClick={() => {
                         onChange(pickFood(line, f, matcher))
-                        setPanel('none')
+                        close('pick')
                       }}
                     >
                       {f.name} <span className="unit">({SOURCE_LABELS[f.source]})</span>
@@ -152,10 +167,10 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
         {panel === 'manual' && (
           <ManualFoodForm
             name={line.name}
-            onCancel={() => setPanel('none')}
+            onCancel={() => close('manual')}
             onSave={(food) => {
               onChange({ ...pickFood(line, food, matcher), unit: line.unit === '' ? 'g' : line.unit })
-              setPanel('none')
+              close('manual')
             }}
           />
         )}
@@ -186,6 +201,8 @@ export function ConfirmIngredients({
   onBack: () => void
 }) {
   const flagged = lines.filter((l) => lineFlag(l, grams(l).error).needsLook)
+  // Keep the typed text, so clearing the field to retype doesn't snap it to 1.
+  const [servingsText, setServingsText] = useState(String(servings))
   const update = (next: DraftLine) => onLines(lines.map((l) => (l.id === next.id ? next : l)))
 
   return (
@@ -195,12 +212,26 @@ export function ConfirmIngredients({
 
       <label className="servings">
         <span>Servings</span>
-        <input type="number" inputMode="numeric" min="1" step="1" value={servings} onChange={(e) => onServings(Math.max(1, Number(e.target.value) || 1))} />
+        <input
+          type="number"
+          inputMode="numeric"
+          min="1"
+          step="1"
+          value={servingsText}
+          onChange={(e) => {
+            setServingsText(e.target.value)
+            const n = Number(e.target.value)
+            if (Number.isFinite(n) && n >= 1) onServings(n)
+          }}
+          onBlur={() => setServingsText(String(servings))}
+        />
         {!servingsGiven && <span className="hint small">Not given in the recipe, so 1 is assumed.</span>}
       </label>
 
-      <p className={`summary${flagged.length ? ' needs-look' : ''}`} role="status">
-        {flagged.length === 0
+      <p className={`summary${flagged.length || lines.length === 0 ? ' needs-look' : ''}`} role="status">
+        {lines.length === 0
+          ? 'No ingredient lines found. Go back and add one ingredient per line, with an amount.'
+          : flagged.length === 0
           ? `All ${lines.length} lines matched.`
           : `${flagged.length} of ${lines.length} lines need a look: ${flagged.map((l) => l.name || l.raw).join(', ')}.`}
       </p>
@@ -212,7 +243,7 @@ export function ConfirmIngredients({
       </ul>
 
       <div className="actions">
-        <button type="button" onClick={onAnalyze}>
+        <button type="button" onClick={onAnalyze} disabled={lines.length === 0}>
           Analyze recipe
         </button>
         <button type="button" className="ghost" onClick={onBack}>

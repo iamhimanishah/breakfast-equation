@@ -47,11 +47,14 @@ const PENALTIES: [RegExp, string, number][] = [
   [/\bsyrup\b/, 'syrup', 1],
 ]
 const STATE_BONUS = /\b(?:raw|dry|plain|unsweetened|unprepared)\b/
+// Words that name a form of a food. A shortlist entry with a note assumes a form ("cooked quinoa
+// assumed"), so a line that names a form isn't trusted to it ("raw quinoa", "fresh ginger").
+const STATE_WORDS = new Set(['raw', 'fresh', 'dry', 'dried', 'uncooked', 'cooked', 'canned', 'ground', 'frozen'])
 
 function singular(word: string): string {
   if (word.length <= 3 || word.endsWith('ss') || /\d/.test(word)) return word
   if (word.endsWith('ies')) return `${word.slice(0, -3)}y`
-  if (/(?:ch|sh|x|oes)$/.test(word.slice(0, -2)) || /(?:ches|shes|xes|oes)$/.test(word)) return word.slice(0, -2)
+  if (/(?:ches|shes|xes|oes)$/.test(word)) return word.slice(0, -2)
   if (word.endsWith('s')) return word.slice(0, -1)
   return word
 }
@@ -179,6 +182,7 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
   function aliasMatch(name: string): Match | undefined {
     const hit = aliasFor(name)
     if (!hit || hit.extra.some((w) => !MODIFIERS.has(w))) return undefined
+    if (hit.alias.note && hit.extra.some((w) => STATE_WORDS.has(w))) return undefined
     const food = ids.get(hit.alias.fdcId)!
     return {
       food,

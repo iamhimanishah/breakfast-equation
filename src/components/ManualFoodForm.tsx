@@ -44,7 +44,7 @@ export function ManualFoodForm({ name, onSave, onCancel }: { name: string; onSav
 
   return (
     <div className="panel" role="group" aria-labelledby={`${id}-title`}>
-      <h4 id={`${id}-title`}>Enter values from a label, per 100 g</h4>
+      <h3 id={`${id}-title`}>Enter values from a label, per 100 g</h3>
       <p className="hint small">Divide the label's numbers by its serving size in grams, then multiply by 100. Leave a field blank if the label doesn't list it.</p>
       <label className="manual-field wide">
         <span>Food name</span>

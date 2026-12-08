@@ -348,8 +348,9 @@ button.small {
   gap: 0.6rem;
 }
 
-.panel h4 {
+.panel h3 {
   margin: 0;
+  font-size: 1.05rem;
   font-family: var(--font-display);
   color: var(--berry-deep);
 }
@@ -458,6 +459,14 @@ table.results tr.miss td:last-child {
 .notes {
   margin: 0.4rem 0 0;
   padding-left: 1.2rem;
+  color: var(--ink-soft);
+}
+
+.row-notes {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
   color: var(--ink-soft);
 }
 
