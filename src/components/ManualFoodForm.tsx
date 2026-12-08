@@ -21,10 +21,10 @@ export function ManualFoodForm({ name, onSave, onCancel }: { name: string; onSav
   const [microsOpen, setMicrosOpen] = useState(false)
   const inputId = (key: NutrientKey) => `${id}-${key}`
   const field = ({ key, unit }: { key: NutrientKey; unit: string }) => (
-    <label key={key} className="manual-field">
-      <span>
+    <div key={key} className="manual-field">
+      <label htmlFor={inputId(key)}>
         {NUTRIENT_LABELS[key]} <span className="unit">({unit})</span>
-      </span>
+      </label>
       <input
         id={inputId(key)}
         type="number"
@@ -41,7 +41,7 @@ export function ManualFoodForm({ name, onSave, onCancel }: { name: string; onSav
           Enter 0 or more, or leave blank
         </span>
       )}
-    </label>
+    </div>
   )
 
   const save = () => {

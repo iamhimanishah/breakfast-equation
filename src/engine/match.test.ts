@@ -128,6 +128,28 @@ describe('shortlist', () => {
     }
   })
 
+  it('ignores words in brackets inside portion labels', () => {
+    // A baked sweet potato portion reads 'medium (2" dia, 5" long, raw)'; that "raw" is not the food's form.
+    for (const name of ['raw sweet potato', 'fresh sweet potato']) {
+      const m = matcher.match(name)
+      expect(m.food?.fdcId, name).not.toBe(168483)
+    }
+    expect(matcher.match('raw sweet potato')).toMatchObject({ confidence: 'high', food: { fdcId: 168482 } })
+  })
+
+  it('maps frozen fruit to the raw record with a note', () => {
+    for (const [name, id] of [
+      ['frozen mango', 169910],
+      ['frozen banana', 173944],
+      ['frozen cherries', 171719],
+      ['frozen pineapple', 169124],
+    ] as const) {
+      const m = matcher.match(name)
+      expect(m, name).toMatchObject({ confidence: 'high', food: { fdcId: id } })
+      expect(m.assumptions.join(' '), name).toMatch(/counted as raw/)
+    }
+  })
+
   it('warns about missing core values on a shortlist match too', () => {
     expect(matcher.match('pea protein powder').assumptions).toEqual([
       'pea protein: NOW Sports pea protein label assumed',

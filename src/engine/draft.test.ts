@@ -117,6 +117,11 @@ describe('draftRecipe', () => {
     expect(draftAssumptions([withAmount(syrup, 2.5)])).toContain('maple syrup: 2 to 3 tbsp given; used 2.5')
   })
 
+  it('splits frozen fruit lines again', () => {
+    expect(draft('1 cup frozen mango and pineapple').map((l) => l.food?.fdcId)).toEqual([169910, 169124])
+    expect(draft('1/2 cup frozen cherries and blueberries').map((l) => l.food?.fdcId)).toEqual([171719, 171711])
+  })
+
   it('makes engine ingredients, leaving uncounted lines uncounted', () => {
     const ingredients = toIngredients(draft('1 cup oats\nsalt to taste'))
     expect(ingredients.map((i) => [i.name, i.counted])).toEqual([

@@ -191,7 +191,8 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
     const formWords = new Set([
       ...noteWords,
       ...normalize(food.name),
-      ...food.portions.flatMap((p) => normalize(p.label.split(',').slice(1).join(' '))),
+      // Bracketed text is a size note ('medium (2" dia, 5" long, raw)'), not the food's form.
+      ...food.portions.flatMap((p) => normalize(p.label.replace(/\([^)]*\)/g, ' ').split(',').slice(1).join(' '))),
     ])
     if (formWords.has('raw')) formWords.add('fresh')
     // USDA spice names often leave out "ground" ("Spices, cardamom"), but they are ground.
