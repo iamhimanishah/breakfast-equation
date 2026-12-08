@@ -16,7 +16,7 @@ on:
         required: true
         default: https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip
       foundation_url:
-        description: Foundation Foods CSV zip, the newest "CSV" link under Foundation Foods at https://fdc.nal.usda.gov/download-datasets
+        description: Only the Foundation Foods CSV zip link (it ends in .zip), copied from the newest "CSV" link under Foundation Foods on the FDC download page
         required: true
 
 permissions:
@@ -52,11 +52,14 @@ jobs:
           FOUNDATION_URL: ${{ inputs.foundation_url }}
         run: |
           set -euo pipefail
+          # Exactly one fdc.nal.usda.gov zip link per input: no spaces, no extra text.
+          url_ok='^https://fdc\.nal\.usda\.gov/[A-Za-z0-9._/-]+\.zip$'
           for url in "$SR_URL" "$FOUNDATION_URL"; do
-            case "$url" in
-              https://fdc.nal.usda.gov/*.zip) ;;
-              *) echo "Expected an https://fdc.nal.usda.gov/...zip URL, got: $url" >&2; exit 1 ;;
-            esac
+            if ! [[ "$url" =~ $url_ok ]]; then
+              echo "Expected one https://fdc.nal.usda.gov/...zip link and nothing else, got: '$url'" >&2
+              echo "Paste only the zip link (it ends in .zip), not the download page address." >&2
+              exit 1
+            fi
           done
           for name in sr foundation; do
             mkdir -p "$RUNNER_TEMP/usda/$name"
@@ -68,7 +71,8 @@ jobs:
             # Each zip holds one folder; find the one that has food.csv.
             food_csv=$(find "$RUNNER_TEMP/usda/$name" -name food.csv | head -1)
             if [ -z "$food_csv" ]; then
-              echo "No food.csv in the $name zip. Is it the CSV download, not the JSON one?" >&2
+              echo "No food.csv in the $name zip. Is it the CSV download, not the JSON one? The zip contains:" >&2
+              unzip -l "$RUNNER_TEMP/usda/$name.zip" | head -40 >&2
               exit 1
             fi
             echo "$(echo "$name" | tr a-z A-Z)_DIR=$(dirname "$food_csv")" >> "$GITHUB_ENV"
