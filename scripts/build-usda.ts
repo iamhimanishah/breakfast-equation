@@ -130,6 +130,12 @@ function buildFromDir(dir: string, source: 'sr_legacy' | 'foundation'): Food[] {
       portions: portions.get(r.fdc_id) ?? [],
     }
     if (iuOnly) food.vitaminAInIUOnly = true
+    // USDA computes carbs by difference, which dips below 0 for some lean meats
+    // and fish. Store 0 and keep USDA's value so the engine can say so (HIM-207).
+    if (per100g.carbs !== undefined && per100g.carbs < 0) {
+      food.carbsFromNegative = per100g.carbs
+      per100g.carbs = 0
+    }
     if (per100g.omega3 !== undefined) {
       food.omega3Basis = 'n3'
     } else if (values.has(OMEGA3_TOTAL_NBR)) {

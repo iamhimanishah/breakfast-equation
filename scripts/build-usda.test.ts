@@ -63,7 +63,7 @@ test("omega3Basis is 'total' when only 619 exists", () => {
 })
 
 test('non-foundation data types in the Foundation folder are ignored', () => {
-  expect(foods.map((f) => f.fdcId)).toEqual([168462, 168913, 169414, 170393, 172336, 175167, 2000001, 2000002])
+  expect(foods.map((f) => f.fdcId)).toEqual([168462, 168913, 169414, 170393, 172336, 175167, 2000001, 2000002, 2000006])
 })
 
 test('nutrient values and portion grams are rounded to 4 decimals', () => {
@@ -95,6 +95,18 @@ test('writes one food per line so data refreshes show reviewable diffs', () => {
   expect(lines.at(-1)).toBe(']')
   expect(JSON.parse(lines[1].replace(/,$/, '')).fdcId).toBe(foods[0].fdcId)
   expect(JSON.parse(text)).toEqual(foods)
+})
+
+test('negative carbs (by difference) are stored as 0 and the USDA value is kept for the assumption', () => {
+  const drumstick = byId(2000006)
+  expect(drumstick.per100g.carbs).toBe(0)
+  expect(drumstick.carbsFromNegative).toBe(-0.475)
+})
+
+test('positive carbs are stored as is, with no flag', () => {
+  const yogurt = byId(2000002)
+  expect(yogurt.per100g.carbs).toBe(3.66)
+  expect(yogurt.carbsFromNegative).toBeUndefined()
 })
 
 test('a food with vitamin A only in IU is flagged and the IU value is not stored', () => {
