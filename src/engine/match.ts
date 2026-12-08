@@ -181,8 +181,13 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
 
   function aliasMatch(name: string): Match | undefined {
     const hit = aliasFor(name)
-    if (!hit || hit.extra.some((w) => !MODIFIERS.has(w))) return undefined
-    if (hit.alias.note && hit.extra.some((w) => STATE_WORDS.has(w))) return undefined
+    if (!hit) return undefined
+    // Each extra word must agree with the note's assumed form ("canned pumpkin"), or only describe
+    // the food. A state word the note doesn't assume contradicts it ("raw quinoa", "fresh ginger").
+    const note = hit.alias.note
+    const assumed = new Set(note ? normalize(note) : [])
+    const agrees = (w: string) => assumed.has(w) || (MODIFIERS.has(w) && !(note && STATE_WORDS.has(w)))
+    if (!hit.extra.every(agrees)) return undefined
     const food = ids.get(hit.alias.fdcId)!
     return {
       food,

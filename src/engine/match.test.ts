@@ -84,6 +84,18 @@ describe('shortlist', () => {
     expect(matcher.match('fresh blueberries')).toMatchObject({ confidence: 'high', food: { fdcId: 171711 } })
   })
 
+  it('still trusts a shortlist food when the state word agrees with its assumed form', () => {
+    for (const [name, id] of [
+      ['ground ginger', 170926],
+      ['canned pumpkin', 168450],
+      ['dry oats', 173904],
+      ['cooked quinoa', 168917],
+      ['dried shredded coconut', 170170],
+    ] as const) {
+      expect(matcher.match(name), name).toMatchObject({ confidence: 'high', food: { fdcId: id } })
+    }
+  })
+
   it('offers the shortlist food it did not trust', () => {
     expect(matcher.match('coconut milk').candidates.map((f) => f.fdcId)).toContain(171267)
   })

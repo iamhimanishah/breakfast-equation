@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { toGrams, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { toGrams, withAmount, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
 
@@ -72,10 +72,7 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
             step="any"
             value={line.amount === undefined ? '' : Math.round(line.amount * 1000) / 1000}
             placeholder="amount"
-            onChange={(e) => {
-              const amount = e.target.value === '' ? undefined : Number(e.target.value)
-              onChange({ ...line, amount, counted: amount !== undefined && (line.counted || line.why === 'No amount given'), why: amount === undefined ? line.why : undefined })
-            }}
+            onChange={(e) => onChange(withAmount(line, e.target.value === '' ? undefined : Number(e.target.value)))}
           />
         </label>
         <label className="unit">

@@ -32,7 +32,7 @@ const UNIT_WORDS: [RegExp, string][] = [
   [/^(?:fluid ounces?|fl\.? oz\.?)/i, 'fl oz'],
   [/^(?:tablespoons?|tbsps?\.?|tbs\.?)/i, 'tbsp'],
   [/^(?:teaspoons?|tsps?\.?)/i, 'tsp'],
-  [/^(?:cups?|c\.)/i, 'cup'],
+  [/^(?:cups?|c\.|c(?=\s*\/))/i, 'cup'],
   [/^(?:kilograms?|kgs?)/i, 'kg'],
   [/^(?:grams?|g)/i, 'g'],
   [/^(?:ounces?|oz\.?)/i, 'oz'],
@@ -54,7 +54,7 @@ const UNIT_WORDS: [RegExp, string][] = [
 ]
 
 const PREP_WORDS =
-  /^(?:chopped|sliced|diced|minced|melted|softened|divided|mashed|toasted|frozen|fresh|packed|sifted|peeled|pitted|halved|thawed|grated|crushed|cubed|rinsed|drained|warmed|cooled|beaten|cored|finely|roughly|thinly|optional|at room temperature|room temperature|or more|plus)\b/i
+  /^(?:chopped|sliced|diced|minced|melted|softened|divided|mashed|toasted|frozen|fresh|packed|sifted|peeled|pitted|halved|thawed|grated|crushed|cubed|rinsed|drained|warmed|cooled|beaten|cored|finely|roughly|thinly|lightly|optional|at room temperature|room temperature|or more|plus)\b/i
 
 const NUM = String.raw`\d+(?:\.\d+)?`
 // "1 1/2" and "1-1/2" are mixed numbers; "1-2" is a range.
@@ -176,6 +176,12 @@ export function parseLine(raw: string): ParsedLine {
   }
 
   const name = s.replace(/\s+/g, ' ').replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
+  // "plus 2 tbsp for topping" is a second amount this line doesn't count; say so.
+  for (const note of notes) {
+    if (/^plus\b/i.test(note) && /\d/.test(note)) {
+      assumptions.push(`${name}: "${note}" is not counted; add it as its own line to count it`)
+    }
+  }
   if (notes.some((n) => /^optional$/i.test(n))) optional = true
   if (range) {
     const shown = unit ? ` ${unit}` : ''
@@ -190,7 +196,9 @@ const SERVINGS_RES = [
   /\b(\d+)\s+servings?\b/i,
 ]
 // Only a line that is just the heading word ends the ingredients ("Preparation: 5 minutes" doesn't).
-const DIRECTIONS_RE = /^(?:directions|method|instructions|steps|preparation)\s*:?$/i
+const DIRECTIONS_RE = /^(?:directions|method|instructions|steps|preparation|notes|tips|nutrition)\s*:?$/i
+// Time labels such as "Prep time: 5 minutes" or "Preparation: 5 minutes" aren't ingredients.
+const TIME_LABEL_RE = /^(?:prep(?:aration)?|cook(?:ing)?|bake|baking|total|active|chill(?:ing)?|rest(?:ing)?)(?:\s+time)?\s*:?\s*\d/i
 
 function readServings(line: string): { servings: number; rest: string } | undefined {
   for (const re of SERVINGS_RES) {
@@ -214,6 +222,7 @@ export function parseRecipe(text: string): ParsedRecipe {
     const raw = rawLine.trim()
     if (raw === '') continue
     if (DIRECTIONS_RE.test(raw)) break
+    if (TIME_LABEL_RE.test(raw)) continue
     if (raw.endsWith(':') || /^ingredients$/i.test(raw)) {
       first = false
       continue

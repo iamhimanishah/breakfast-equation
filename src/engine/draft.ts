@@ -84,6 +84,17 @@ export function draftRecipe(recipe: ParsedRecipe, matcher: Matcher): DraftLine[]
   })
 }
 
+/**
+ * A line with a new amount. Editing an amount never unticks a line; a line that was left out
+ * only for having no amount is ticked once it has one.
+ */
+export function withAmount(line: DraftLine, amount: number | undefined): DraftLine {
+  if (amount !== undefined && !line.counted && line.why === 'No amount given') {
+    return { ...line, amount, counted: true, why: undefined }
+  }
+  return { ...line, amount }
+}
+
 /** Ticked lines go to the engine even without an amount, so the engine lists them as left out. */
 export function toIngredients(lines: DraftLine[]): Ingredient[] {
   return lines.map((l) => ({

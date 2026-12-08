@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFoods } from '../data/load-foods.ts'
 import { analyzeRecipe } from './analyze.ts'
-import { draftAssumptions, draftRecipe, toIngredients } from './draft.ts'
+import { draftAssumptions, draftRecipe, toIngredients, withAmount } from './draft.ts'
 import { createMatcher } from './match.ts'
 import { parseRecipe } from './parse.ts'
 import { toGrams } from './units.ts'
@@ -65,6 +65,19 @@ describe('draftRecipe', () => {
     const r = analyzeRecipe(toIngredients(lines), 1)
     expect(r.complete).toBe(false)
     expect(r.errors).toEqual([{ name: 'cinnamon', message: 'No amount given' }])
+  })
+
+  it('never unticks a line when its amount is edited', () => {
+    const [oats] = draft('40 g rolled oats')
+    const cleared = withAmount(oats, undefined)
+    expect(cleared.counted).toBe(true)
+    expect(withAmount(cleared, 40)).toMatchObject({ counted: true, amount: 40 })
+  })
+
+  it('ticks a line that had no amount once one is typed, but leaves unticked lines alone', () => {
+    const [, salt, honey] = draft('1 cup oats\nsalt to taste\n1 tbsp honey (optional)')
+    expect(withAmount(salt, 0.4)).toMatchObject({ counted: true, why: undefined, amount: 0.4 })
+    expect(withAmount(honey, 2)).toMatchObject({ counted: false, why: 'Marked optional', amount: 2 })
   })
 
   it('makes engine ingredients, leaving uncounted lines uncounted', () => {

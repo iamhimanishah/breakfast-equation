@@ -62,6 +62,18 @@ describe('parseLine edge cases from review', () => {
     expect(parseLine('1 tbsp maple syrup, plus extra to serve')).toMatchObject({ name: 'maple syrup' })
   })
 
+  it('says when a "plus" phrase with an amount is not counted', () => {
+    const line = parseLine('1/2 cup rolled oats, plus 2 tbsp for topping')
+    expect(line).toMatchObject({ amount: 0.5, unit: 'cup', name: 'rolled oats' })
+    expect(line.assumptions).toEqual(['rolled oats: "plus 2 tbsp for topping" is not counted; add it as its own line to count it'])
+    expect(parseLine('1 tbsp maple syrup, plus more to serve').assumptions).toEqual([])
+  })
+
+  it('reads "lightly beaten" and a bare "c" before a slash', () => {
+    expect(parseLine('2 eggs, lightly beaten')).toMatchObject({ name: 'eggs', notes: ['lightly beaten'] })
+    expect(parseLine('1 c/240ml milk')).toMatchObject({ amount: 1, unit: 'cup', name: 'milk' })
+  })
+
   it('drops "or to taste" cleanly', () => {
     expect(parseLine('1 tbsp maple syrup, or to taste')).toMatchObject({ name: 'maple syrup' })
   })
@@ -136,9 +148,17 @@ describe('parseRecipe', () => {
     expect(parseRecipe('1 cup oats\nMethod:\nStir.').lines).toHaveLength(1)
   })
 
-  it('does not stop at lines that only start with a heading word', () => {
-    const r = parseRecipe('Preparation: 5 minutes\n1 cup oats\nTo make the topping:\n1 tbsp honey')
-    expect(r.lines.filter((l) => l.amount !== undefined).map((l) => l.name)).toEqual(['oats', 'honey'])
+  it('does not stop at lines that only start with a heading word, and skips time labels', () => {
+    const r = parseRecipe(
+      'Overnight oats\nPreparation: 5 minutes\nPrep time: 5 min\nCook time 10 minutes\n1 cup oats\nTo make the topping:\n1 tbsp honey',
+    )
+    expect(r.title).toBe('Overnight oats')
+    expect(r.lines.map((l) => l.name)).toEqual(['oats', 'honey'])
+  })
+
+  it('stops at a Notes heading', () => {
+    expect(parseRecipe('1 cup oats\nNotes\nUse any milk.').lines.map((l) => l.name)).toEqual(['oats'])
+    expect(parseRecipe('1 cup oats\nTips:\nUse any milk.').lines.map((l) => l.name)).toEqual(['oats'])
   })
 
   it('treats the first amount-less line as the title only when it comes first', () => {
