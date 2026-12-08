@@ -45,4 +45,9 @@ The dynamic import wins because the build tool already splits the file out, name
 
 ## Note for M3
 
-If a deploy happens while someone has the page open, their old page may ask for a data file name that no longer exists. A retry won't fix that; reloading the page will. M3's error state should offer a reload when "Try again" fails.
+A retry doesn't always help. Two cases:
+
+- If a deploy happens while someone has the page open, their old page may ask for a data file name that no longer exists.
+- Some browsers (older Chrome and Firefox, and Safari until its fix ships) remember a failed module import and reject the retry without downloading again, even once the network is back.
+
+Reloading the page fixes both, in every browser. So M3's error state should offer both "Try again" and "Reload the page" from the start.

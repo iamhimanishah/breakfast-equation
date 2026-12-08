@@ -2,6 +2,9 @@ import type { Food } from '../engine/index.ts'
 
 /**
  * Wraps a download so it runs once. If it fails, the next call runs it again.
+ * For a dynamic import, that retry can still fail: some browsers (older Chrome
+ * and Firefox, current Safari) remember a failed module import and reject again
+ * without refetching. So callers should offer a page reload as well as a retry.
  */
 export function createFoodLoader(load: () => Promise<Food[]>): () => Promise<Food[]> {
   let pending: Promise<Food[]> | undefined
