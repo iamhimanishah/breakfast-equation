@@ -462,6 +462,16 @@ table.results tr.miss td:last-child {
   color: var(--ink-soft);
 }
 
+.field-error {
+  color: var(--pink-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--pink-text);
+}
+
 .row-notes {
   flex-basis: 100%;
   margin: 0;

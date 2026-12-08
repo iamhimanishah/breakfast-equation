@@ -37,8 +37,10 @@ function portionUnit(food: Food | undefined, unit: string, words: string[]): str
 }
 
 function row(line: ParsedLine, id: string, name: string, amount: number | undefined, m: Match, extra: string[]): DraftLine {
-  const why = line.amount === undefined ? 'No amount given' : line.optional ? 'Marked optional' : undefined
-  const words = normalize([line.name, ...line.notes].join(' '))
+  // "Marked optional" wins: adding an amount later must not tick an optional line.
+  const why = line.optional ? 'Marked optional' : line.amount === undefined ? 'No amount given' : undefined
+  // This row's own words (a split row's part, not its siblings'), plus the line's notes.
+  const words = normalize([name, ...line.notes].join(' '))
   return {
     id,
     raw: line.raw,
@@ -93,6 +95,11 @@ export function withAmount(line: DraftLine, amount: number | undefined): DraftLi
     return { ...line, amount, counted: true, why: undefined }
   }
   return { ...line, amount }
+}
+
+/** The person ticked or unticked the line: their choice replaces any automatic reason. */
+export function withCounted(line: DraftLine, counted: boolean): DraftLine {
+  return { ...line, counted, why: counted ? undefined : 'Unticked by you' }
 }
 
 /** Ticked lines go to the engine even without an amount, so the engine lists them as left out. */

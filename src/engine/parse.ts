@@ -192,8 +192,8 @@ export function parseLine(raw: string): ParsedLine {
 }
 
 const SERVINGS_RES = [
-  /\b(?:serves|servings|yield|yields|makes)\s*:?\s*(\d+)/i,
-  /\b(\d+)\s+servings?\b/i,
+  /\b(?:serves|servings|yield|yields|makes)\s*:?\s*(\d+(?:\.\d+)?)/i,
+  /(?<![\d.])(\d+(?:\.\d+)?)\s+servings?\b/i,
 ]
 // Only a line that is just the heading word ends the ingredients ("Preparation: 5 minutes" doesn't).
 const DIRECTIONS_RE = /^(?:directions|method|instructions|steps|preparation|notes|tips|nutrition)\s*:?$/i
@@ -233,7 +233,8 @@ export function parseRecipe(text: string): ParsedRecipe {
     if (line.amount === undefined || /^servings?$/i.test(line.name)) {
       const servings = readServings(raw)
       if (servings) {
-        recipe.servings ??= servings.servings
+        // Zero servings would divide by zero; leave it unset so 1 is assumed and shown.
+        if (servings.servings > 0) recipe.servings ??= servings.servings
         if (first && servings.rest) recipe.title = servings.rest
         first = false
         continue

@@ -8,8 +8,11 @@ const MACROS: { key: NutrientKey; unit: string }[] = [
   { key: 'fiber', unit: 'g' },
 ]
 
-const fmt = (n: number) => {
-  const digits = Math.abs(n) < 1 ? 2 : Math.abs(n) < 10 ? 1 : 0
+const decimals = (n: number) => (String(n).split('.')[1] ?? '').length
+
+/** Rounded for reading; `atLeast` keeps enough decimals to compare with a target. */
+const fmt = (n: number, atLeast = 0) => {
+  const digits = Math.max(atLeast, Math.abs(n) < 1 ? 2 : Math.abs(n) < 10 ? 1 : 0)
   return n.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: 0 })
 }
 
@@ -58,11 +61,11 @@ export function ResultsTable({ result, assumptions, servings, onBack }: { result
               <tr key={key} className={result.hits[key] ? 'hit' : 'miss'}>
                 <th scope="row">{NUTRIENT_LABELS[key]}</th>
                 <td>
-                  {fmt(result.perServing[key])} {t.unit}
+                  {fmt(result.perServing[key], decimals(t.amount))} {t.unit}
                 </td>
                 <td>
                   <a href={t.sourceUrl} target="_blank" rel="noreferrer">
-                    {fmt(t.amount)} {t.unit}
+                    {fmt(t.amount, decimals(t.amount))} {t.unit}
                     <span className="visually-hidden"> (NIH source)</span>
                   </a>
                 </td>

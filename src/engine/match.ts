@@ -182,20 +182,25 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
   function aliasMatch(name: string): Match | undefined {
     const hit = aliasFor(name)
     if (!hit) return undefined
-    // Each extra word must agree with the note's assumed form ("canned pumpkin"), or only describe
-    // the food. A state word the note doesn't assume contradicts it ("raw quinoa", "fresh ginger").
-    const note = hit.alias.note
-    const assumed = new Set(note ? normalize(note) : [])
-    const agrees = (w: string) => assumed.has(w) || (MODIFIERS.has(w) && !(note && STATE_WORDS.has(w)))
-    if (!hit.extra.every(agrees)) return undefined
+    // Each extra word must only describe the food, or, for a state word (raw, fresh, canned...),
+    // agree with the shortlist note or the food's own USDA name. "canned pumpkin" and "fresh
+    // spinach" (Spinach, raw) agree; "raw quinoa" and "fresh pumpkin puree" (canned) don't.
     const food = ids.get(hit.alias.fdcId)!
+    const formWords = new Set([...normalize(hit.alias.note ?? ''), ...normalize(food.name)])
+    if (formWords.has('raw')) formWords.add('fresh')
+    const agrees = (w: string) => (STATE_WORDS.has(w) ? formWords.has(w) : MODIFIERS.has(w))
+    if (!hit.extra.every(agrees)) return undefined
+    const missing = missingCore(food)
     return {
       food,
       confidence: 'high',
       via: 'alias',
       reason: `Shortlist: "${hit.phrase}"`,
       candidates: [food, ...search(name, 5).filter((f) => f !== food)],
-      assumptions: hit.alias.note ? [hit.alias.note] : [],
+      assumptions: [
+        ...(hit.alias.note ? [hit.alias.note] : []),
+        ...(missing.length > 0 ? [`${food.name}: USDA lists no ${missing.join(', ')}; counted as 0`] : []),
+      ],
     }
   }
 

@@ -96,6 +96,22 @@ describe('shortlist', () => {
     }
   })
 
+  it('checks a state word against the food even when the shortlist entry has no note', () => {
+    const puree = matcher.match('fresh pumpkin puree')
+    expect(puree.food?.fdcId === 168450 && puree.confidence === 'high').toBe(false)
+    // Agreeing forms stay high: "fresh" agrees with a raw food, "ground" with a ground spice.
+    expect(matcher.match('fresh spinach')).toMatchObject({ confidence: 'high', food: { fdcId: 168462 } })
+    expect(matcher.match('ground cinnamon')).toMatchObject({ confidence: 'high', food: { fdcId: 171320 } })
+    expect(matcher.match('frozen blueberries')).toMatchObject({ confidence: 'high', food: { fdcId: 173950 } })
+  })
+
+  it('warns about missing core values on a shortlist match too', () => {
+    expect(matcher.match('pea protein powder').assumptions).toEqual([
+      'pea protein: NOW Sports pea protein label assumed',
+      'PEA PROTEIN 24 G PROTEIN POWDER: USDA lists no carbohydrates, fat; counted as 0',
+    ])
+  })
+
   it('offers the shortlist food it did not trust', () => {
     expect(matcher.match('coconut milk').candidates.map((f) => f.fdcId)).toContain(171267)
   })

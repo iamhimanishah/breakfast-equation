@@ -17,6 +17,7 @@ export function ManualFoodForm({ name, onSave, onCancel }: { name: string; onSav
   const id = useId()
   const [label, setLabel] = useState(name)
   const [values, setValues] = useState<Partial<Record<NutrientKey, string>>>({})
+  const [invalid, setInvalid] = useState<NutrientKey[]>([])
   const field = ({ key, unit }: { key: NutrientKey; unit: string }) => (
     <label key={key} className="manual-field">
       <span>
@@ -28,17 +29,30 @@ export function ManualFoodForm({ name, onSave, onCancel }: { name: string; onSav
         min="0"
         step="any"
         value={values[key] ?? ''}
+        aria-invalid={invalid.includes(key) || undefined}
+        aria-describedby={invalid.includes(key) ? `${id}-${key}-error` : undefined}
         onChange={(e) => setValues({ ...values, [key]: e.target.value })}
       />
+      {invalid.includes(key) && (
+        <span className="field-error" id={`${id}-${key}-error`}>
+          Enter 0 or more, or leave blank
+        </span>
+      )}
     </label>
   )
 
   const save = () => {
     const per100g: Food['per100g'] = {}
+    const bad: NutrientKey[] = []
     for (const [key, text] of Object.entries(values)) {
+      if (text === undefined || text.trim() === '') continue
       const n = Number(text)
-      if (text !== '' && Number.isFinite(n) && n >= 0) per100g[key as NutrientKey] = n
+      if (Number.isFinite(n) && n >= 0) per100g[key as NutrientKey] = n
+      else bad.push(key as NutrientKey)
     }
+    // A typed value that isn't a valid amount is an error, never silently "not listed".
+    setInvalid(bad)
+    if (bad.length > 0) return
     onSave({ fdcId: nextManualId--, name: label.trim() || name, source: 'manual', per100g, portions: [] })
   }
 
