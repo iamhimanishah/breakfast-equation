@@ -51,7 +51,7 @@ Every PR goes through `docs/pr-review-loop.md`. Run it with `/review-loop <PR>`:
 - The author fixes and pushes.
 - They repeat, up to 3 rounds, until the reviewer's verdict is APPROVED and the author agrees.
 - The PR then gets the `ready-for-merge` label. If there's still no approval after round 3, it gets `needs-human`.
-- Everything CodeRabbit raises is addressed before the PR is agreed ready: fixed if still valid, or answered with a reason, with a reply on its thread either way. At the start of every session, check open `ready-for-merge` PRs for late CodeRabbit comments. (Himani, 2026-12-08)
+- CodeRabbit is optional and not part of the loop: never wait for it before tagging a PR ready. Its comments are closed out only when Himani asks. (Himani, 2026-12-08)
 
 Only Himani merges.
 
