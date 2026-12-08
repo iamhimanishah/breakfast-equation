@@ -29,7 +29,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # A stalled USDA download would otherwise hang until GitHub's 6-hour limit.
+    # Backstop so nothing can run until GitHub's 6-hour limit. A stalled download
+    # is normally stopped sooner by curl's speed limit in the download step.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -75,7 +76,9 @@ jobs:
             for attempt in 1 2 3 4 5; do
               rm -rf "$dir" "$zip"
               mkdir -p "$dir"
-              curl -fsSL --retry 3 --max-time 600 -o "$zip" "$url"
+              # Give up on a transfer slower than 1 KB/s for 60 s, so a stall fails
+              # with curl's own error well inside the job limit.
+              curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o "$zip" "$url"
               unzip -q "$zip" -d "$dir"
               food_csv=$(find "$dir" -name food.csv | head -1 || true)
               missing=""
@@ -186,6 +189,7 @@ jobs:
             - [ ] Browser check: not applicable (data only)
             - [ ] Reviewed with the `code-review-and-quality` skill: run `/review-loop` on this PR
             - [ ] Tests written first: not applicable (data only, no new behavior)
+            - [ ] If the Foundation link is a new release, update its date in the README's "Data sources"
 
             ## Notes and follow-ups
 
