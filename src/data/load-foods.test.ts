@@ -40,11 +40,22 @@ describe('loadFoods', () => {
 // Every .ts and .tsx file under src, as text. Vite (and Vitest) resolve this glob.
 const sources = import.meta.glob<string>('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })
 
+// A static import of foods.json, with or without a path or a query such as ?raw.
+const STATIC_FOODS_IMPORT = /\bfrom\s+['"](?:[^'"]*\/)?foods\.json(?:\?[^'"]*)?['"]/
+
 describe('first page download', () => {
+  it('spots static imports of foods.json, and only of foods.json', () => {
+    expect(STATIC_FOODS_IMPORT.test("import foods from './foods.json'")).toBe(true)
+    expect(STATIC_FOODS_IMPORT.test("import foods from '../data/foods.json'")).toBe(true)
+    expect(STATIC_FOODS_IMPORT.test("import raw from './foods.json?raw'")).toBe(true)
+    expect(STATIC_FOODS_IMPORT.test("import label from './label-foods.json'")).toBe(false)
+    expect(STATIC_FOODS_IMPORT.test("await import('./foods.json')")).toBe(false)
+  })
+
   it('has no static import of foods.json anywhere in src', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(10)
     const offenders = Object.entries(sources)
-      .filter(([, text]) => /\bfrom\s+['"][^'"]*foods\.json['"]/.test(text))
+      .filter(([, text]) => STATIC_FOODS_IMPORT.test(text))
       .map(([file]) => file)
     expect(offenders).toEqual([])
   })
