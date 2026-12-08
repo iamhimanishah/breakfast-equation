@@ -61,22 +61,44 @@ jobs:
               exit 1
             fi
           done
-          for name in sr foundation; do
-            mkdir -p "$RUNNER_TEMP/usda/$name"
-          done
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/usda/sr.zip" "$SR_URL"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/usda/foundation.zip" "$FOUNDATION_URL"
-          for name in sr foundation; do
-            unzip -q "$RUNNER_TEMP/usda/$name.zip" -d "$RUNNER_TEMP/usda/$name"
-            # Each zip holds one folder; find the one that has food.csv.
-            food_csv=$(find "$RUNNER_TEMP/usda/$name" -name food.csv | head -1)
-            if [ -z "$food_csv" ]; then
-              echo "No food.csv in the $name zip. Is it the CSV download, not the JSON one? The zip contains:" >&2
-              unzip -l "$RUNNER_TEMP/usda/$name.zip" | head -40 >&2
-              exit 1
-            fi
-            echo "$(echo "$name" | tr a-z A-Z)_DIR=$(dirname "$food_csv")" >> "$GITHUB_ENV"
-          done
+          # USDA has served incomplete zips for the same link: a valid zip with
+          # only some of the CSVs (seen 2026-12-07 for the 2026-10-29 Foundation
+          # release, while other runs got the full file). So check for every CSV
+          # the build reads, and download again if any is missing.
+          required="food.csv food_nutrient.csv food_portion.csv nutrient.csv measure_unit.csv"
+          fetch() {
+            local name=$1 url=$2 var=$3
+            local dir="$RUNNER_TEMP/usda/$name" zip="$RUNNER_TEMP/usda/$name.zip"
+            local attempt folder food_csv missing f
+            for attempt in 1 2 3 4 5; do
+              rm -rf "$dir" "$zip"
+              mkdir -p "$dir"
+              curl -fsSL --retry 3 -o "$zip" "$url"
+              unzip -q "$zip" -d "$dir"
+              food_csv=$(find "$dir" -name food.csv | head -1 || true)
+              missing=""
+              if [ -z "$food_csv" ]; then
+                missing=" $required"
+              else
+                folder=$(dirname "$food_csv")
+                for f in $required; do
+                  [ -f "$folder/$f" ] || missing="$missing $f"
+                done
+              fi
+              if [ -z "$missing" ]; then
+                echo "$name: complete zip on attempt $attempt"
+                echo "$var=$folder" >> "$GITHUB_ENV"
+                return 0
+              fi
+              echo "Attempt $attempt: the $name zip is missing:$missing. It contains:" >&2
+              unzip -l "$zip" | head -40 >&2 || true
+              [ "$attempt" -lt 5 ] && sleep 30
+            done
+            echo "Gave up after 5 downloads of the $name zip. If it's the JSON download, use the CSV link; otherwise USDA may be serving a broken file, so try again later." >&2
+            return 1
+          }
+          fetch sr "$SR_URL" SR_DIR
+          fetch foundation "$FOUNDATION_URL" FOUNDATION_DIR
 
       - name: Build foods.json
         id: build
