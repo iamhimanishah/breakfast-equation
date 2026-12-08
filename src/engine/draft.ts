@@ -1,6 +1,7 @@
 import type { Ingredient } from './analyze.ts'
 import { normalize, type Match, type Matcher } from './match.ts'
 import type { ParsedLine, ParsedRecipe } from './parse.ts'
+import { slotFor, type Slot } from './slots.ts'
 import type { Food } from './types.ts'
 
 /** One editable row on the confirm screen. */
@@ -11,6 +12,8 @@ export interface DraftLine {
   name: string
   /** Set when one typed line was split into several foods. */
   split?: { index: number; of: number }
+  /** The Part 1 slot this food fills: from the shortlist, or picked by the person. */
+  slot?: Slot
   amount?: number
   unit: string
   notes: string[]
@@ -60,6 +63,7 @@ function row(
     unit: portionUnit(m.food, line.unit, words),
     notes: line.notes,
     food: m.food,
+    slot: m.food ? slotFor(m.food.fdcId) : undefined,
     match: { confidence: m.confidence, via: m.via, reason: m.reason, candidates: m.candidates },
     counted: why === undefined,
     why,

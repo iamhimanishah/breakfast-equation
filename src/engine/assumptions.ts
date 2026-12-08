@@ -1,0 +1,49 @@
+import type { Food } from './types.ts'
+
+export interface AssumptionGroup {
+  /** The line's name as typed, or the prefix as written when no line matches, or "General". */
+  food: string
+  fdcId?: number
+  source?: Food['source']
+  notes: string[]
+}
+
+const norm = (s: string) => s.toLowerCase().trim()
+
+/**
+ * Groups "<food>: <note>" assumptions by food, in first-seen order. A prefix matches a line by its
+ * typed name, its food's USDA name, or the start of either ("pea protein" matches "pea protein
+ * powder"). A note with no colon that starts with a line's USDA name ("X lists no zinc") goes
+ * under that line. Other notes with no prefix go under "General", last.
+ */
+export function groupAssumptions(assumptions: string[], lines: { name: string; food?: Food }[]): AssumptionGroup[] {
+  const groups = new Map<string, AssumptionGroup>()
+  const general: string[] = []
+  for (const a of assumptions) {
+    const at = a.indexOf(': ')
+    // Some engine notes read "<USDA name> lists no zinc; ..." with no colon.
+    const named = at > 0 ? undefined : lines.find((l) => l.food && norm(a).startsWith(`${norm(l.food.name)} `))
+    if (at <= 0 && !named?.food) {
+      if (!general.includes(a)) general.push(a)
+      continue
+    }
+    const head = named?.food ? named.food.name : a.slice(0, at)
+    const prefix = norm(head)
+    const note = named?.food ? a.slice(head.length + 1) : a.slice(at + 2)
+    const line =
+      named ??
+      lines.find((l) => {
+        const names = [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
+        return names.some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `))
+      })
+    const key = line ? `line:${norm(line.name)}` : `text:${prefix}`
+    const group = groups.get(key) ?? {
+      food: line ? line.name : head,
+      ...(line?.food ? { fdcId: line.food.fdcId, source: line.food.source } : {}),
+      notes: [],
+    }
+    if (!group.notes.includes(note)) group.notes.push(note)
+    groups.set(key, group)
+  }
+  return general.length > 0 ? [...groups.values(), { food: 'General', notes: general }] : [...groups.values()]
+}

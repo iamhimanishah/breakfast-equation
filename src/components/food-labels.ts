@@ -8,7 +8,7 @@ export const SOURCE_LABELS: Record<Food['source'], string> = {
 }
 
 /** The USDA page a food's numbers come from, for sources that have one. */
-export function sourceUrl(food: Food): string | undefined {
+export function sourceUrl(food: Pick<Food, 'fdcId' | 'source'>): string | undefined {
   return food.source === 'manual' ? undefined : `https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients`
 }
 

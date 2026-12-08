@@ -500,3 +500,278 @@ input[aria-invalid='true'] {
     font-size: 0.92rem;
   }
 }
+
+/* M4: results screen */
+.results-screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.results-screen .card {
+  margin-bottom: 0;
+}
+
+.results-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+}
+
+.results-hero-text {
+  flex: 1 1 18rem;
+}
+
+.results-hero-text h2 {
+  margin: 0.15rem 0 0.35rem;
+  font-size: 2rem;
+}
+
+.results-hero-text p {
+  margin: 0;
+}
+
+.results-warn {
+  margin-top: 0.5rem !important;
+  color: var(--pink-text);
+  font-weight: 600;
+}
+
+.toggle {
+  display: flex;
+  background: var(--bloom-soft);
+  border-radius: 999px;
+  padding: 4px;
+}
+
+.toggle button {
+  background: transparent;
+  color: var(--berry-deep);
+  box-shadow: none;
+  padding: 0.55rem 1rem;
+  font-size: 0.9rem;
+  min-height: 44px;
+}
+
+.toggle button[aria-pressed='true'] {
+  background: var(--berry-deep);
+  color: #fff;
+}
+
+.macro-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+
+.targets-basis summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.targets-basis ul {
+  margin: 0.75rem 0 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.macro-card {
+  background: var(--card);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+  box-shadow: var(--shadow);
+}
+
+.macro-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.macro-value {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.75rem;
+  color: var(--berry-deep);
+}
+
+.macro-note {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bloom-soft);
+  overflow: hidden;
+}
+
+.bar > div {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--berry);
+}
+
+.bar > div.bar-met {
+  background: var(--leaf);
+}
+
+.micros-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.badge-poly {
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: #fff1d6;
+  color: #7a4b00;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+}
+
+.results-screen .rings {
+  display: grid;
+  gap: 1rem 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  justify-items: center;
+}
+
+.venns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+
+.venn {
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  margin: 0 auto 0.5rem;
+}
+
+.venn-label {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 16px;
+  fill: var(--berry-deep);
+}
+
+.slots {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.6rem;
+}
+
+.slot {
+  border: 2px solid var(--bloom-soft);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+}
+
+.slot-picks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.slot-picks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+button.slot-remove {
+  background: transparent;
+  color: var(--berry-deep);
+  box-shadow: inset 0 0 0 2px var(--bloom-soft);
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+  min-height: 32px;
+}
+
+.slot-warn {
+  border-color: var(--pink);
+}
+
+.slot-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--berry-deep);
+}
+
+.slot-note {
+  font-size: 0.8rem;
+  color: var(--pink-text);
+  font-weight: 600;
+}
+
+.unslotted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.unslotted-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.unslotted-item button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table-scroll table.results {
+  min-width: 34rem;
+}
+
+table.results tbody th {
+  font-weight: 600;
+}
+
+.assumption-groups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.assumption-groups ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.assumption-food {
+  font-weight: 700;
+}

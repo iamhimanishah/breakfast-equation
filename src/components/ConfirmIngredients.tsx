@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { toGrams, withAmount, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { slotOnPick, toGrams, withAmount, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
 
@@ -21,7 +21,8 @@ function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
       : missing.length > 0
         ? [`${food.name}: USDA lists no ${missing.join(', ')}; counted as 0`]
         : []
-  return { ...line, food, matchAssumptions, match: { ...line.match, via: 'user', confidence: 'high', reason: 'Picked by you' } }
+  const slot = slotOnPick(food)
+  return { ...line, food, slot, matchAssumptions, match: { ...line.match, via: 'user', confidence: 'high', reason: 'Picked by you' } }
 }
 
 function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matcher; onChange: (line: DraftLine) => void }) {

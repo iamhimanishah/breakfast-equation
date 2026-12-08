@@ -103,7 +103,7 @@ test('carbs stored as 0 from a negative USDA value give their assumption and add
   const f = food({ fdcId: 9, name: 'Chicken drumstick', source: 'foundation', carbsFromNegative: -0.475, per100g: { carbs: 0, protein: 18.1 } })
   const r = analyzeRecipe([{ name: 'x', food: f, amount: 200, unit: 'g' }], 1)
   expect(r.totals.carbs).toBe(0)
-  expect(r.assumptions).toContain('Chicken drumstick: USDA lists carbs as -0.475 g per 100 g (worked out by difference); counted as 0')
+  expect(r.assumptions).toContain('Chicken drumstick: USDA lists carbs as -0.475 g per 100 g (a small negative from how USDA calculates carbs); counted as 0')
 })
 
 test('a NaN amount is an error, never NaN totals', () => {
