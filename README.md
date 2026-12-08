@@ -23,7 +23,7 @@ Paste a recipe and see what's really in it: calories, protein, carbs, fat, fiber
 `src/data/foods.json` is built from USDA FoodData Central by `scripts/build-usda.ts` and committed, one food per line, so each refresh shows up as a line-by-line diff in its PR.
 
 1. In the repo settings, under **Actions > General > Workflow permissions**, turn on **Allow GitHub Actions to create and approve pull requests**. You only need to do this once.
-2. On the [FDC download page](https://fdc.nal.usda.gov/download-datasets), copy the newest **CSV** link under **Foundation Foods**. SR Legacy is final (April 2018), so its link doesn't change.
+2. On the [FDC download page](https://fdc.nal.usda.gov/download-datasets), copy the newest **CSV** link under **Foundation Foods**. Paste only that link, which ends in `.zip`, not the page address. SR Legacy is final (April 2018), so its link doesn't change.
 3. Go to **Actions > Build USDA data > Run workflow** and paste the Foundation link.
 4. The Action builds `foods.json` and checks it against the 37 verified test foods (`npm run data:verify`). It then runs the tests and the site build, and opens a PR called `data: USDA foods.json`.
 
