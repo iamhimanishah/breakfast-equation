@@ -17,4 +17,6 @@ Each round:
 
 Stop after round 3 if there is still no approval. There is no round 4. Add the `needs-human` label, post a short list of the open disagreements, and tell Himani in chat.
 
+Also address every CodeRabbit comment on the PR, as `docs/pr-review-loop.md` describes: check it against the current code, fix it if it's still valid, and reply on its thread with the fixing commit or the reason it doesn't apply.
+
 Never merge. Opening PRs and pushing review fixes don't need approval (CLAUDE.md); only Himani merges.

@@ -24,6 +24,12 @@ author opens PR (after Himani approves)
   - It doesn't count if the commit only brings in the base branch and the PR's own three-dot diff is the same. In that case the reviewer just confirms it, reusing the last round number with "(confirmation)" in the header, for example "round 2 of 3 (confirmation)".
 - **Disagreeing.** The author may push back on any item, Required included, by giving the reason in the "Round N fixes" comment, as `receiving-code-review` describes. The next reviewer decides. If the disagreement is still open after round 3, it goes to Himani through `needs-human`. If the author disagrees with an approval, the same rule applies: one more round only if the 3 aren't used up, otherwise `needs-human`.
 - **Pushes and new PRs.** Per CLAUDE.md, Claude may open PRs and push review fixes without asking (Himani, 2026-12-03).
+- **CodeRabbit comments are always addressed** (Himani, 2026-12-08). CodeRabbit is a separate bot, not a loop reviewer, but every comment it leaves gets an answer:
+  - Check each one against the current code. Fix it if it's still valid, test-first where it changes behavior.
+  - Otherwise, reply with the reason it doesn't apply.
+  - Reply on its thread with the commit that fixed it, or the reason.
+  - Fixes go on the same PR while it has rounds left. If the PR has already used round 3 or is merged, the fixes go in a follow-up PR (stacked on the open PR if needed), which gets its own review loop.
+  - The loop reviewer checks that every CodeRabbit comment has a fix or a reasoned reply.
 - **Himani merges.** Agents never merge.
 - **Run it with** `/review-loop <PR number>`.
 
@@ -56,7 +62,7 @@ Use this as the reviewer agent's prompt. Fill in `<PR>` and `<N>`.
 > You are the independent reviewer for PR #`<PR>` in iamhimanishah/breakfast-equation, round `<N>` of at most 3 (add "(confirmation)" if this is a confirmation round after a base-branch merge). You did not write this code.
 >
 > 1. Read `CLAUDE.md` and `docs/pr-review-loop.md`. Then read these skills from `.claude/skills/`: `code-review-and-quality`, `test-driven-development`, `security-and-hardening`, `karpathy-guidelines`. If the PR changes UI, also read `accessibility-engineering` and `frontend-design`. Use `.claude/skills/requesting-code-review/code-reviewer.md` as a checklist of what to look at. Where its severity names or output format differ, this doc's labels (Required, Consider, Nit, FYI) and the comment format below win.
-> 2. Read the PR body, the linked Linear issue, and every comment on the PR. Use `env -u GH_TOKEN gh api repos/iamhimanishah/breakfast-equation/...` (REST only; GraphQL is blocked). In rounds 2 and 3, check that each item from the earlier rounds is fixed or answered with a reasonable reason.
+> 2. Read the PR body, the linked Linear issue, and every comment on the PR, including CodeRabbit's (each must have a fix or a reasoned reply; an unanswered one is a Required item). Use `env -u GH_TOKEN gh api repos/iamhimanishah/breakfast-equation/...` (REST only; GraphQL is blocked). In rounds 2 and 3, check that each item from the earlier rounds is fixed or answered with a reasonable reason.
 > 3. Review the PR's own changes: the three-dot diff against its base branch (`git diff origin/<base>...HEAD`, base from `GET pulls/<PR>`). For stacked PRs, don't review the parent PR's changes.
 > 4. Check out the PR head, then run `npm ci`, `npm run build`, `npx oxlint`, and `npm test` if it exists. For UI changes, check the built page at desktop and mobile widths.
 > 5. Post ONE comment on the PR (`POST /repos/iamhimanishah/breakfast-equation/issues/<PR>/comments`) in this format:
