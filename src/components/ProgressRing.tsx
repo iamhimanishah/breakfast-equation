@@ -15,6 +15,8 @@ export function ProgressRing({
   const c = 2 * Math.PI * r
   const pct = Math.max(0, Math.min(1, value))
   const met = value >= 1
+  // Never round a miss up to 100%: 99.99% reads 99%.
+  const shown = met ? Math.round(value * 100) : Math.min(99, Math.floor(value * 100))
   return (
     <figure className="ring" style={{ width: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
@@ -42,13 +44,13 @@ export function ProgressRing({
           fontSize={size * 0.22}
           fill="var(--berry-deep)"
         >
-          {Math.round(value * 100)}%
+          {shown}%
         </text>
       </svg>
       <figcaption>
         <strong>{label}</strong>
         <span className="visually-hidden">
-          {`, ${Math.round(value * 100)}% of target${met ? ', target met' : ''}. `}
+          {`, ${shown}% of target${met ? ', target met' : ''}. `}
         </span>
         {detail && <span>{detail}</span>}
       </figcaption>

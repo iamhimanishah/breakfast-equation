@@ -5,10 +5,10 @@
 import type { Mood } from './mascot-moods'
 
 const MOOD_LABEL: Record<Mood, string> = {
-  sleepy: 'Sleepy berry: this recipe needs more balance',
-  okay: 'Okay berry: getting there',
-  happy: 'Happy berry: well balanced',
-  champion: 'Champion berry: hits almost every target',
+  sleepy: 'Sleepy berry: no balance circle lit yet',
+  okay: 'Okay berry: one of three balance circles lit',
+  happy: 'Happy berry: two of three balance circles lit',
+  champion: 'Champion berry: all three balance circles lit',
 }
 
 function Eyes({ mood }: { mood: Mood }) {

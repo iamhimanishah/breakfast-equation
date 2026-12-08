@@ -3,7 +3,7 @@ import { ConfirmIngredients } from './components/ConfirmIngredients'
 import { Mascot } from './components/Mascot'
 import { MOODS, type Mood } from './components/mascot-moods'
 import { ProgressRing } from './components/ProgressRing'
-import { ResultsTable } from './components/ResultsTable'
+import { ResultsScreen } from './components/results/ResultsScreen'
 import { loadFoods } from './data/load-foods'
 import {
   analyzeRecipe,
@@ -188,10 +188,13 @@ export default function App() {
         )}
 
         {stage.kind === 'results' && (
-          <ResultsTable
+          <ResultsScreen
+            title={title}
             result={stage.result}
-            assumptions={stage.assumptions}
+            lines={lines}
             servings={servings}
+            assumptions={stage.assumptions}
+            onLines={setLines}
             onBack={() => setStage({ kind: 'confirm' })}
           />
         )}
