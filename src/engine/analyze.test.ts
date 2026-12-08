@@ -99,6 +99,13 @@ test('omega3Basis total gives its assumption', () => {
   expect(r.assumptions).toContain('Flax: omega-3 uses total 18:3')
 })
 
+test('carbs stored as 0 from a negative USDA value give their assumption and add 0', () => {
+  const f = food({ fdcId: 9, name: 'Chicken drumstick', source: 'foundation', carbsFromNegative: -0.475, per100g: { carbs: 0, protein: 18.1 } })
+  const r = analyzeRecipe([{ name: 'x', food: f, amount: 200, unit: 'g' }], 1)
+  expect(r.totals.carbs).toBe(0)
+  expect(r.assumptions).toContain('Chicken drumstick: USDA lists carbs as -0.475 g per 100 g (worked out by difference); counted as 0')
+})
+
 test('a NaN amount is an error, never NaN totals', () => {
   const r = analyzeRecipe([{ name: 'oats', food: oats, amount: NaN, unit: 'g' }], 1)
   expect(r.errors).toEqual([{ name: 'oats', message: 'Amount must be a non-negative number' }])
