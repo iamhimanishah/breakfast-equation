@@ -67,6 +67,6 @@ export interface Food {
   portions: Portion[]
   omega3Basis?: 'n3' | 'total'
   vitaminAInIUOnly?: boolean
-  /** USDA's carbs by difference were negative (lean meats and fish); per100g.carbs holds 0 and this keeps USDA's value. */
+  /** USDA's carbs by difference were negative (seen in some lean meats and fish); per100g.carbs holds 0 and this keeps USDA's value. */
   carbsFromNegative?: number
 }

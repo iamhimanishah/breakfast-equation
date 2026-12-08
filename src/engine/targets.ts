@@ -24,3 +24,33 @@ export const DEFAULT_TARGETS: Record<MicroKey, Target> = {
   zinc: { amount: 2, unit: 'mg', sourceUrl: `${ODS}Zinc-HealthProfessional/` },
   selenium: { amount: 13.75, unit: 'mcg', sourceUrl: `${ODS}Selenium-HealthProfessional/` },
 }
+
+export interface MacroTarget {
+  amount: number
+  unit: string
+  sourceUrl: string
+  /** What the number is, for the screen. */
+  basis: string
+}
+
+// Part 1 of the article: one breakfast is about a quarter of the day.
+export const MACRO_TARGETS = {
+  protein: {
+    amount: 20,
+    unit: 'g',
+    sourceUrl: 'https://pubmed.ncbi.nlm.nih.gov/29497353/',
+    basis: '0.4 g per kg per meal (Schoenfeld and Aragon, 2018): about 20 to 30 g; the low end is used',
+  },
+  fiber: {
+    amount: 6,
+    unit: 'g',
+    sourceUrl: 'https://nap.edu/read/11537/chapter/11',
+    basis: '25% of the 25 g fiber DRI for women (National Academies)',
+  },
+  kcal: {
+    amount: 400,
+    unit: 'kcal',
+    sourceUrl: 'https://www.fda.gov/food/nutrition-facts-label/daily-value-nutrition-and-supplement-facts-labels',
+    basis: '25% of a 1,600 kcal day; a reference, not scored',
+  },
+} satisfies Record<'protein' | 'fiber' | 'kcal', MacroTarget>

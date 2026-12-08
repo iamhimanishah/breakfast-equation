@@ -102,7 +102,7 @@ export function analyzeRecipe(
     if (f.carbsFromNegative !== undefined) {
       assume(
         `carbs0:${f.fdcId}`,
-        `${f.name}: USDA lists carbs as ${f.carbsFromNegative} g per 100 g (worked out by difference); counted as 0`,
+        `${f.name}: USDA lists carbs as ${f.carbsFromNegative} g per 100 g (a small negative from how USDA calculates carbs); counted as 0`,
       )
     }
     lines.push({ name: ing.name, grams: g.grams, nutrients })
