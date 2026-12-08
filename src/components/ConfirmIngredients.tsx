@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { toGrams, withAmount, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { toGrams, withAmount, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
 
@@ -47,7 +47,7 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
     <li className={`line${flag.needsLook ? ' needs-look' : ''}${line.counted ? '' : ' uncounted'}`}>
       <div className="line-head">
         <label className="count">
-          <input type="checkbox" checked={line.counted} onChange={(e) => onChange({ ...line, counted: e.target.checked })} />
+          <input type="checkbox" checked={line.counted} onChange={(e) => onChange(withCounted(line, e.target.checked))} />
           <span className="visually-hidden">Count </span>
           <span className="raw">
             {line.raw}
@@ -166,7 +166,8 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
             name={line.name}
             onCancel={() => close('manual')}
             onSave={(food) => {
-              onChange({ ...pickFood(line, food, matcher), unit: line.unit === '' ? 'g' : line.unit })
+              // Keep the unit: a count ("2 eggs") still needs a weight, so it stays flagged until one is picked.
+              onChange(pickFood(line, food, matcher))
               close('manual')
             }}
           />
@@ -211,14 +212,14 @@ export function ConfirmIngredients({
         <span>Servings</span>
         <input
           type="number"
-          inputMode="numeric"
-          min="1"
-          step="1"
+          inputMode="decimal"
+          min="0"
+          step="any"
           value={servingsText}
           onChange={(e) => {
             setServingsText(e.target.value)
             const n = Number(e.target.value)
-            if (Number.isFinite(n) && n >= 1) onServings(n)
+            if (Number.isFinite(n) && n > 0) onServings(n)
           }}
           onBlur={() => setServingsText(String(servings))}
         />

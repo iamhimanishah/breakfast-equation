@@ -1,4 +1,5 @@
 import { DEFAULT_TARGETS, MICRO_KEYS, NUTRIENT_LABELS, type NutrientKey, type RecipeResult } from '../engine/index.ts'
+import { formatAgainstTarget, formatNumber as fmt } from './format'
 
 const MACROS: { key: NutrientKey; unit: string }[] = [
   { key: 'kcal', unit: 'kcal' },
@@ -8,17 +9,13 @@ const MACROS: { key: NutrientKey; unit: string }[] = [
   { key: 'fiber', unit: 'g' },
 ]
 
-const fmt = (n: number) => {
-  const digits = Math.abs(n) < 1 ? 2 : Math.abs(n) < 10 ? 1 : 0
-  return n.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: 0 })
-}
-
 /** A plain table of the engine's result, until M4's results screen replaces it. */
 export function ResultsTable({ result, assumptions, servings, onBack }: { result: RecipeResult; assumptions: string[]; servings: number; onBack: () => void }) {
   const all = [...assumptions, ...result.assumptions.filter((a) => !assumptions.includes(a))]
   return (
     <section className="card" aria-labelledby="results-title">
-      <h2 id="results-title">Per serving{servings > 1 ? ` (1 of ${servings})` : ''}</h2>
+      <h2 id="results-title">Per serving</h2>
+      {servings !== 1 && <p className="hint small">The recipe makes {fmt(servings)} servings; every number below is for one.</p>}
       <p className="hint">
         A plain table for now; the full results screen comes next.
         {!result.complete && ' Some lines were left out (listed below), so these totals are incomplete.'}
@@ -54,15 +51,16 @@ export function ResultsTable({ result, assumptions, servings, onBack }: { result
         <tbody>
           {MICRO_KEYS.map((key) => {
             const t = DEFAULT_TARGETS[key]
+            const shown = formatAgainstTarget(result.perServing[key], t.amount)
             return (
               <tr key={key} className={result.hits[key] ? 'hit' : 'miss'}>
                 <th scope="row">{NUTRIENT_LABELS[key]}</th>
                 <td>
-                  {fmt(result.perServing[key])} {t.unit}
+                  {shown.value} {t.unit}
                 </td>
                 <td>
                   <a href={t.sourceUrl} target="_blank" rel="noreferrer">
-                    {fmt(t.amount)} {t.unit}
+                    {shown.target} {t.unit}
                     <span className="visually-hidden"> (NIH source)</span>
                   </a>
                 </td>

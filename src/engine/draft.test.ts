@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFoods } from '../data/load-foods.ts'
 import { analyzeRecipe } from './analyze.ts'
-import { draftAssumptions, draftRecipe, toIngredients, withAmount } from './draft.ts'
+import { draftAssumptions, draftRecipe, toIngredients, withAmount, withCounted } from './draft.ts'
 import { createMatcher } from './match.ts'
 import { parseRecipe } from './parse.ts'
 import { toGrams } from './units.ts'
@@ -78,6 +78,48 @@ describe('draftRecipe', () => {
     const [, salt, honey] = draft('1 cup oats\nsalt to taste\n1 tbsp honey (optional)')
     expect(withAmount(salt, 0.4)).toMatchObject({ counted: true, why: undefined, amount: 0.4 })
     expect(withAmount(honey, 2)).toMatchObject({ counted: false, why: 'Marked optional', amount: 2 })
+  })
+
+  it('gives "optional" precedence over a missing amount', () => {
+    const [, cinnamon] = draft('1 cup oats\noptional: cinnamon')
+    expect(cinnamon).toMatchObject({ counted: false, why: 'Marked optional' })
+    expect(withAmount(cinnamon, 1).counted).toBe(false)
+  })
+
+  it('treats a checkbox change as the person deciding', () => {
+    const [, salt] = draft('1 cup oats\nsalt to taste')
+    const unticked = withCounted(withCounted(salt, true), false)
+    expect(unticked).toMatchObject({ counted: false, why: 'Unticked by you' })
+    expect(withAmount(unticked, 0.4).counted).toBe(false)
+  })
+
+  it("uses each split food's own words for portion qualifiers", () => {
+    const [straw, almonds] = draft('1 cup whole strawberries and sliced almonds')
+    expect([straw.unit, almonds.unit]).toEqual(['cup, whole', 'cup, sliced'])
+    expect(toGrams(straw.food!, straw.amount!, straw.unit)).toEqual({ grams: 72 })
+    expect(toGrams(almonds.food!, almonds.amount!, almonds.unit)).toEqual({ grams: 46 })
+  })
+
+  it('shares a qualifier written once at the front with later parts that have none', () => {
+    const [bananas, straw] = draft('1 cup sliced bananas and strawberries')
+    expect([bananas.unit, straw.unit]).toEqual(['cup, sliced', 'cup, sliced'])
+    const [walnuts, pecans] = draft('1 cup chopped walnuts and pecans')
+    expect([walnuts.unit, pecans.unit]).toEqual(['cup, chopped', 'cup, chopped'])
+  })
+
+  it('retires the range note once the amount is edited', () => {
+    const [syrup] = draft('2-3 tbsp maple syrup, plus 1 tbsp to serve')
+    expect(syrup.assumptions).toContain('maple syrup: 2 to 3 tbsp given; used 2.5')
+    const edited = withAmount(syrup, 2)
+    expect(draftAssumptions([edited])).not.toContain('maple syrup: 2 to 3 tbsp given; used 2.5')
+    // Other parse notes stay.
+    expect(draftAssumptions([edited])).toContain('maple syrup: "plus 1 tbsp to serve" is not counted; add it as its own line to count it')
+    expect(draftAssumptions([withAmount(syrup, 2.5)])).toContain('maple syrup: 2 to 3 tbsp given; used 2.5')
+  })
+
+  it('splits frozen fruit lines again', () => {
+    expect(draft('1 cup frozen mango and pineapple').map((l) => l.food?.fdcId)).toEqual([169910, 169124])
+    expect(draft('1/2 cup frozen cherries and blueberries').map((l) => l.food?.fdcId)).toEqual([171719, 171711])
   })
 
   it('makes engine ingredients, leaving uncounted lines uncounted', () => {

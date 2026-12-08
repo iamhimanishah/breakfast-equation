@@ -96,6 +96,67 @@ describe('shortlist', () => {
     }
   })
 
+  it('checks a state word against the food even when the shortlist entry has no note', () => {
+    const puree = matcher.match('fresh pumpkin puree')
+    expect(puree.food?.fdcId === 168450 && puree.confidence === 'high').toBe(false)
+    // Agreeing forms stay high: "fresh" agrees with a raw food, "ground" with a ground spice.
+    expect(matcher.match('fresh spinach')).toMatchObject({ confidence: 'high', food: { fdcId: 168462 } })
+    expect(matcher.match('ground cinnamon')).toMatchObject({ confidence: 'high', food: { fdcId: 171320 } })
+    expect(matcher.match('frozen blueberries')).toMatchObject({ confidence: 'high', food: { fdcId: 173950 } })
+  })
+
+  it('lets words from the shortlist note agree, as before', () => {
+    for (const [name, id] of [
+      ['homemade granola', 171646],
+      ['firm tofu', 172475],
+      ['salted butter', 173410],
+      ['part skim ricotta', 171248],
+      ['nonfat greek yogurt', 170894],
+    ] as const) {
+      expect(matcher.match(name), name).toMatchObject({ confidence: 'high', food: { fdcId: id } })
+    }
+  })
+
+  it('treats "ground" as agreeing with USDA spices and with foods that have a ground portion', () => {
+    for (const [name, id] of [
+      ['ground cardamom', 170919],
+      ['ground pumpkin spice', 171332],
+      ['ground black pepper', 170931],
+      ['ground almonds', 170567],
+    ] as const) {
+      expect(matcher.match(name), name).toMatchObject({ confidence: 'high', food: { fdcId: id } })
+    }
+  })
+
+  it('ignores words in brackets inside portion labels', () => {
+    // A baked sweet potato portion reads 'medium (2" dia, 5" long, raw)'; that "raw" is not the food's form.
+    for (const name of ['raw sweet potato', 'fresh sweet potato']) {
+      const m = matcher.match(name)
+      expect(m.food?.fdcId, name).not.toBe(168483)
+    }
+    expect(matcher.match('raw sweet potato')).toMatchObject({ confidence: 'high', food: { fdcId: 168482 } })
+  })
+
+  it('maps frozen fruit to the raw record with a note', () => {
+    for (const [name, id] of [
+      ['frozen mango', 169910],
+      ['frozen banana', 173944],
+      ['frozen cherries', 171719],
+      ['frozen pineapple', 169124],
+    ] as const) {
+      const m = matcher.match(name)
+      expect(m, name).toMatchObject({ confidence: 'high', food: { fdcId: id } })
+      expect(m.assumptions.join(' '), name).toMatch(/counted as raw/)
+    }
+  })
+
+  it('warns about missing core values on a shortlist match too', () => {
+    expect(matcher.match('pea protein powder').assumptions).toEqual([
+      'pea protein: NOW Sports pea protein label assumed',
+      'PEA PROTEIN 24 G PROTEIN POWDER: USDA lists no carbohydrates, fat; counted as 0',
+    ])
+  })
+
   it('offers the shortlist food it did not trust', () => {
     expect(matcher.match('coconut milk').candidates.map((f) => f.fdcId)).toContain(171267)
   })

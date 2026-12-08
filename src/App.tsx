@@ -45,8 +45,30 @@ type Stage =
   | { kind: 'confirm' }
   | { kind: 'results'; result: RecipeResult; assumptions: string[] }
 
+// The typed recipe is kept for this browser tab, so "Reload the page" (offered when the food
+// list fails to load) doesn't lose it. Storage can be unavailable; then it just isn't kept.
+const RECIPE_KEY = 'breakfast-equation:recipe'
+function readSavedRecipe(): string {
+  try {
+    return sessionStorage.getItem(RECIPE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+function saveRecipe(text: string) {
+  try {
+    sessionStorage.setItem(RECIPE_KEY, text)
+  } catch {
+    // Private mode or storage off: nothing to do.
+  }
+}
+
 export default function App() {
-  const [recipe, setRecipe] = useState('')
+  const [recipe, setRecipeState] = useState(readSavedRecipe)
+  const setRecipe = (text: string) => {
+    setRecipeState(text)
+    saveRecipe(text)
+  }
   const [mood, setMood] = useState<Mood>('happy')
   const [stage, setStage] = useState<Stage>({ kind: 'edit' })
   const [title, setTitle] = useState<string>()
@@ -74,6 +96,7 @@ export default function App() {
   }
 
   const analyze = () => {
+    if (!(Number.isFinite(servings) && servings > 0)) return
     const assumptions = draftAssumptions(lines)
     if (!servingsGiven) assumptions.unshift(`Servings not given in the recipe; ${servings} used`)
     setStage({ kind: 'results', result: analyzeRecipe(toIngredients(lines), servings), assumptions })
@@ -113,6 +136,8 @@ export default function App() {
             </p>
             <textarea
               value={recipe}
+              readOnly={stage.kind === 'loading'}
+              aria-busy={stage.kind === 'loading' || undefined}
               onChange={(e) => setRecipe(e.target.value)}
               placeholder={SAMPLE}
               aria-labelledby="recipe-title"
@@ -122,7 +147,7 @@ export default function App() {
               <button onClick={check} disabled={recipe.trim() === '' || stage.kind === 'loading'}>
                 {stage.kind === 'loading' ? 'Loading foods...' : 'Check ingredients'}
               </button>
-              <button className="ghost" onClick={() => setRecipe(SAMPLE)}>
+              <button className="ghost" onClick={() => setRecipe(SAMPLE)} disabled={stage.kind === 'loading'}>
                 Try a sample
               </button>
             </div>
@@ -133,7 +158,10 @@ export default function App() {
             )}
             {stage.kind === 'error' && (
               <div className="load-error" role="alert">
-                <p>The USDA food list didn't load. Check your connection and try again. If that doesn't work, reload the page.</p>
+                <p>
+                  The USDA food list didn't load. Check your connection and try again. If that doesn't work, reload the
+                  page; your recipe is kept.
+                </p>
                 <div className="actions">
                   <button onClick={check}>Try again</button>
                   <button className="ghost" onClick={() => window.location.reload()}>

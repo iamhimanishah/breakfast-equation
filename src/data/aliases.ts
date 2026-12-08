@@ -35,6 +35,7 @@ export const ALIASES: Record<string, Alias> = {
   'wheat germ': { fdcId: 168892 },
   'wheat bran': { fdcId: 169722 },
   'sweet potato': { fdcId: 168483 },
+  'raw sweet potato': { fdcId: 168482 },
   pumpkin: { fdcId: 168450, note: 'pumpkin: canned pumpkin puree assumed' },
   'pumpkin puree': { fdcId: 168450 },
 
@@ -48,6 +49,11 @@ export const ALIASES: Record<string, Alias> = {
   banana: { fdcId: 173944 },
   mango: { fdcId: 169910 },
   pineapple: { fdcId: 169124 },
+  // Unsweetened frozen fruit has the same nutrients as raw; USDA's frozen records are mostly sweetened.
+  'frozen mango': { fdcId: 169910, note: 'frozen mango: counted as raw mango (unsweetened assumed)' },
+  'frozen banana': { fdcId: 173944, note: 'frozen banana: counted as raw banana' },
+  'frozen cherries': { fdcId: 171719, note: 'frozen cherries: counted as raw sweet cherries (unsweetened assumed)' },
+  'frozen pineapple': { fdcId: 169124, note: 'frozen pineapple: counted as raw pineapple (unsweetened assumed)' },
   papaya: { fdcId: 169926 },
   apple: { fdcId: 171688 },
   pear: { fdcId: 169118 },
