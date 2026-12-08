@@ -108,7 +108,7 @@ test('carbs stored as 0 from a negative USDA value give their assumption and add
 
 test('a NaN amount is an error, never NaN totals', () => {
   const r = analyzeRecipe([{ name: 'oats', food: oats, amount: NaN, unit: 'g' }], 1)
-  expect(r.errors).toEqual([{ name: 'oats', message: 'Amount must be a non-negative number' }])
+  expect(r.errors).toEqual([{ name: 'oats', message: 'No amount given' }])
   expect(r.totals.protein).toBe(0)
   expect(r.lines).toEqual([])
 })
