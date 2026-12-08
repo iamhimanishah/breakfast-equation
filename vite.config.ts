@@ -5,4 +5,9 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: '/breakfast-equation/',
   plugins: [react()],
+  build: {
+    // The USDA food data is one intentional ~3.4 MB chunk (about 0.5 MB gzipped), loaded on demand
+    // by loadFoods(). The limit sits just above it, so any other chunk this big still warns.
+    chunkSizeWarningLimit: 3600,
+  },
 })

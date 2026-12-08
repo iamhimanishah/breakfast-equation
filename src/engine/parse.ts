@@ -124,6 +124,9 @@ export function parseLine(raw: string): ParsedLine {
   } else if (w) {
     amount = 1
     s = s.slice(w[0].length)
+  } else if (/^(?:pinch|dash)\b/i.test(s)) {
+    // "pinch of salt" means one pinch.
+    amount = 1
   }
 
   let unit = ''

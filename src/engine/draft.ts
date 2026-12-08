@@ -9,15 +9,20 @@ export interface DraftLine {
   raw: string
   /** The food words used for matching. */
   name: string
+  /** Set when one typed line was split into several foods. */
+  split?: { index: number; of: number }
   amount?: number
   unit: string
   notes: string[]
   food?: Food
-  match: Pick<Match, 'confidence' | 'via' | 'reason' | 'candidates'>
+  match: Pick<Match, 'confidence' | 'reason' | 'candidates'> & { via: Match['via'] | 'user' }
   counted: boolean
   /** Why the line isn't counted, when it isn't. */
   why?: string
+  /** From parsing the line (ranges, splits). */
   assumptions: string[]
+  /** From the food choice (shortlist notes, missing values). Replaced when the food changes. */
+  matchAssumptions: string[]
 }
 
 /** Uses a food's qualified portion ("tbsp, ground") when the line names the qualifier. */
@@ -45,7 +50,8 @@ function row(line: ParsedLine, id: string, name: string, amount: number | undefi
     match: { confidence: m.confidence, via: m.via, reason: m.reason, candidates: m.candidates },
     counted: why === undefined,
     why,
-    assumptions: [...line.assumptions, ...extra, ...m.assumptions],
+    assumptions: [...line.assumptions, ...extra],
+    matchAssumptions: m.assumptions,
   }
 }
 
@@ -69,7 +75,10 @@ export function draftRecipe(recipe: ParsedRecipe, matcher: Matcher): DraftLine[]
     if (parts) {
       const note = `"${line.name}": split evenly into ${parts.length} parts`
       const amount = line.amount === undefined ? undefined : line.amount / parts.length
-      return parts.map(({ part, m }, k) => row(line, `${i}-${k}`, part, amount, m, [note]))
+      return parts.map(({ part, m }, k) => ({
+        ...row(line, `${i}-${k}`, part, amount, m, [note]),
+        split: { index: k + 1, of: parts.length },
+      }))
     }
     return [row(line, `${i}`, line.name, line.amount, matcher.match(line.name), [])]
   })
@@ -89,7 +98,7 @@ export function toIngredients(lines: DraftLine[]): Ingredient[] {
 export function draftAssumptions(lines: DraftLine[]): string[] {
   const out = new Set<string>()
   for (const l of lines) {
-    if (l.counted) l.assumptions.forEach((a) => out.add(a))
+    if (l.counted) [...l.assumptions, ...l.matchAssumptions].forEach((a) => out.add(a))
     else out.add(`${l.raw}: not counted (${l.why ?? 'unticked'})`)
   }
   return [...out]

@@ -21,6 +21,11 @@ describe('draftRecipe', () => {
     ])
     expect(lines[0].assumptions).toContain('"mixed blueberries, blackberries and raspberries": split evenly into 3 parts')
     expect(new Set(lines.map((l) => l.id)).size).toBe(3)
+    expect(lines.map((l) => l.split)).toEqual([
+      { index: 1, of: 3 },
+      { index: 2, of: 3 },
+      { index: 3, of: 3 },
+    ])
   })
 
   it('does not split when a part is not on the shortlist', () => {

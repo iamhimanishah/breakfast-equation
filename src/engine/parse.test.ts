@@ -11,6 +11,7 @@ describe('parseLine amounts', () => {
     ['1½ tbsp honey', 1.5, 'tbsp', 'honey'],
     ['1 ¼ cups oats', 1.25, 'cup', 'oats'],
     ['a pinch of salt', 1, 'pinch', 'salt'],
+    ['pinch of salt', 1, 'pinch', 'salt'],
     ['an apple', 1, '', 'apple'],
     ['2 bananas', 2, '', 'bananas'],
     ['1 medium banana', 1, 'medium', 'banana'],

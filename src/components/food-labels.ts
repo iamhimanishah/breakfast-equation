@@ -1,0 +1,24 @@
+import type { Confidence, DraftLine, Food } from '../engine/index.ts'
+
+export const SOURCE_LABELS: Record<Food['source'], string> = {
+  sr_legacy: 'USDA SR Legacy',
+  foundation: 'USDA Foundation',
+  label: 'USDA Branded label',
+  manual: 'Entered by you',
+}
+
+/** The USDA page a food's numbers come from, for sources that have one. */
+export function sourceUrl(food: Food): string | undefined {
+  return food.source === 'manual' ? undefined : `https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients`
+}
+
+const FLAGS: Record<Confidence, string> = { high: 'Matched', medium: 'Check this', low: 'Unsure', none: 'No match' }
+
+/** The status shown for a line: a flag word and whether it needs a look. */
+export function lineFlag(line: DraftLine, gramsError?: string): { text: string; needsLook: boolean } {
+  if (!line.counted) return { text: 'Not counted', needsLook: false }
+  if (!line.food) return { text: FLAGS.none, needsLook: true }
+  if (gramsError) return { text: 'Needs a unit', needsLook: true }
+  if (line.match.via === 'user') return { text: 'Your pick', needsLook: false }
+  return { text: FLAGS[line.match.confidence], needsLook: line.match.confidence !== 'high' }
+}

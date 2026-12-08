@@ -62,7 +62,7 @@ Someone pastes a recipe and gets its nutrition, with every number traceable. M2 
 - Skips blank lines, bullets (`-`, `*`, `•`) and numbering (`1.`, `1)`). A line ending in `:` ("Ingredients:") is skipped.
 - Servings: "serves 4", "(serves 4)", "Serves: 4", "makes 4 servings", "4 servings", "yield: 4". The first line with no amount becomes the title (with any servings phrase removed).
 - Amounts: `2`, `1.5`, `1/2`, `1 1/2`, `½`, `1½`, `a`/`an`/`one` (1). Ranges ("2-3", "2 to 3") use the midpoint and record an assumption.
-- Units: weight (g, kg, oz, lb and spelled-out forms), volume (ml, l, tsp, tbsp, cup, fl oz, `T`/`t`), and pinch/dash. A size word right after the amount ("1 medium banana") becomes the unit, so it can match a USDA portion. Anything else after the amount is part of the name, with no unit (a piece count).
+- Units: weight (g, kg, oz, lb and spelled-out forms), volume (ml, l, tsp, tbsp, cup, fl oz, `T`/`t`), pinch/dash, and count words that often match a USDA portion (shot, scoop, slice, clove, handful, piece, packet, container). A size word right after the amount ("1 medium banana") becomes the unit, so it can match a USDA portion. Anything else after the amount is part of the name, with no unit (a piece count).
 - "of" after a unit is dropped ("a pinch of salt"). A parenthetical right after the unit ("6 tbsp (90 ml) soy milk") is kept as a note. Parentheticals and trailing comma phrases in the name ("(frozen is fine)", ", chopped") become notes and are left out of matching. "optional" and "to taste" set flags.
 - No amount: the line is kept but not counted, with the reason shown.
 
@@ -83,8 +83,8 @@ Then `matcher.match(name): Match` returns `{ food?, confidence: 'high' | 'medium
 - Shortlist first: the whole name, then the longest shortlist phrase inside the name ("sliced almonds" finds "almonds"). A shortlist match is high confidence.
 - "A or B" ("soy or dairy milk") tries the first option and records which was picked.
 - A line naming several foods ("mixed blueberries, blackberries and raspberries") splits into equal parts when every part matches the shortlist, with an assumption.
-- Search score per food: how many query words appear in the food's name, with extra weight on its first comma part (USDA's main noun, as in "Bananas, raw"), a bonus for "raw", "dry", "plain", "unsweetened", and penalties for extra words, baby food, candy, ready-to-eat cereal, fast food, restaurant dishes, upper-case brand names, and foods missing kcal, protein or carbs.
-- Confidence: high for a shortlist match; medium when every query word is found and the top result clearly beats the next; low when words are missing or the top two are close; none when nothing shares a word. Medium, low and none are flagged on the confirm screen, with the top candidates.
+- Search score per food: how many query words appear in the food's name, with extra weight on its first comma part (USDA's main noun, as in "Bananas, raw"), a bonus for "raw", "dry", "plain", "unsweetened", and penalties for extra words, baby food, candy, ready-to-eat cereal, fast food, restaurant dishes, upper-case brand names, and foods missing kcal, protein, carbs or fat.
+- Confidence: high for a shortlist match; medium when every query word is found and the top result clearly beats the next, or the runner-up is a variant of the same food (same main noun, such as green and gold kiwifruit); low when words are missing or the top two are close; none when nothing shares a word. Medium, low and none are flagged on the confirm screen, with the top candidates.
 - Portion qualifiers: when the food has a portion like "tbsp, ground" and the line says "ground", that portion is used.
 
 ### Draft ingredients (`src/engine/draft.ts`)
@@ -120,6 +120,7 @@ Then `matcher.match(name): Match` returns `{ food?, confidence: 'high' | 'medium
 1. Lines marked "optional" are listed but not counted by default, as in the article. Untick or tick to change.
 2. Flavorings with an amount ("1/2 tsp vanilla") are counted. The Part 2 fixtures still leave them out, as the article did, so the test pastes them and leaves them unticked.
 3. "Quinoa" means cooked and "soy milk" means fortified soy milk, as in the M2 fixtures, each shown as an assumption.
-4. Foods missing kcal, protein or carbs rank lower and show a warning when picked.
+4. Foods missing kcal, protein, carbs or fat rank lower and show a warning when picked.
 5. Values entered by hand are a "By hand" source, cited as "entered from a label by you", per the cited-source rule.
 6. No component test framework is added in M3.
+7. Vite's chunk-size warning limit is raised to 3,600 kB, just above the intentional food data chunk, so any other oversized chunk still warns.
