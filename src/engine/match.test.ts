@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest'
+import { ALIASES } from '../data/aliases.ts'
+import { loadFoods } from '../data/load-foods.ts'
+import type { Food } from './types.ts'
+import { createMatcher, normalize } from './match.ts'
+
+const foods = await loadFoods()
+const matcher = createMatcher(foods)
+
+const food = (overrides: Partial<Food> & Pick<Food, 'fdcId' | 'name'>): Food => ({
+  source: 'foundation',
+  per100g: { kcal: 100, protein: 1, carbs: 1, fat: 1 },
+  portions: [],
+  ...overrides,
+})
+
+describe('normalize', () => {
+  it('lower-cases, drops punctuation and makes plurals singular', () => {
+    expect(normalize('Blueberries, raw')).toEqual(['blueberry', 'raw'])
+    expect(normalize('Rolled Oats')).toEqual(['rolled', 'oat'])
+    expect(normalize('Peaches')).toEqual(['peach'])
+    expect(normalize('Mangos')).toEqual(['mango'])
+  })
+
+  it('treats soy milk and soymilk, yoghurt and yogurt alike', () => {
+    expect(normalize('soy milk')).toEqual(['soymilk'])
+    expect(normalize('Soymilk (all flavors)')).toEqual(['soymilk', 'all', 'flavor'])
+    expect(normalize('Greek yoghurt')).toEqual(['greek', 'yogurt'])
+  })
+})
+
+describe('shortlist', () => {
+  it('has every alias in the bundled data', () => {
+    const ids = new Set(foods.map((f) => f.fdcId))
+    const missing = Object.entries(ALIASES).filter(([, a]) => !ids.has(a.fdcId))
+    expect(missing).toEqual([])
+  })
+
+  it('matches a shortlist word with high confidence', () => {
+    const m = matcher.match('rolled oats')
+    expect(m).toMatchObject({ confidence: 'high', via: 'alias' })
+    expect(m.food?.fdcId).toBe(173904)
+  })
+
+  it('finds a shortlist phrase inside a longer name when the extra words only describe it', () => {
+    for (const [name, id] of [
+      ['sliced almonds', 170567],
+      ['unsweetened applesauce', 171695],
+      ['Ripe Bananas', 173944],
+      ['organic frozen blueberries', 173950],
+      ['ground flax', 169414],
+    ] as const) {
+      const m = matcher.match(name)
+      expect(m.food?.fdcId, name).toBe(id)
+      expect(m.confidence, name).toBe('high')
+    }
+  })
+
+  it('prefers the longest shortlist phrase', () => {
+    expect(matcher.match('peanut butter').food?.fdcId).toBe(172470)
+    expect(matcher.match('almond milk').food?.fdcId).toBe(174832)
+  })
+
+  it('does not trust a short phrase inside an unknown food', () => {
+    const m = matcher.match('coconut milk')
+    expect(m.food?.fdcId).not.toBe(171267)
+    expect(m.confidence).not.toBe('high')
+  })
+
+  it('returns the alias note as an assumption', () => {
+    expect(matcher.match('quinoa').assumptions).toEqual(['quinoa: cooked quinoa assumed'])
+    expect(matcher.match('rolled oats').assumptions).toEqual([])
+  })
+
+  it('takes the first of two options and says so', () => {
+    const m = matcher.match('soy or dairy milk')
+    expect(m.food?.fdcId).toBe(175215)
+    expect(m.assumptions).toContain('"soy or dairy milk": used soy milk')
+  })
+})
+
+describe('search', () => {
+  it('puts the plain raw food first', () => {
+    expect(matcher.search('bananas')[0].fdcId).toBe(173944)
+    expect(matcher.search('blueberries')[0].fdcId).toBe(171711)
+    expect(matcher.search('kiwifruit')[0].name).toMatch(/^Kiwifruit, green, raw/)
+  })
+
+  it('ranks baby food, candy and brands below plain foods', () => {
+    const names = matcher.search('banana', 10).map((f) => f.name)
+    const firstBaby = names.findIndex((n) => n.startsWith('Babyfood'))
+    expect(firstBaby === -1 || firstBaby > 0).toBe(true)
+    expect(matcher.search('oats')[0].name).not.toMatch(/HONEY BUNCHES/)
+  })
+
+  it('gives medium confidence when every word is found and the winner is clear', () => {
+    const m = matcher.match('green kiwifruit')
+    expect(m).toMatchObject({ via: 'search', confidence: 'medium' })
+    expect(m.food?.name).toMatch(/^Kiwifruit, green, raw/)
+  })
+
+  it('stays medium when the runner-up is a variant of the same food', () => {
+    // "Kiwifruit, green, raw" and "Kiwifruit, gold, raw" both fit "kiwifruit"; either is a kiwifruit.
+    expect(matcher.match('kiwifruit').confidence).toBe('medium')
+  })
+
+  it('gives low confidence when some words are not found', () => {
+    expect(matcher.match('blueberries zorblax').confidence).toBe('low')
+  })
+
+  it('gives no match when nothing shares a word', () => {
+    const m = matcher.match('zorblax')
+    expect(m.confidence).toBe('none')
+    expect(m.food).toBeUndefined()
+  })
+
+  it('lists candidates for the confirm screen', () => {
+    expect(matcher.match('kiwifruit').candidates.length).toBeGreaterThan(1)
+  })
+})
+
+describe('data clean-up', () => {
+  it('hides foods with no values', () => {
+    const m = createMatcher([food({ fdcId: 1, name: 'Spaghetti, whole grain', per100g: {} })])
+    expect(m.search('spaghetti')).toEqual([])
+    expect(m.byId(1)).toBeUndefined()
+  })
+
+  it('keeps one food per duplicate name, the one with more values', () => {
+    const thin = food({ fdcId: 1, name: 'Oats, whole grain', per100g: { kcal: 380 } })
+    const full = food({ fdcId: 2, name: 'Oats, whole grain', per100g: { kcal: 380, protein: 13, carbs: 67 } })
+    const m = createMatcher([thin, full])
+    expect(m.search('oats').map((f) => f.fdcId)).toEqual([2])
+  })
+
+  it('ranks foods missing kcal, protein or carbs below complete ones and says so', () => {
+    const missing = food({ fdcId: 1, name: 'Beans, black, dry', per100g: { protein: 21 } })
+    const full = food({ fdcId: 2, name: 'Beans, black, mature seeds, dry' })
+    const m = createMatcher([missing, full])
+    expect(m.search('black beans')[0].fdcId).toBe(2)
+    expect(m.missingCore(missing)).toEqual(['calories', 'carbohydrates', 'fat'])
+  })
+})

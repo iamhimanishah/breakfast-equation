@@ -23,6 +23,9 @@ describe('parseLine amounts', () => {
     ['1 lb strawberries', 1, 'lb', 'strawberries'],
     ['250 ml soy milk', 250, 'ml', 'soy milk'],
     ['0.25 l milk', 250, 'ml', 'milk'],
+    ['1 shot espresso', 1, 'shot', 'espresso'],
+    ['2 slices whole wheat bread', 2, 'slice', 'whole wheat bread'],
+    ['1 scoop pea protein', 1, 'scoop', 'pea protein'],
   ])('%s', (raw, amount, unit, name) => {
     const line = parseLine(raw)
     expect(line).toMatchObject({ amount, unit, name })
