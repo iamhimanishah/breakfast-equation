@@ -66,6 +66,10 @@ export function analyzeRecipe(
       continue
     }
 
+    if (Number.isNaN(ing.amount)) {
+      errors.push({ name: ing.name, message: 'No amount given' })
+      continue
+    }
     if (!Number.isFinite(ing.amount) || ing.amount < 0) {
       errors.push({ name: ing.name, message: 'Amount must be a non-negative number' })
       continue

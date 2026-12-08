@@ -1,0 +1,153 @@
+/**
+ * The curated shortlist: recipe words to the USDA food they mean. Tried before search.
+ *
+ * Seeded from the 37 verified foods in src/engine/__fixtures__/usda-verified.json (same
+ * fdcIds as the M2 fixtures), plus common breakfast extras looked up in foods.json on
+ * 2026-12-07. A `note` is shown as an assumption whenever the alias is used.
+ *
+ * Keys are matched after normalizing (lower case, plurals made singular, "soy milk" and
+ * "soymilk" alike), so "Blueberries" and "blueberry" both find the "blueberries" entry.
+ * A test checks every fdcId exists in the bundled data.
+ */
+export interface Alias {
+  fdcId: number
+  note?: string
+}
+
+export const ALIASES: Record<string, Alias> = {
+  // Grains and bases
+  'rolled oats': { fdcId: 173904 },
+  oats: { fdcId: 173904, note: 'oats: dry rolled oats assumed' },
+  'old fashioned oats': { fdcId: 173904 },
+  'quick oats': { fdcId: 173904 },
+  'oat flour': { fdcId: 173904, note: 'oat flour: counted as dry rolled oats' },
+  'cooked oats': { fdcId: 173905 },
+  'oat bran': { fdcId: 168872 },
+  quinoa: { fdcId: 168917, note: 'quinoa: cooked quinoa assumed' },
+  'cooked quinoa': { fdcId: 168917 },
+  'uncooked quinoa': { fdcId: 168874 },
+  'dry quinoa': { fdcId: 168874 },
+  amaranth: { fdcId: 170683, note: 'amaranth: cooked amaranth assumed' },
+  millet: { fdcId: 168871, note: 'millet: cooked millet assumed' },
+  buckwheat: { fdcId: 170286 },
+  granola: { fdcId: 171646, note: 'granola: homemade granola assumed' },
+  'whole wheat flour': { fdcId: 168893 },
+  'wheat germ': { fdcId: 168892 },
+  'wheat bran': { fdcId: 169722 },
+  'sweet potato': { fdcId: 168483 },
+  pumpkin: { fdcId: 168450, note: 'pumpkin: canned pumpkin puree assumed' },
+  'pumpkin puree': { fdcId: 168450 },
+
+  // Fruit
+  blueberries: { fdcId: 171711 },
+  'frozen blueberries': { fdcId: 173950 },
+  raspberries: { fdcId: 167755 },
+  blackberries: { fdcId: 173946 },
+  strawberries: { fdcId: 167762 },
+  'frozen strawberries': { fdcId: 168173 },
+  banana: { fdcId: 173944 },
+  mango: { fdcId: 169910 },
+  pineapple: { fdcId: 169124 },
+  papaya: { fdcId: 169926 },
+  apple: { fdcId: 171688 },
+  pear: { fdcId: 169118 },
+  peach: { fdcId: 169928 },
+  kiwi: { fdcId: 168153 },
+  orange: { fdcId: 169097 },
+  'orange juice': { fdcId: 169098 },
+  'lemon juice': { fdcId: 167747 },
+  lemon: { fdcId: 167746 },
+  lime: { fdcId: 168155 },
+  cherries: { fdcId: 171719 },
+  grapes: { fdcId: 174683 },
+  avocado: { fdcId: 171705 },
+  'dried figs': { fdcId: 174665 },
+  figs: { fdcId: 174665, note: 'figs: dried figs assumed' },
+  dates: { fdcId: 168191, note: 'dates: Medjool dates assumed' },
+  'medjool dates': { fdcId: 168191 },
+  'dried apricots': { fdcId: 173941 },
+  raisins: { fdcId: 168165 },
+  'dried cranberries': { fdcId: 171723 },
+  applesauce: { fdcId: 171695, note: 'applesauce: unsweetened applesauce assumed' },
+  'unsweetened applesauce': { fdcId: 171695 },
+
+  // Seeds and nuts
+  chia: { fdcId: 170554 },
+  'chia seeds': { fdcId: 170554 },
+  flax: { fdcId: 169414 },
+  flaxseed: { fdcId: 169414 },
+  'ground flax': { fdcId: 169414 },
+  'ground flaxseed': { fdcId: 169414 },
+  'flax meal': { fdcId: 169414 },
+  'hemp hearts': { fdcId: 170148 },
+  'hemp seeds': { fdcId: 170148 },
+  'pumpkin seeds': { fdcId: 170556 },
+  pepitas: { fdcId: 170556 },
+  'sunflower seeds': { fdcId: 170562 },
+  'sesame seeds': { fdcId: 170150 },
+  almonds: { fdcId: 170567 },
+  walnuts: { fdcId: 170187 },
+  pistachios: { fdcId: 170184 },
+  cashews: { fdcId: 170162 },
+  pecans: { fdcId: 170182 },
+  peanuts: { fdcId: 172430 },
+  'peanut butter': { fdcId: 172470 },
+  'almond butter': { fdcId: 168588 },
+  tahini: { fdcId: 170189 },
+  'shredded coconut': { fdcId: 170170, note: 'shredded coconut: unsweetened dried coconut assumed' },
+
+  // Dairy, soy and protein
+  'greek yogurt': { fdcId: 170894, note: 'Greek yogurt: plain nonfat assumed' },
+  'plain yogurt': { fdcId: 171284 },
+  yogurt: { fdcId: 171284, note: 'yogurt: plain whole milk yogurt assumed' },
+  'soy yogurt': { fdcId: 2751967 },
+  milk: { fdcId: 171267, note: 'milk: 2% milk assumed' },
+  'dairy milk': { fdcId: 171267, note: 'dairy milk: 2% milk assumed' },
+  '2% milk': { fdcId: 171267 },
+  'whole milk': { fdcId: 171265 },
+  'skim milk': { fdcId: 171269 },
+  'soy milk': { fdcId: 175215, note: 'soy milk: unsweetened fortified soy milk assumed' },
+  'fortified soy milk': { fdcId: 175215 },
+  'almond milk': { fdcId: 174832, note: 'almond milk: unsweetened assumed' },
+  'cottage cheese': { fdcId: 172182, note: 'cottage cheese: 2% assumed' },
+  ricotta: { fdcId: 171248, note: 'ricotta: part skim assumed' },
+  tofu: { fdcId: 172475, note: 'tofu: firm tofu assumed' },
+  egg: { fdcId: 171287 },
+  'egg white': { fdcId: 172183 },
+  'pea protein': { fdcId: 2586352, note: 'pea protein: NOW Sports pea protein label assumed' },
+  'pea protein powder': { fdcId: 2586352, note: 'pea protein: NOW Sports pea protein label assumed' },
+
+  // Flavor and extras
+  cocoa: { fdcId: 169593 },
+  'cocoa powder': { fdcId: 169593 },
+  'dark chocolate': { fdcId: 170273, note: 'dark chocolate: 70 to 85% cacao assumed' },
+  honey: { fdcId: 169640 },
+  'maple syrup': { fdcId: 169661 },
+  'brown sugar': { fdcId: 168833 },
+  sugar: { fdcId: 169655 },
+  jam: { fdcId: 169641 },
+  vanilla: { fdcId: 173471, note: 'vanilla: vanilla extract assumed' },
+  'vanilla extract': { fdcId: 173471 },
+  cinnamon: { fdcId: 171320 },
+  cardamom: { fdcId: 170919 },
+  nutmeg: { fdcId: 171326 },
+  ginger: { fdcId: 170926, note: 'ginger: ground ginger assumed' },
+  cloves: { fdcId: 171321 },
+  turmeric: { fdcId: 172231 },
+  'pumpkin spice': { fdcId: 171332 },
+  'pumpkin pie spice': { fdcId: 171332 },
+  'black pepper': { fdcId: 170931 },
+  salt: { fdcId: 173468 },
+  'baking powder': { fdcId: 172804 },
+  coffee: { fdcId: 171890, note: 'coffee: brewed coffee assumed' },
+  espresso: { fdcId: 171890, note: 'espresso: counted as brewed coffee' },
+  water: { fdcId: 173647 },
+  butter: { fdcId: 173410, note: 'butter: salted butter assumed' },
+  'coconut oil': { fdcId: 171412 },
+  'olive oil': { fdcId: 171413 },
+
+  // Vegetables
+  spinach: { fdcId: 168462 },
+  kale: { fdcId: 168421 },
+  carrot: { fdcId: 170393 },
+}

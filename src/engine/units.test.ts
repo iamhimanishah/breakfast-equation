@@ -32,3 +32,6 @@ test('volume derived from a modified portion records an assumption', () => {
 })
 test('volume derived from a plain portion needs no assumption', () => expect(toGrams(soy, 1, 'tbsp')).toEqual({ grams: 15.1875 }))
 test.each([Number.NaN, -1, Number.POSITIVE_INFINITY])('amount %s is an error', (a) => expect(toGrams(cocoa, a, 'g')).toEqual({ error: 'Amount must be a non-negative number' }))
+
+test('a count with no USDA weight asks for a size or unit', () =>
+  expect(toGrams(soy, 1, '')).toEqual({ error: 'Pick a size or unit: USDA has no weight for a count of Soymilk' }))

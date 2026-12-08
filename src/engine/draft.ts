@@ -1,0 +1,117 @@
+import type { Ingredient } from './analyze.ts'
+import { normalize, type Match, type Matcher } from './match.ts'
+import type { ParsedLine, ParsedRecipe } from './parse.ts'
+import type { Food } from './types.ts'
+
+/** One editable row on the confirm screen. */
+export interface DraftLine {
+  id: string
+  raw: string
+  /** The food words used for matching. */
+  name: string
+  /** Set when one typed line was split into several foods. */
+  split?: { index: number; of: number }
+  amount?: number
+  unit: string
+  notes: string[]
+  food?: Food
+  match: Pick<Match, 'confidence' | 'reason' | 'candidates'> & { via: Match['via'] | 'user' }
+  counted: boolean
+  /** Why the line isn't counted, when it isn't. */
+  why?: string
+  /** From parsing the line (ranges, splits). */
+  assumptions: string[]
+  /** From the food choice (shortlist notes, missing values). Replaced when the food changes. */
+  matchAssumptions: string[]
+}
+
+/** Uses a food's qualified portion ("tbsp, ground") when the line names the qualifier. */
+function portionUnit(food: Food | undefined, unit: string, words: string[]): string {
+  if (!food || !unit) return unit
+  const wanted = new Set(words)
+  const portion = food.portions.find((p) => {
+    const [base, qualifier] = p.label.toLowerCase().split(/,\s*/)
+    return base === unit && qualifier !== undefined && normalize(qualifier).every((w) => wanted.has(w))
+  })
+  return portion ? portion.label : unit
+}
+
+function row(line: ParsedLine, id: string, name: string, amount: number | undefined, m: Match, extra: string[]): DraftLine {
+  const why = line.amount === undefined ? 'No amount given' : line.optional ? 'Marked optional' : undefined
+  const words = normalize([line.name, ...line.notes].join(' '))
+  return {
+    id,
+    raw: line.raw,
+    name,
+    amount,
+    unit: portionUnit(m.food, line.unit, words),
+    notes: line.notes,
+    food: m.food,
+    match: { confidence: m.confidence, via: m.via, reason: m.reason, candidates: m.candidates },
+    counted: why === undefined,
+    why,
+    assumptions: [...line.assumptions, ...extra],
+    matchAssumptions: m.assumptions,
+  }
+}
+
+/** "mixed blueberries, blackberries and raspberries" as parts, when every part is on the shortlist. */
+function splitList(name: string, matcher: Matcher): { part: string; m: Match }[] | undefined {
+  if (!/,|\band\b|&/.test(name)) return undefined
+  const parts = name
+    .replace(/^mixed\s+/i, '')
+    .split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (parts.length < 2) return undefined
+  const matches = parts.map((part) => ({ part, m: matcher.matchAlias(part) }))
+  if (matches.some((x) => x.m === undefined)) return undefined
+  return matches as { part: string; m: Match }[]
+}
+
+export function draftRecipe(recipe: ParsedRecipe, matcher: Matcher): DraftLine[] {
+  return recipe.lines.flatMap((line, i) => {
+    const parts = splitList(line.name, matcher)
+    if (parts) {
+      const note = `"${line.name}": split evenly into ${parts.length} parts`
+      const amount = line.amount === undefined ? undefined : line.amount / parts.length
+      return parts.map(({ part, m }, k) => ({
+        ...row(line, `${i}-${k}`, part, amount, m, [note]),
+        split: { index: k + 1, of: parts.length },
+      }))
+    }
+    return [row(line, `${i}`, line.name, line.amount, matcher.match(line.name), [])]
+  })
+}
+
+/**
+ * A line with a new amount. Editing an amount never unticks a line; a line that was left out
+ * only for having no amount is ticked once it has one.
+ */
+export function withAmount(line: DraftLine, amount: number | undefined): DraftLine {
+  if (amount !== undefined && !line.counted && line.why === 'No amount given') {
+    return { ...line, amount, counted: true, why: undefined }
+  }
+  return { ...line, amount }
+}
+
+/** Ticked lines go to the engine even without an amount, so the engine lists them as left out. */
+export function toIngredients(lines: DraftLine[]): Ingredient[] {
+  return lines.map((l) => ({
+    name: l.name || l.raw,
+    food: l.food,
+    amount: l.amount ?? Number.NaN,
+    unit: l.unit,
+    counted: l.counted,
+  }))
+}
+
+/** Assumptions from parsing and matching, for lines as they stand. Deduplicated, in order. */
+export function draftAssumptions(lines: DraftLine[]): string[] {
+  const out = new Set<string>()
+  for (const l of lines) {
+    if (l.counted) [...l.assumptions, ...l.matchAssumptions].forEach((a) => out.add(a))
+    else out.add(`${l.raw}: not counted (${l.why ?? 'unticked'})`)
+  }
+  return [...out]
+}

@@ -37,7 +37,8 @@ describe('loadFoods', () => {
   })
 })
 
-// Every .ts and .tsx file under src, as text. Vite (and Vitest) resolve this glob.
+// Every .ts and .tsx file under src, as text. Vite (and Vitest) resolve this glob. Vite leaves the
+// importing file out of its own glob, so the example strings in the test below don't trip the guard.
 const sources = import.meta.glob<string>('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })
 
 // A static import of foods.json, with or without a path or a query such as ?raw.

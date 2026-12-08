@@ -60,7 +60,8 @@ export interface Portion {
 export interface Food {
   fdcId: number
   name: string
-  source: 'sr_legacy' | 'foundation' | 'label'
+  /** label: a USDA Branded label entry; manual: values the person typed in from a label. */
+  source: 'sr_legacy' | 'foundation' | 'label' | 'manual'
   brand?: string
   per100g: Partial<Record<NutrientKey, number>>
   portions: Portion[]

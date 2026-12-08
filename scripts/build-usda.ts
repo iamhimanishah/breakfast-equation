@@ -39,10 +39,9 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
   'food_portion.csv': ['fdc_id', 'seq_num', 'id', 'amount', 'measure_unit_id', 'modifier', 'gram_weight'],
 }
 
-const DATA_TYPE: Record<Food['source'], string> = {
+const DATA_TYPE: Record<'sr_legacy' | 'foundation', string> = {
   sr_legacy: 'sr_legacy_food',
   foundation: 'foundation_food',
-  label: '',
 }
 
 function readCsv(dir: string, file: string): Row[] {

@@ -1,7 +1,21 @@
 import { useState } from 'react'
+import { ConfirmIngredients } from './components/ConfirmIngredients'
 import { Mascot } from './components/Mascot'
 import { MOODS, type Mood } from './components/mascot-moods'
 import { ProgressRing } from './components/ProgressRing'
+import { ResultsTable } from './components/ResultsTable'
+import { loadFoods } from './data/load-foods'
+import {
+  analyzeRecipe,
+  createMatcher,
+  draftAssumptions,
+  draftRecipe,
+  parseRecipe,
+  toIngredients,
+  type DraftLine,
+  type Matcher,
+  type RecipeResult,
+} from './engine/index.ts'
 import './styles/app.css'
 
 const SAMPLE = `Cocoa tri berry baked oats (serves 4)
@@ -16,7 +30,7 @@ const SAMPLE = `Cocoa tri berry baked oats (serves 4)
 1 tsp baking powder
 pinch of salt`
 
-// Sample values for the milestone 1 preview only. Real numbers arrive with the nutrition engine.
+// Sample values for the preview only. Real rings arrive with the results screen (M4).
 const PREVIEW_RINGS = [
   { label: 'Protein', value: 1.1, detail: 'sample' },
   { label: 'Fiber', value: 0.9, detail: 'sample' },
@@ -24,9 +38,46 @@ const PREVIEW_RINGS = [
   { label: 'Calcium', value: 0.45, detail: 'sample' },
 ]
 
+type Stage =
+  | { kind: 'edit' }
+  | { kind: 'loading' }
+  | { kind: 'error' }
+  | { kind: 'confirm' }
+  | { kind: 'results'; result: RecipeResult; assumptions: string[] }
+
 export default function App() {
   const [recipe, setRecipe] = useState('')
   const [mood, setMood] = useState<Mood>('happy')
+  const [stage, setStage] = useState<Stage>({ kind: 'edit' })
+  const [title, setTitle] = useState<string>()
+  const [lines, setLines] = useState<DraftLine[]>([])
+  const [servings, setServings] = useState(1)
+  const [servingsGiven, setServingsGiven] = useState(false)
+  const [matcher, setMatcher] = useState<Matcher | null>(null)
+
+  const check = async () => {
+    setStage({ kind: 'loading' })
+    let m = matcher
+    try {
+      m ??= createMatcher(await loadFoods())
+    } catch {
+      setStage({ kind: 'error' })
+      return
+    }
+    setMatcher(m)
+    const parsed = parseRecipe(recipe)
+    setTitle(parsed.title)
+    setServings(parsed.servings ?? 1)
+    setServingsGiven(parsed.servings !== undefined)
+    setLines(draftRecipe(parsed, m))
+    setStage({ kind: 'confirm' })
+  }
+
+  const analyze = () => {
+    const assumptions = draftAssumptions(lines)
+    if (!servingsGiven) assumptions.unshift(`Servings not given in the recipe; ${servings} used`)
+    setStage({ kind: 'results', result: analyzeRecipe(toIngredients(lines), servings), assumptions })
+  }
 
   const nextMood = () => setMood(MOODS[(MOODS.indexOf(mood) + 1) % MOODS.length])
 
@@ -54,35 +105,80 @@ export default function App() {
           </div>
         </section>
 
-        <section className="card">
-          <h2>Your recipe</h2>
-          <p className="hint">One ingredient per line, with an amount. Add "serves 4" so results are per serving.</p>
-          <textarea
-            value={recipe}
-            onChange={(e) => setRecipe(e.target.value)}
-            placeholder={SAMPLE}
-            aria-label="Recipe ingredients"
-          />
-          <div className="actions">
-            <button disabled title="The nutrition engine is coming in the next milestone">
-              Analyze recipe
-            </button>
-            <button className="ghost" onClick={() => setRecipe(SAMPLE)}>
-              Try a sample
-            </button>
-          </div>
-          <p className="soon">Analysis is under construction. The nutrition engine is the next milestone.</p>
-        </section>
+        {(stage.kind === 'edit' || stage.kind === 'loading' || stage.kind === 'error') && (
+          <section className="card">
+            <h2 id="recipe-title">Your recipe</h2>
+            <p className="hint" id="recipe-hint">
+              One ingredient per line, with an amount. Add "serves 4" so results are per serving.
+            </p>
+            <textarea
+              value={recipe}
+              onChange={(e) => setRecipe(e.target.value)}
+              placeholder={SAMPLE}
+              aria-labelledby="recipe-title"
+              aria-describedby="recipe-hint"
+            />
+            <div className="actions">
+              <button onClick={check} disabled={recipe.trim() === '' || stage.kind === 'loading'}>
+                {stage.kind === 'loading' ? 'Loading foods...' : 'Check ingredients'}
+              </button>
+              <button className="ghost" onClick={() => setRecipe(SAMPLE)}>
+                Try a sample
+              </button>
+            </div>
+            {stage.kind === 'loading' && (
+              <p className="hint small" role="status">
+                Loading the USDA food list (about 0.5 MB, once per visit).
+              </p>
+            )}
+            {stage.kind === 'error' && (
+              <div className="load-error" role="alert">
+                <p>The USDA food list didn't load. Check your connection and try again. If that doesn't work, reload the page.</p>
+                <div className="actions">
+                  <button onClick={check}>Try again</button>
+                  <button className="ghost" onClick={() => window.location.reload()}>
+                    Reload the page
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
 
-        <section className="card">
-          <h2>Preview</h2>
-          <p className="hint">This is how results will look. These are sample values, not a real analysis.</p>
-          <div className="rings">
-            {PREVIEW_RINGS.map((r) => (
-              <ProgressRing key={r.label} {...r} />
-            ))}
-          </div>
-        </section>
+        {stage.kind === 'confirm' && matcher && (
+          <ConfirmIngredients
+            title={title}
+            lines={lines}
+            servings={servings}
+            servingsGiven={servingsGiven}
+            matcher={matcher}
+            onLines={setLines}
+            onServings={setServings}
+            onAnalyze={analyze}
+            onBack={() => setStage({ kind: 'edit' })}
+          />
+        )}
+
+        {stage.kind === 'results' && (
+          <ResultsTable
+            result={stage.result}
+            assumptions={stage.assumptions}
+            servings={servings}
+            onBack={() => setStage({ kind: 'confirm' })}
+          />
+        )}
+
+        {stage.kind === 'edit' && (
+          <section className="card">
+            <h2>Preview</h2>
+            <p className="hint">This is how results will look. These are sample values, not a real analysis.</p>
+            <div className="rings">
+              {PREVIEW_RINGS.map((r) => (
+                <ProgressRing key={r.label} {...r} />
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
       <footer>
