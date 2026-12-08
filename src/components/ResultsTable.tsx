@@ -1,4 +1,5 @@
 import { DEFAULT_TARGETS, MICRO_KEYS, NUTRIENT_LABELS, type NutrientKey, type RecipeResult } from '../engine/index.ts'
+import { formatAgainstTarget, formatNumber as fmt } from './format'
 
 const MACROS: { key: NutrientKey; unit: string }[] = [
   { key: 'kcal', unit: 'kcal' },
@@ -7,14 +8,6 @@ const MACROS: { key: NutrientKey; unit: string }[] = [
   { key: 'fat', unit: 'g' },
   { key: 'fiber', unit: 'g' },
 ]
-
-const decimals = (n: number) => (String(n).split('.')[1] ?? '').length
-
-/** Rounded for reading; `atLeast` keeps enough decimals to compare with a target. */
-const fmt = (n: number, atLeast = 0) => {
-  const digits = Math.max(atLeast, Math.abs(n) < 1 ? 2 : Math.abs(n) < 10 ? 1 : 0)
-  return n.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: 0 })
-}
 
 /** A plain table of the engine's result, until M4's results screen replaces it. */
 export function ResultsTable({ result, assumptions, servings, onBack }: { result: RecipeResult; assumptions: string[]; servings: number; onBack: () => void }) {
@@ -57,15 +50,16 @@ export function ResultsTable({ result, assumptions, servings, onBack }: { result
         <tbody>
           {MICRO_KEYS.map((key) => {
             const t = DEFAULT_TARGETS[key]
+            const shown = formatAgainstTarget(result.perServing[key], t.amount)
             return (
               <tr key={key} className={result.hits[key] ? 'hit' : 'miss'}>
                 <th scope="row">{NUTRIENT_LABELS[key]}</th>
                 <td>
-                  {fmt(result.perServing[key], decimals(t.amount))} {t.unit}
+                  {shown.value} {t.unit}
                 </td>
                 <td>
                   <a href={t.sourceUrl} target="_blank" rel="noreferrer">
-                    {fmt(t.amount, decimals(t.amount))} {t.unit}
+                    {shown.target} {t.unit}
                     <span className="visually-hidden"> (NIH source)</span>
                   </a>
                 </td>

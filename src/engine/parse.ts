@@ -233,8 +233,8 @@ export function parseRecipe(text: string): ParsedRecipe {
     if (line.amount === undefined || /^servings?$/i.test(line.name)) {
       const servings = readServings(raw)
       if (servings) {
-        // Zero servings would divide by zero; leave it unset so 1 is assumed and shown.
-        if (servings.servings > 0) recipe.servings ??= servings.servings
+        // Zero (or an overflow to Infinity) can't divide; leave it unset so 1 is assumed and shown.
+        if (Number.isFinite(servings.servings) && servings.servings > 0) recipe.servings ??= servings.servings
         if (first && servings.rest) recipe.title = servings.rest
         first = false
         continue

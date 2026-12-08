@@ -160,6 +160,7 @@ describe('parseRecipe', () => {
     expect(parseRecipe('Serves 1.5\n1 cup oats').servings).toBe(1.5)
     expect(parseRecipe('1.5 servings\n1 cup oats').servings).toBe(1.5)
     expect(parseRecipe('Serves 0\n1 cup oats').servings).toBeUndefined()
+    expect(parseRecipe(`Serves ${'9'.repeat(309)}\n1 cup oats`).servings).toBeUndefined()
   })
 
   it('stops at a Notes heading', () => {

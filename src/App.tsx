@@ -96,7 +96,7 @@ export default function App() {
   }
 
   const analyze = () => {
-    if (!(servings > 0)) return
+    if (!(Number.isFinite(servings) && servings > 0)) return
     const assumptions = draftAssumptions(lines)
     if (!servingsGiven) assumptions.unshift(`Servings not given in the recipe; ${servings} used`)
     setStage({ kind: 'results', result: analyzeRecipe(toIngredients(lines), servings), assumptions })
