@@ -51,13 +51,26 @@ export class ReplyCache {
   }
 }
 
-/** The cached reply for `key`, or a fresh one from `make`, stored only if `make` succeeds. */
+/**
+ * The cached reply for `key`, or a fresh one from `make`, stored only if `make` succeeds.
+ * A cache that fails counts as a miss on get and is ignored on put, so it never blocks a reply.
+ */
 export async function cached(env: Env, key: string, make: () => Promise<unknown>): Promise<{ body: unknown; hit: boolean }> {
-  const stub = env.CACHE.get(env.CACHE.idFromName('site'))
-  const call = async (payload: unknown) => (await stub.fetch('https://cache/op', { method: 'POST', body: JSON.stringify(payload) })).json()
-  const found = (await call({ op: 'get', key })) as { hit: boolean; body?: unknown }
-  if (found.hit) return { body: found.body, hit: true }
+  const call = async (payload: unknown) => {
+    const stub = env.CACHE.get(env.CACHE.idFromName('site'))
+    return (await stub.fetch('https://cache/op', { method: 'POST', body: JSON.stringify(payload) })).json()
+  }
+  try {
+    const found = (await call({ op: 'get', key })) as { hit: boolean; body?: unknown }
+    if (found.hit) return { body: found.body, hit: true }
+  } catch {
+    // A broken cache is a miss.
+  }
   const body = await make()
-  await call({ op: 'put', key, body })
+  try {
+    await call({ op: 'put', key, body })
+  } catch {
+    // Not cached this time.
+  }
   return { body, hit: false }
 }

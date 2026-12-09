@@ -65,4 +65,11 @@ describe('cached', () => {
     await new ReplyCache(state, testEnv()).alarm()
     expect([...state.storage.data.keys()]).toEqual(['fresh'])
   })
+
+  it('still answers from make when the cache itself fails, and reports a miss', async () => {
+    const broken = { idFromName: () => 'site-id', get: () => ({ fetch: async () => Promise.reject(new Error('DO down')) }) }
+    const make = vi.fn(async () => 'fresh')
+    expect(await cached(testEnv({ CACHE: broken as unknown as Env['CACHE'] }), 'k1', make)).toEqual({ body: 'fresh', hit: false })
+  })
 })
+

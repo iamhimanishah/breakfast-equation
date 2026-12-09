@@ -50,14 +50,25 @@ export class Caps {
   }
 }
 
-/** The visitor's limit, then the site's cap. A 429 response to send back, or null to go on. */
-export async function limit(env: Env, kind: Kind, ip: string, cors: Record<string, string>): Promise<Response | null> {
+const NOT_AVAILABLE = "AI help isn't available right now. You can still pick a food or enter values by hand."
+
+/** The visitor's rate limit. A 429 to send back, or null to go on. Runs before the cache, so scripts can't spend the Durable Object quota. */
+export async function visitorLimit(env: Env, kind: Kind, ip: string, cors: Record<string, string>): Promise<Response | null> {
   const limiter = kind === 'ai' ? env.AI_LIMITER : env.USDA_LIMITER
   const { success } = await limiter.limit({ key: ip })
-  if (!success) return json(429, { error: 'busy', message: BUSY }, cors)
-  const stub = env.CAPS.get(env.CAPS.idFromName('site'))
-  const res = await stub.fetch('https://caps/take', { method: 'POST', body: JSON.stringify({ kind }) })
-  const take = (await res.json()) as TakeResult
+  return success ? null : json(429, { error: 'busy', message: BUSY }, cors)
+}
+
+/** The site-wide cap. A 429 when it's used up, a 502 when the counter can't be reached (fails closed), or null to go on. */
+export async function siteCap(env: Env, kind: Kind, cors: Record<string, string>): Promise<Response | null> {
+  let take: TakeResult
+  try {
+    const stub = env.CAPS.get(env.CAPS.idFromName('site'))
+    const res = await stub.fetch('https://caps/take', { method: 'POST', body: JSON.stringify({ kind }) })
+    take = (await res.json()) as TakeResult
+  } catch {
+    return json(502, { error: 'upstream', message: NOT_AVAILABLE }, cors)
+  }
   if (take.ok) return null
   return json(429, { error: 'paused', message: kind === 'ai' ? PAUSED_AI : PAUSED_USDA, until: take.until }, cors)
 }

@@ -3,7 +3,8 @@ import worker from '../src/index.ts'
 import { UnreadableError } from '../src/errors.ts'
 import { checkParseReply, handleParse } from '../src/parse.ts'
 import type { ParseReply } from '../../src/engine/worker-types.ts'
-import { liveEnv, openAIReply, post, testEnv } from './helpers.ts'
+import type { Env } from '../src/env.ts'
+import { liveEnv, openAIReply, post, testEnv, untouchable } from './helpers.ts'
 
 const LEMON: ParseReply = { amount: 1, unit: 'tbsp', food: 'lemon juice', notes: [], assumptions: ['half a lemon gives about 1 tbsp juice'] }
 
@@ -113,4 +114,36 @@ describe('POST /parse through the router', () => {
     for (const call of log.mock.calls) expect(JSON.stringify(call)).not.toContain('lemon')
     log.mockRestore()
   })
+
+  it('answers a visitor over the limit with 429 busy before any cache or cap call', async () => {
+    const { env } = await liveEnv()
+    const deny = { limit: async () => ({ success: false }) }
+    const res = await worker.fetch(post('/parse', { line: 'oats' }), {
+      ...env,
+      AI_LIMITER: deny as unknown as Env['AI_LIMITER'],
+      CAPS: untouchable as Env['CAPS'],
+      CACHE: untouchable as Env['CACHE'],
+    })
+    expect(res.status).toBe(429)
+    expect(await res.json()).toMatchObject({ error: 'busy' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('fails closed with 502 and no OpenAI call when the cap counter throws', async () => {
+    const { env } = await liveEnv()
+    const broken = { idFromName: () => 'site-id', get: () => ({ fetch: async () => Promise.reject(new Error('DO down')) }) }
+    const res = await worker.fetch(post('/parse', { line: 'oats' }), { ...env, CAPS: broken as unknown as Env['CAPS'] })
+    expect(res.status).toBe(502)
+    expect(await res.json()).toMatchObject({ error: 'upstream' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('still answers from OpenAI when the cache throws', async () => {
+    const { env } = await liveEnv()
+    const broken = { idFromName: () => 'site-id', get: () => ({ fetch: async () => Promise.reject(new Error('DO down')) }) }
+    const res = await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), { ...env, CACHE: broken as unknown as Env['CACHE'] })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual(LEMON)
+  })
 })
+

@@ -1,6 +1,6 @@
 import type { WorkerErrorBody } from '../../src/engine/worker-types.ts'
 import { cacheKey, cached } from './cache.ts'
-import { limit } from './caps.ts'
+import { siteCap, visitorLimit } from './caps.ts'
 import type { Env } from './env.ts'
 import { LimitedError, UnreadableError, UpstreamError } from './errors.ts'
 import { corsHeaders, json, readRequest, type WorkerRequest } from './http.ts'
@@ -12,12 +12,15 @@ export { ReplyCache } from './cache.ts'
 const NOT_AVAILABLE = "AI help isn't available right now. You can still pick a food or enter values by hand."
 const UNREADABLE = "The AI's answer didn't make sense. You can still pick a food or enter values by hand."
 
-/** Runs one endpoint: cache first, then the visitor and site limits, then the upstream call. */
-async function serve(request: WorkerRequest, env: Env, ip: string, cors: Record<string, string>): Promise<{ body: unknown; hit: boolean }> {
+/**
+ * Runs one endpoint after the visitor limit: cache get, then the site cap (inside make, so a
+ * refusal caches nothing), then the upstream call, then cache put.
+ */
+async function serve(request: WorkerRequest, env: Env, cors: Record<string, string>): Promise<{ body: unknown; hit: boolean }> {
   const key = await cacheKey('parse', '', request.endpoint === 'parse' ? request.line : request.query)
   return cached(env, key, async () => {
-    const limited = await limit(env, 'ai', ip, cors)
-    if (limited) throw new LimitedError(limited)
+    const capped = await siteCap(env, 'ai', cors)
+    if (capped) throw new LimitedError(capped)
     if (request.endpoint === 'parse') return handleParse(request.line, env)
     throw new UpstreamError('not built yet')
   })
@@ -45,10 +48,12 @@ export default {
     const request = await readRequest(req)
     if ('error' in request) return json(request.status, { error: 'bad_request', message: request.error } satisfies WorkerErrorBody, cors)
     const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown'
+    const busy = await visitorLimit(env, request.endpoint === 'parse' || request.mode === 'estimate' ? 'ai' : 'usda', ip, cors)
+    if (busy) return busy
     let res: Response
     let cache = 'MISS'
     try {
-      const { body, hit } = await serve(request, env, ip, cors)
+      const { body, hit } = await serve(request, env, cors)
       cache = hit ? 'HIT' : 'MISS'
       res = json(200, body, { ...cors, 'X-Cache': cache })
     } catch (e) {

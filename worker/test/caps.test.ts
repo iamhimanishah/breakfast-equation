@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { limit, takeSlot } from '../src/caps.ts'
+import { siteCap, takeSlot, visitorLimit } from '../src/caps.ts'
 import type { Env } from '../src/env.ts'
 import { testEnv } from './helpers.ts'
 
@@ -48,25 +48,32 @@ function bindings(allowed: boolean, take: { ok: true } | { ok: false; until: str
   return { env, limiter, stubFetch }
 }
 
-describe('limit', () => {
-  it('lets a call through when the visitor and the site are both under their limits', async () => {
+describe('visitorLimit', () => {
+  it('lets a call through when the visitor is under the limit', async () => {
     const { env, limiter } = bindings(true, { ok: true })
-    expect(await limit(env, 'ai', '203.0.113.7', cors)).toBeNull()
+    expect(await visitorLimit(env, 'ai', '203.0.113.7', cors)).toBeNull()
     expect(limiter.limit).toHaveBeenCalledWith({ key: '203.0.113.7' })
   })
 
-  it('answers 429 busy when the visitor is over the limit, without asking the site cap', async () => {
+  it('answers 429 busy with CORS headers when the visitor is over the limit, without asking the site cap', async () => {
     const { env, stubFetch } = bindings(false, { ok: true })
-    const res = await limit(env, 'ai', '203.0.113.7', cors)
+    const res = await visitorLimit(env, 'ai', '203.0.113.7', cors)
     expect(res?.status).toBe(429)
     expect(res?.headers.get('Access-Control-Allow-Origin')).toBe(cors['Access-Control-Allow-Origin'])
     expect(await res?.json()).toMatchObject({ error: 'busy' })
     expect(stubFetch).not.toHaveBeenCalled()
   })
+})
+
+describe('siteCap', () => {
+  it('lets a call through when the site cap has room', async () => {
+    const { env } = bindings(true, { ok: true })
+    expect(await siteCap(env, 'ai', cors)).toBeNull()
+  })
 
   it('answers 429 paused with the time AI help comes back when the daily cap is used up', async () => {
     const { env } = bindings(true, { ok: false, until: '2026-12-09T00:00:00.000Z' })
-    const res = await limit(env, 'ai', '203.0.113.7', cors)
+    const res = await siteCap(env, 'ai', cors)
     expect(res?.status).toBe(429)
     expect(await res?.json()).toEqual({
       error: 'paused',
@@ -77,7 +84,14 @@ describe('limit', () => {
 
   it('says brand search is paused for the hour when the USDA cap is used up', async () => {
     const { env } = bindings(true, { ok: false, until: '2026-12-08T11:00:00.000Z' })
-    const res = await limit(env, 'usda', '203.0.113.7', cors)
-    expect(await res?.json()).toMatchObject({ error: 'paused', message: expect.stringContaining('this hour') })
+    expect(await (await siteCap(env, 'usda', cors))?.json()).toMatchObject({ error: 'paused', message: expect.stringContaining('this hour') })
+  })
+
+  it('fails closed with 502 when the cap counter cannot be reached', async () => {
+    const { env } = bindings(true, { ok: true })
+    const broken = { idFromName: () => 'site-id', get: () => ({ fetch: async () => Promise.reject(new Error('DO down')) }) }
+    const res = await siteCap({ ...env, CAPS: broken as unknown as Env['CAPS'] }, 'ai', cors)
+    expect(res?.status).toBe(502)
+    expect(await res?.json()).toMatchObject({ error: 'upstream' })
   })
 })
