@@ -1,6 +1,6 @@
 # M5: Cloudflare Worker for AI help and brand search
 
-Status: draft for Himani's approval. Linear: HIM-197. A builder check read it first; its questions and the answers are folded in below.
+Status: approved by Himani on 2026-12-08. Linear: HIM-197. A builder check read it first; its questions and the answers are folded in below.
 
 ## Why
 
