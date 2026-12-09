@@ -67,3 +67,29 @@ export function memoryState() {
 export function namespaceFor(instance: { fetch(req: Request): Promise<Response> }) {
   return { idFromName: () => 'site-id', get: () => ({ fetch: (url: string, init?: RequestInit) => instance.fetch(new Request(url, init)) }) }
 }
+
+/** An env with working limiters, cap counter and cache, all in memory. */
+export async function liveEnv(overrides: Partial<Env> = {}) {
+  const { Caps } = await import('../src/caps.ts')
+  const { ReplyCache } = await import('../src/cache.ts')
+  const allow = { limit: async () => ({ success: true }) }
+  const base = testEnv(overrides)
+  const capsState = memoryState()
+  const cacheState = memoryState()
+  const env = testEnv({
+    AI_LIMITER: allow as unknown as Env['AI_LIMITER'],
+    USDA_LIMITER: allow as unknown as Env['USDA_LIMITER'],
+    CAPS: namespaceFor(new Caps(capsState, base)) as unknown as Env['CAPS'],
+    CACHE: namespaceFor(new ReplyCache(cacheState, base)) as unknown as Env['CACHE'],
+    ...overrides,
+  })
+  return { env, capsState, cacheState }
+}
+
+/** A fetch stub that answers OpenAI Chat Completions with `content` as the model's JSON reply. */
+export function openAIReply(content: unknown, status = 200) {
+  return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
