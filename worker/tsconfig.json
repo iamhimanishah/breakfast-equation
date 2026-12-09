@@ -15,5 +15,5 @@
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "test", "../src/engine/types.ts", "../src/engine/worker-types.ts", "../src/engine/usda-nutrients.ts"]
+  "include": ["src", "test", "../src/engine/types.ts", "../src/engine/worker-types.ts", "../src/engine/usda-nutrients.ts", "../src/components/food-labels.ts"]
 }

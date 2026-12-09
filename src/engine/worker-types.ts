@@ -14,9 +14,10 @@ export interface BrandedReply {
   foods: Food[]
 }
 
-/** An AI estimate for a product USDA doesn't have, always source "estimate". */
+/** An AI estimate for a product USDA doesn't have, always source "estimate", with the AI's guesses. */
 export interface EstimateReply {
   food: Food
+  assumptions: string[]
 }
 
 export type WorkerErrorBody = {

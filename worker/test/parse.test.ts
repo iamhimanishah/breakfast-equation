@@ -145,5 +145,18 @@ describe('POST /parse through the router', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(LEMON)
   })
+
+  it('caches nothing when the site cap refuses: the next allowed call reaches OpenAI', async () => {
+    const { env } = await liveEnv({ DAILY_AI_CAP: '0' })
+    const refused = await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), env)
+    expect(refused.status).toBe(429)
+    expect(await refused.json()).toMatchObject({ error: 'paused' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    const { env: open } = await liveEnv()
+    const allowed = await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), { ...open, CACHE: env.CACHE })
+    expect(allowed.status).toBe(200)
+    expect(allowed.headers.get('X-Cache')).toBe('MISS')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
 

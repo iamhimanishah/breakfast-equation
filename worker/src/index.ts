@@ -2,10 +2,12 @@ import type { WorkerErrorBody } from '../../src/engine/worker-types.ts'
 import { cacheKey, cached } from './cache.ts'
 import { siteCap, visitorLimit } from './caps.ts'
 import type { Env } from './env.ts'
-import { LimitedError, UnreadableError, UpstreamError } from './errors.ts'
+import { LimitedError, UnreadableError } from './errors.ts'
 import { corsHeaders, json, readRequest, type WorkerRequest } from './http.ts'
 import { handleParse } from './parse.ts'
 import { searchBranded } from './usda.ts'
+import { estimateFood } from './estimate.ts'
+import type { EstimateReply } from '../../src/engine/worker-types.ts'
 
 export { Caps } from './caps.ts'
 export { ReplyCache } from './cache.ts'
@@ -29,13 +31,20 @@ async function serve(request: WorkerRequest, env: Env, cors: Record<string, stri
     if (capped) throw new LimitedError(capped)
     if (request.endpoint === 'parse') return handleParse(request.line, env)
     if (request.mode === 'search') return searchBranded(request.query, env)
-    throw new UpstreamError('not built yet')
+    return estimateFood(request.query, env)
   })
 }
 
 /** AI calls (parse, estimate) count against the AI limits; brand searches against the USDA ones. */
 function kindOf(request: WorkerRequest): 'ai' | 'usda' {
   return request.endpoint === 'parse' || request.mode === 'estimate' ? 'ai' : 'usda'
+}
+
+/** An estimate is cached without a name; the visitor gets their own wording back. */
+function withName(request: WorkerRequest, body: unknown): unknown {
+  if (request.endpoint !== 'branded' || request.mode !== 'estimate') return body
+  const reply = body as EstimateReply
+  return { ...reply, food: { ...reply.food, name: request.query.trim() } }
 }
 
 function failure(e: unknown, kind: 'ai' | 'usda', cors: Record<string, string>): Response {
@@ -67,7 +76,7 @@ export default {
     try {
       const { body, hit } = await serve(request, env, cors)
       cache = hit ? 'HIT' : 'MISS'
-      res = json(200, body, { ...cors, 'X-Cache': cache })
+      res = json(200, withName(request, body), { ...cors, 'X-Cache': cache })
     } catch (e) {
       res = failure(e, kindOf(request), cors)
     }

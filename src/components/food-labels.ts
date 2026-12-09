@@ -5,11 +5,12 @@ export const SOURCE_LABELS: Record<Food['source'], string> = {
   foundation: 'USDA Foundation',
   label: 'USDA Branded label',
   manual: 'Entered by you',
+  estimate: 'AI estimate',
 }
 
-/** The USDA page a food's numbers come from, for sources that have one. */
+/** The USDA page a food's numbers come from, for sources that have one (not hand-entered values or AI estimates). */
 export function sourceUrl(food: Pick<Food, 'fdcId' | 'source'>): string | undefined {
-  return food.source === 'manual' ? undefined : `https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients`
+  return food.source === 'manual' || food.source === 'estimate' ? undefined : `https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients`
 }
 
 const FLAGS: Record<Confidence, string> = { high: 'Matched', medium: 'Check this', low: 'Unsure', none: 'No match' }
