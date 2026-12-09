@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react'
-import { pickNotes, slotOnPick, toGrams, withAmount, withBrandServing, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { applyParse, pickNotes, slotOnPick, toGrams, withAmount, withBrandServing, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { askAI, estimateBrand, searchBrands, workerUrl } from '../worker-client.ts'
 import { ManualFoodForm } from './ManualFoodForm'
-import { lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
+import { canAskAI, lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
 
 const STANDARD_UNITS = ['g', 'kg', 'oz', 'lb', 'ml', 'tsp', 'tbsp', 'cup', 'fl oz', 'pinch']
 
@@ -12,6 +13,14 @@ function grams(line: DraftLine): { grams?: number; error?: string } {
 }
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString()
+
+const PRIVACY = "Sends only this line to OpenAI or USDA. This site doesn't save it; OpenAI handles it under its own data policy."
+
+/** Brand, name and label serving, for a brand result. */
+function brandLabel(f: Food): string {
+  const serving = f.portions.find((p) => p.label !== 'ml')
+  return [f.brand, f.name].filter(Boolean).join(': ') + (serving ? ` (${serving.label}, ${fmt(serving.grams)} g)` : '')
+}
 
 function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
   const missing = food.source === 'manual' ? [] : matcher.missingCore(food)
@@ -44,6 +53,37 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
     (u) => u !== '',
   )
   const results = panel === 'pick' ? (query.trim() === line.name.trim() ? line.match.candidates : matcher.search(query, 8)) : []
+  const worker = workerUrl() !== undefined
+  const askable = worker && canAskAI(line, g.error)
+  // One Worker call at a time per line, so a double click sends one request.
+  const [busy, setBusy] = useState<'ai' | 'brands' | 'estimate' | null>(null)
+  const [status, setStatus] = useState('')
+  const [brands, setBrands] = useState<Food[] | null>(null)
+  const run = async (kind: 'ai' | 'brands' | 'estimate', work: () => Promise<void>) => {
+    if (busy) return
+    setBusy(kind)
+    setStatus('')
+    try {
+      await work()
+    } catch (e) {
+      setStatus((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const ask = () => run('ai', async () => onChange(applyParse(line, await askAI(line.raw), matcher)))
+  const findBrands = () =>
+    run('brands', async () => {
+      const { foods } = await searchBrands(query.trim())
+      setBrands(foods)
+    })
+  const estimate = () =>
+    run('estimate', async () => {
+      const { food, assumptions } = await estimateBrand(query.trim())
+      const picked = pickFood(line, food, matcher)
+      onChange({ ...picked, matchAssumptions: [...picked.matchAssumptions, ...assumptions.map((a) => `AI: ${a}`)] })
+      close('pick')
+    })
 
   return (
     <li className={`line${flag.needsLook ? ' needs-look' : ''}${line.counted ? '' : ' uncounted'}`}>
@@ -131,7 +171,16 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
         <button type="button" ref={manualButton} className="ghost small" aria-expanded={panel === 'manual'} aria-controls={`${id}-panel`} onClick={() => setPanel(panel === 'manual' ? 'none' : 'manual')}>
           Enter values by hand
         </button>
+        {askable && (
+          <button type="button" className="ghost small" disabled={busy !== null} aria-busy={busy === 'ai'} onClick={ask}>
+            {busy === 'ai' ? 'Asking...' : 'Ask AI'}
+          </button>
+        )}
       </div>
+      {(askable || (worker && panel === 'pick')) && <p className="hint small privacy">{PRIVACY}</p>}
+      <p role="status" className="hint small worker-status">
+        {status}
+      </p>
 
       <div id={`${id}-panel`}>
         {panel === 'pick' && (
@@ -140,6 +189,39 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
               <span>Search USDA foods</span>
               <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
+            {worker && (
+              <div className="brand-search">
+                <button type="button" className="ghost small" disabled={busy !== null || query.trim() === ''} aria-busy={busy === 'brands'} onClick={findBrands}>
+                  {busy === 'brands' ? 'Searching...' : 'Search brands'}
+                </button>
+                {brands && brands.length > 0 && (
+                  <ul className="choices" aria-label="Brand results from USDA">
+                    {brands.map((f) => (
+                      <li key={f.fdcId}>
+                        <button
+                          type="button"
+                          className="choice"
+                          onClick={() => {
+                            onChange(pickFood(line, f, matcher))
+                            close('pick')
+                          }}
+                        >
+                          {brandLabel(f)}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {brands && brands.length === 0 && (
+                  <p className="hint small">
+                    No brand matches in USDA.{' '}
+                    <button type="button" className="ghost small" disabled={busy !== null} aria-busy={busy === 'estimate'} onClick={estimate}>
+                      {busy === 'estimate' ? 'Estimating...' : 'Estimate with AI'}
+                    </button>
+                  </p>
+                )}
+              </div>
+            )}
             {results.length === 0 ? (
               <p className="hint small">No USDA food matches. Try fewer or different words, or enter values by hand.</p>
             ) : (
