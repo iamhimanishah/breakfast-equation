@@ -1,11 +1,11 @@
 import type { EstimateReply, WorkerErrorBody } from '../../src/engine/worker-types.ts'
-import { cacheKey, cached, normalizeText } from './cache.ts'
+import { cacheKey, cached } from './cache.ts'
 import { siteCap, visitorLimit } from './caps.ts'
 import type { Env } from './env.ts'
 import { LimitedError, UnreadableError } from './errors.ts'
 import { corsHeaders, json, readRequest, type WorkerRequest } from './http.ts'
 import { NOT_AVAILABLE, UNREADABLE } from './messages.ts'
-import { handleParse } from './parse.ts'
+import { handleParse, keepInCache } from './parse.ts'
 import { searchBranded } from './usda.ts'
 import { estimateFood } from './estimate.ts'
 
@@ -30,15 +30,9 @@ async function serve(request: WorkerRequest, env: Env, cors: Record<string, stri
       if (request.mode === 'search') return searchBranded(request.query, env)
       return estimateFood(request.query, env)
     },
-    (body) => keepInCache(request, body),
+    // A parse reply that copies the line is served but not kept (see keepInCache).
+    (body) => request.endpoint !== 'parse' || keepInCache(request.line, body),
   )
-}
-
-/** A parse reply whose food words contain the whole line (a bare "oat milk") would put the line in the cache: serve it, don't keep it. */
-function keepInCache(request: WorkerRequest, body: unknown): boolean {
-  if (request.endpoint !== 'parse') return true
-  const food = (body as { food?: unknown }).food
-  return typeof food !== 'string' || !normalizeText(food).includes(normalizeText(request.line))
 }
 
 /** AI calls (parse, estimate) count against the AI limits; brand searches against the USDA ones. */

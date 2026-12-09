@@ -26,6 +26,17 @@ const SCHEMA = {
   },
 }
 
+/** Lower case, letters and digits only: "Oat-milk!" and "oat milk" compare equal. */
+function bare(text: string): string {
+  return normalizeText(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+}
+
+/** Whether a parse reply may be cached: not if its food words copy the whole line, and never for a body without food words. */
+export function keepInCache(line: string, body: unknown): boolean {
+  const food = (body as { food?: unknown } | null)?.food
+  return typeof food === 'string' && !bare(food).includes(bare(line))
+}
+
 /** Rejects amounts and food words the site can't use, and drops notes that repeat the line. */
 export function checkParseReply(reply: ParseReply, line: string): ParseReply {
   const { amount, food } = reply
@@ -33,10 +44,9 @@ export function checkParseReply(reply: ParseReply, line: string): ParseReply {
   if (typeof food !== 'string' || food.trim() === '' || food.length > 100) throw new UnreadableError('food words unusable')
   const unit = String(reply.unit ?? '')
   if (unit.length > 20) throw new UnreadableError('unit too long')
-  const typed = normalizeText(line)
+  const typed = bare(line)
   // At most 5 short notes each, none repeating the line.
-  const keep = (list: string[]) =>
-    list.filter((n) => typeof n === 'string' && n.length <= 200 && !normalizeText(n).includes(typed)).slice(0, 5)
+  const keep = (list: string[]) => list.filter((n) => typeof n === 'string' && n.length <= 200 && !bare(n).includes(typed)).slice(0, 5)
   return { amount, unit, food: food.trim(), notes: keep(reply.notes ?? []), assumptions: keep(reply.assumptions ?? []) }
 }
 

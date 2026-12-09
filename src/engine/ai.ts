@@ -3,6 +3,7 @@ import { withAmount } from './draft.ts'
 import type { Matcher } from './match.ts'
 import { slotFor, slotOnPick } from './slots.ts'
 import type { Food } from './types.ts'
+import { toGrams } from './units.ts'
 import type { ParseReply } from './worker-types.ts'
 
 /** Notes that come from the AI: shown even on a line that isn't counted. */
@@ -47,6 +48,11 @@ export function withBrandServing(line: DraftLine, food: Food): DraftLine {
   const servings = food.portions.filter((p) => p.label !== 'ml')
   if (servings.length !== 1) return line
   const { label, grams } = servings[0]
+  // An AI-named serving like "oz" or "g" would be read as that unit, not as the serving: skip it.
+  if (food.source === 'estimate') {
+    const check = toGrams(food, 1, label)
+    if (!('grams' in check) || Math.abs(check.grams - grams) > 1e-9) return line
+  }
   const n = line.amount
   // An AI estimate's serving is a guess, and says so; a brand's comes from its label.
   const kind = food.source === 'estimate' ? 'AI-estimated serving' : 'label serving'

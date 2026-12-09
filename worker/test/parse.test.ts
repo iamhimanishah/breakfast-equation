@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index.ts'
 import { UnreadableError } from '../src/errors.ts'
-import { checkParseReply, handleParse } from '../src/parse.ts'
+import { checkParseReply, handleParse, keepInCache } from '../src/parse.ts'
 import type { ParseReply } from '../../src/engine/worker-types.ts'
 import type { Env } from '../src/env.ts'
 import { lastCache, liveEnv, openAIReply, post, testEnv } from './helpers.ts'
@@ -71,6 +71,23 @@ describe('checkParseReply', () => {
     )
     expect(reply.notes).toEqual([])
     expect(reply.assumptions).toEqual(['lemons vary'])
+  })
+})
+
+describe('keepInCache', () => {
+  it('keeps a reply whose food words are not a copy of the line', () => {
+    expect(keepInCache('juice of half a lemon', LEMON)).toBe(true)
+  })
+
+  it('refuses a copy of the line, whatever the case, spacing or punctuation', () => {
+    expect(keepInCache('Oat milk', { ...LEMON, food: 'oat milk' })).toBe(false)
+    expect(keepInCache('Oat milk.', { ...LEMON, food: 'oat milk' })).toBe(false)
+    expect(keepInCache('oat-milk!', { ...LEMON, food: 'oat milk' })).toBe(false)
+  })
+
+  it('fails closed on a body without food words', () => {
+    expect(keepInCache('oats', {})).toBe(false)
+    expect(keepInCache('oats', null)).toBe(false)
   })
 })
 
