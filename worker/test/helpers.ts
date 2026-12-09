@@ -97,3 +97,10 @@ export function openAIReply(content: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+/** The cache result the Worker logged for its last request ("HIT" or "MISS"). The response itself doesn't say. */
+export function lastCache(log: { mock: { calls: unknown[][] } }): string | undefined {
+  const last = log.mock.calls.at(-1)?.[0]
+  return typeof last === 'string' ? (JSON.parse(last) as { cache?: string }).cache : undefined
+}
+

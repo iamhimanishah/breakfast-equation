@@ -4,8 +4,13 @@ import type { Env } from '../src/env.ts'
 import { memoryState, namespaceFor, testEnv } from './helpers.ts'
 
 describe('cacheKey', () => {
-  it('ignores case and extra spaces', async () => {
-    expect(await cacheKey('parse', '', 'Juice of  half a Lemon ')).toBe(await cacheKey('parse', '', 'juice of half a lemon'))
+  it('ignores case and extra spaces for brand queries', async () => {
+    expect(await cacheKey('branded', 'search', 'Chobani  Vanilla ')).toBe(await cacheKey('branded', 'search', 'chobani vanilla'))
+  })
+
+  it('keeps case for parse lines, where T is a tablespoon and t a teaspoon, but ignores extra spaces', async () => {
+    expect(await cacheKey('parse', '', '1 T unfamiliar food')).not.toBe(await cacheKey('parse', '', '1 t unfamiliar food'))
+    expect(await cacheKey('parse', '', ' 1 T  unfamiliar food ')).toBe(await cacheKey('parse', '', '1 T unfamiliar food'))
   })
 
   it('differs by endpoint and by mode', async () => {
