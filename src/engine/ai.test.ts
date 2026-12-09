@@ -115,6 +115,15 @@ describe('pickFood', () => {
     expect([...out.assumptions, ...out.matchAssumptions].join(' ')).not.toContain('label serving')
   })
 
+  it('applies an AI estimate\'s serving to a count, and says it is an estimate', () => {
+    const [count] = draft('1 siggis skyr tub')
+    const est: Food = { ...tub, fdcId: -1000123, name: 'siggis skyr', source: 'estimate', portions: [{ label: 'tub', grams: 150 }] }
+    const out = pickFood(count, est, matcher)
+    expect(out.unit).toBe('tub')
+    expect(out.matchAssumptions).toContain('1 counted as one AI-estimated serving (150 g)')
+    expect(out.matchAssumptions.join(' ')).not.toContain('label serving')
+  })
+
   it('keeps a unit the person chose themselves', () => {
     const [count] = draft('1 Chobani vanilla greek yogurt cup')
     const chosen = { ...pickFood(count, tub, matcher), unit: 'g', labelServing: undefined }

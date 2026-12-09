@@ -41,14 +41,16 @@ export function applyIfUnchanged(lines: DraftLine[], asked: DraftLine, apply: (l
   return lines.map((l, j) => (j === i ? apply(l) : l))
 }
 
-/** A count ("1 Chobani ... cup") becomes label servings when the picked brand has exactly one serving portion. */
+/** A count ("1 Chobani ... cup") becomes servings when the picked brand or AI estimate has exactly one serving portion. */
 export function withBrandServing(line: DraftLine, food: Food): DraftLine {
   if (line.unit !== '' || line.amount === undefined) return line
   const servings = food.portions.filter((p) => p.label !== 'ml')
   if (servings.length !== 1) return line
   const { label, grams } = servings[0]
   const n = line.amount
-  const note = n === 1 ? `1 counted as one label serving (${grams} g)` : `${fmt(n)} counted as ${fmt(n)} label servings (${grams} g each)`
+  // An AI estimate's serving is a guess, and says so; a brand's comes from its label.
+  const kind = food.source === 'estimate' ? 'AI-estimated serving' : 'label serving'
+  const note = n === 1 ? `1 counted as one ${kind} (${grams} g)` : `${fmt(n)} counted as ${fmt(n)} ${kind}s (${grams} g each)`
   // A food-choice note: the next pick replaces it, along with the unit it set.
   return { ...line, unit: label, labelServing: true, matchAssumptions: [...line.matchAssumptions, note] }
 }
@@ -65,7 +67,7 @@ export function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLi
     matchAssumptions: pickNotes(food, missing),
     match: { ...base.match, via: 'user', confidence: 'high', reason: 'Picked by you' },
   }
-  return food.source === 'label' ? withBrandServing(picked, food) : picked
+  return food.source === 'label' || food.source === 'estimate' ? withBrandServing(picked, food) : picked
 }
 
 /** The notes a picked food brings, each naming its real source. */

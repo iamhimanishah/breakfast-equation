@@ -1,5 +1,5 @@
 import type { EstimateReply, WorkerErrorBody } from '../../src/engine/worker-types.ts'
-import { cacheKey, cached } from './cache.ts'
+import { cacheKey, cached, normalizeText } from './cache.ts'
 import { siteCap, visitorLimit } from './caps.ts'
 import type { Env } from './env.ts'
 import { LimitedError, UnreadableError } from './errors.ts'
@@ -20,13 +20,25 @@ async function serve(request: WorkerRequest, env: Env, cors: Record<string, stri
   const key =
     request.endpoint === 'parse' ? await cacheKey('parse', '', request.line) : await cacheKey('branded', request.mode, request.query)
   const kind = kindOf(request)
-  return cached(env, key, async () => {
-    const capped = await siteCap(env, kind, cors)
-    if (capped) throw new LimitedError(capped)
-    if (request.endpoint === 'parse') return handleParse(request.line, env)
-    if (request.mode === 'search') return searchBranded(request.query, env)
-    return estimateFood(request.query, env)
-  })
+  return cached(
+    env,
+    key,
+    async () => {
+      const capped = await siteCap(env, kind, cors)
+      if (capped) throw new LimitedError(capped)
+      if (request.endpoint === 'parse') return handleParse(request.line, env)
+      if (request.mode === 'search') return searchBranded(request.query, env)
+      return estimateFood(request.query, env)
+    },
+    (body) => keepInCache(request, body),
+  )
+}
+
+/** A parse reply whose food words contain the whole line (a bare "oat milk") would put the line in the cache: serve it, don't keep it. */
+function keepInCache(request: WorkerRequest, body: unknown): boolean {
+  if (request.endpoint !== 'parse') return true
+  const food = (body as { food?: unknown }).food
+  return typeof food !== 'string' || !normalizeText(food).includes(normalizeText(request.line))
 }
 
 /** AI calls (parse, estimate) count against the AI limits; brand searches against the USDA ones. */
@@ -71,7 +83,8 @@ export default {
     try {
       const { body, hit } = await serve(request, env, cors)
       cache = hit ? 'HIT' : 'MISS'
-      res = json(200, withName(request, body), { ...cors, 'X-Cache': cache })
+      // The cache result goes to the logs only: a response header would let anyone test whether another visitor sent a line.
+      res = json(200, withName(request, body), cors)
     } catch (e) {
       res = failure(e, kindOf(request), cors)
       // The error's class and message hold HTTP statuses and fixed phrases only, never the line or query.
