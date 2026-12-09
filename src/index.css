@@ -13,19 +13,27 @@
   --cream: #fff8ee;
   --ink: #1e1b2e;
   --ink-soft: #5a5670;
-  --card: #ffffff;
+  /* Cards are warm "lamplit paper" floating over the night scene. */
+  --card: #f6ecd7;
+  --card-2: #f9f2e2;
+  --paper-edge: #e6d9ba;
+  /* Warm lamplight accent (mascot glow, flagged estimates). */
+  --lamp: #ffce93;
+  --amber-deep: #9c5a1c;
+  --rose: #d98a9a;
+  --night: #1a2247;
 
   --font-display: 'Fredoka', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, sans-serif;
 
   --radius: 20px;
   --radius-sm: 12px;
-  --shadow: 0 6px 0 rgba(46, 58, 135, 0.12), 0 12px 32px rgba(46, 58, 135, 0.08);
+  --shadow: 0 6px 0 rgba(16, 18, 46, 0.18), 0 18px 44px rgba(8, 10, 34, 0.42), 0 0 48px rgba(255, 206, 147, 0.08);
 
   color-scheme: light;
   font-family: var(--font-body);
   color: var(--ink);
-  background: var(--cream);
+  background: var(--night);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -123,5 +131,10 @@ button:focus-visible {
   * {
     animation: none !important;
     transition: none !important;
+  }
+
+  /* With motion off there is no snowfall, so do not leave flakes frozen on screen. */
+  .snow {
+    display: none;
   }
 }
