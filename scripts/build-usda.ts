@@ -3,33 +3,11 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parse } from 'csv-parse/sync'
-import type { Food, NutrientKey, Portion } from '../src/engine/types.ts'
+import type { Food, Portion } from '../src/engine/types.ts'
+import { nutrientsFrom } from '../src/engine/usda-nutrients.ts'
 
 type Row = Record<string, string>
 
-const NBR_TO_KEY: ReadonlyMap<number, NutrientKey> = new Map([
-  [208, 'kcal'],
-  [203, 'protein'],
-  [205, 'carbs'],
-  [204, 'fat'],
-  [291, 'fiber'],
-  [303, 'iron'],
-  [301, 'calcium'],
-  [304, 'magnesium'],
-  [306, 'potassium'],
-  [328, 'vitaminD'],
-  [418, 'b12'],
-  [320, 'vitaminA'],
-  [401, 'vitaminC'],
-  [323, 'vitaminE'],
-  [309, 'zinc'],
-  [317, 'selenium'],
-  [851, 'omega3'],
-])
-const KCAL_FALLBACK_NBR = 957
-const OMEGA3_TOTAL_NBR = 619
-const VITAMIN_A_RAE_NBR = 320
-const VITAMIN_A_IU_NBR = 318
 
 const REQUIRED_COLUMNS: Record<string, string[]> = {
   'food.csv': ['fdc_id', 'data_type', 'description'],
@@ -112,34 +90,12 @@ function buildFromDir(dir: string, source: 'sr_legacy' | 'foundation'): Food[] {
 
   return foodRows.map((r) => {
     const values = nutrients.get(r.fdc_id) ?? new Map<number, number>()
-    const per100g: Food['per100g'] = {}
-    for (const [nbr, key] of NBR_TO_KEY) {
-      const v = values.get(nbr)
-      if (v !== undefined) per100g[key] = round4(v)
-    }
-    if (per100g.kcal === undefined && values.has(KCAL_FALLBACK_NBR)) {
-      per100g.kcal = round4(values.get(KCAL_FALLBACK_NBR)!)
-    }
-    const iuOnly = !values.has(VITAMIN_A_RAE_NBR) && values.has(VITAMIN_A_IU_NBR)
     const food: Food = {
       fdcId: Number(r.fdc_id),
       name: r.description,
       source,
-      per100g,
+      ...nutrientsFrom(values),
       portions: portions.get(r.fdc_id) ?? [],
-    }
-    if (iuOnly) food.vitaminAInIUOnly = true
-    // USDA computes carbs by difference, which dips below 0 for some lean meats
-    // and fish. Store 0 and keep USDA's value so the engine can say so (HIM-207).
-    if (per100g.carbs !== undefined && per100g.carbs < 0) {
-      food.carbsFromNegative = per100g.carbs
-      per100g.carbs = 0
-    }
-    if (per100g.omega3 !== undefined) {
-      food.omega3Basis = 'n3'
-    } else if (values.has(OMEGA3_TOTAL_NBR)) {
-      per100g.omega3 = round4(values.get(OMEGA3_TOTAL_NBR)!)
-      food.omega3Basis = 'total'
     }
     return food
   })
