@@ -1,12 +1,10 @@
 import type { Env } from './env.ts'
 import { json } from './http.ts'
+import { BUSY, NOT_AVAILABLE, PAUSED } from './messages.ts'
 
 export type Kind = 'ai' | 'usda'
 export type TakeResult = { ok: true } | { ok: false; until: string }
 
-export const PAUSED_AI = 'AI help is paused until tomorrow. You can still pick a food or enter values by hand.'
-export const PAUSED_USDA = 'Brand search is paused for the rest of this hour. You can still pick a food or enter values by hand.'
-export const BUSY = 'Too many requests. Try again in a minute.'
 
 /** AI calls count per UTC day, USDA calls per UTC hour. Returns the bucket key and when the next one starts. */
 function bucket(kind: Kind, now: Date): { key: string; next: Date } {
@@ -50,8 +48,6 @@ export class Caps {
   }
 }
 
-const NOT_AVAILABLE = "AI help isn't available right now. You can still pick a food or enter values by hand."
-
 /** The visitor's rate limit. A 429 to send back, or null to go on. Runs before the cache, so scripts can't spend the Durable Object quota. */
 export async function visitorLimit(env: Env, kind: Kind, ip: string, cors: Record<string, string>): Promise<Response | null> {
   const limiter = kind === 'ai' ? env.AI_LIMITER : env.USDA_LIMITER
@@ -67,8 +63,8 @@ export async function siteCap(env: Env, kind: Kind, cors: Record<string, string>
     const res = await stub.fetch('https://caps/take', { method: 'POST', body: JSON.stringify({ kind }) })
     take = (await res.json()) as TakeResult
   } catch {
-    return json(502, { error: 'upstream', message: NOT_AVAILABLE }, cors)
+    return json(502, { error: 'upstream', message: NOT_AVAILABLE[kind] }, cors)
   }
   if (take.ok) return null
-  return json(429, { error: 'paused', message: kind === 'ai' ? PAUSED_AI : PAUSED_USDA, until: take.until }, cors)
+  return json(429, { error: 'paused', message: PAUSED[kind], until: take.until }, cors)
 }

@@ -4,7 +4,7 @@ import { UnreadableError } from '../src/errors.ts'
 import { checkParseReply, handleParse } from '../src/parse.ts'
 import type { ParseReply } from '../../src/engine/worker-types.ts'
 import type { Env } from '../src/env.ts'
-import { liveEnv, openAIReply, post, testEnv, untouchable } from './helpers.ts'
+import { liveEnv, openAIReply, post, testEnv } from './helpers.ts'
 
 const LEMON: ParseReply = { amount: 1, unit: 'tbsp', food: 'lemon juice', notes: [], assumptions: ['half a lemon gives about 1 tbsp juice'] }
 
@@ -32,6 +32,8 @@ describe('handleParse', () => {
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: 'juice of half a lemon' })
     expect(body.messages[0].role).toBe('system')
     expect(body.messages[0].content).not.toContain('juice of half a lemon')
+    expect(body.reasoning_effort).toBe('low')
+    expect(body.max_completion_tokens).toBe(1000)
   })
 })
 
@@ -49,6 +51,17 @@ describe('checkParseReply', () => {
   it('rejects empty or over-long food words', () => {
     expect(() => checkParseReply({ ...LEMON, food: '  ' }, 'x')).toThrow(UnreadableError)
     expect(() => checkParseReply({ ...LEMON, food: 'f'.repeat(101) }, 'x')).toThrow(UnreadableError)
+  })
+
+  it('rejects a unit longer than 20 characters', () => {
+    expect(() => checkParseReply({ ...LEMON, unit: 'u'.repeat(21) }, 'x')).toThrow(UnreadableError)
+  })
+
+  it('keeps at most 5 notes and 5 assumptions, each up to 200 characters', () => {
+    const many = Array.from({ length: 8 }, (_, i) => `note ${i}`)
+    const reply = checkParseReply({ ...LEMON, notes: [...many], assumptions: ['a'.repeat(201), ...many] }, 'x')
+    expect(reply.notes).toHaveLength(5)
+    expect(reply.assumptions).toEqual(many.slice(0, 5))
   })
 
   it('drops notes and assumptions that repeat the line, whatever the case or spacing', () => {
@@ -118,14 +131,19 @@ describe('POST /parse through the router', () => {
   it('answers a visitor over the limit with 429 busy before any cache or cap call', async () => {
     const { env } = await liveEnv()
     const deny = { limit: async () => ({ success: false }) }
+    // Spies, not throwing stubs: the cache swallows errors, so only "never called" proves the order.
+    const cacheGet = vi.fn()
+    const capsGet = vi.fn()
     const res = await worker.fetch(post('/parse', { line: 'oats' }), {
       ...env,
       AI_LIMITER: deny as unknown as Env['AI_LIMITER'],
-      CAPS: untouchable as Env['CAPS'],
-      CACHE: untouchable as Env['CACHE'],
+      CAPS: { idFromName: () => 'site-id', get: capsGet } as unknown as Env['CAPS'],
+      CACHE: { idFromName: () => 'site-id', get: cacheGet } as unknown as Env['CACHE'],
     })
     expect(res.status).toBe(429)
     expect(await res.json()).toMatchObject({ error: 'busy' })
+    expect(cacheGet).not.toHaveBeenCalled()
+    expect(capsGet).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -157,6 +175,18 @@ describe('POST /parse through the router', () => {
     expect(allowed.status).toBe(200)
     expect(allowed.headers.get('X-Cache')).toBe('MISS')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs why a call failed, without the line', async () => {
+    fetchMock.mockImplementation(async () => new Response('boom', { status: 500 }))
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { env } = await liveEnv()
+    await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), env)
+    const logged = JSON.stringify(log.mock.calls)
+    expect(logged).toContain('UpstreamError')
+    expect(logged).toContain('OpenAI answered 500')
+    expect(logged).not.toContain('lemon')
+    log.mockRestore()
   })
 })
 

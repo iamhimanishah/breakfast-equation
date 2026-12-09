@@ -1,6 +1,7 @@
 import type { Env } from './env.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const SWEEP_PAGE = 100
 
 type Entry = { body: unknown; at: number }
 
@@ -41,13 +42,19 @@ export class ReplyCache {
     return Response.json({ hit: true, body: entry.body })
   }
 
-  /** Daily sweep of expired entries. */
+  /** Daily sweep of expired entries, a page at a time so a full day's cache never sits in memory at once. */
   async alarm(): Promise<void> {
     const now = Date.now()
-    for (const [key, entry] of await this.state.storage.list<Entry>()) {
-      if (now - entry.at >= DAY_MS) await this.state.storage.delete(key)
+    let startAfter: string | undefined
+    for (;;) {
+      const page = await this.state.storage.list<Entry>({ limit: SWEEP_PAGE, ...(startAfter ? { startAfter } : {}) })
+      for (const [key, entry] of page) {
+        if (now - entry.at >= DAY_MS) await this.state.storage.delete(key)
+        startAfter = key
+      }
+      if (page.size < SWEEP_PAGE) break
     }
-    if ((await this.state.storage.list()).size > 0) await this.state.storage.setAlarm(now + DAY_MS)
+    if ((await this.state.storage.list({ limit: 1 })).size > 0) await this.state.storage.setAlarm(now + DAY_MS)
   }
 }
 

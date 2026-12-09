@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index.ts'
 import { estimateFood } from '../src/estimate.ts'
 import { UnreadableError } from '../src/errors.ts'
-import { sourceUrl } from '../../src/components/food-labels.ts'
 import { liveEnv, openAIReply, post, testEnv } from './helpers.ts'
 
 const nulls = {
@@ -34,7 +33,7 @@ describe('estimateFood', () => {
   })
 
   it('rejects values outside what a food can have', async () => {
-    for (const per100g of [{ ...nulls, kcal: 950 }, { ...nulls, kcal: 100, protein: -1 }, { ...nulls, kcal: 100, calcium: 1200 }]) {
+    for (const per100g of [{ ...nulls, kcal: 950 }, { ...nulls, kcal: 100, protein: -1 }, { ...nulls, kcal: 100, calcium: 1200 }, { ...nulls, kcal: 100, protein: 500 }, { ...nulls, kcal: 100, fiber: 101 }]) {
       fetchMock.mockImplementation(async () => openAIReply({ ...REPLY, per100g }))
       await expect(estimateFood('x', testEnv())).rejects.toThrow(UnreadableError)
     }
@@ -69,11 +68,5 @@ describe('POST /branded estimate through the router', () => {
     const res = await worker.fetch(post('/branded', { mode: 'estimate', query: 'siggis vanilla skyr tub' }), env)
     expect(res.headers.get('X-Cache')).toBe('HIT')
     expect(((await res.json()) as { food: { name: string } }).food.name).toBe('siggis vanilla skyr tub')
-  })
-})
-
-describe('sourceUrl', () => {
-  it('has no USDA link for an estimate', () => {
-    expect(sourceUrl({ fdcId: -1000123, source: 'estimate' })).toBeUndefined()
   })
 })

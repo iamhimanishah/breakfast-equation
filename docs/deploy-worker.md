@@ -23,7 +23,7 @@ Sign up at https://dash.cloudflare.com/sign-up. When it asks, choose a `workers.
 
 **OpenAI.**
 1. In the OpenAI platform, create a project for this site (for example "breakfast-equation").
-2. In that project's settings, set a monthly budget, such as $5. OpenAI stops requests once it's reached, so a bug or a busy day can't run up a surprise bill.
+2. In that project's settings, set a monthly budget limit, such as $5, and check what OpenAI does when it's reached. The Worker's own daily cap (300 AI calls) is the backstop either way, so a bug or a busy day can't run up a surprise bill.
 3. Create an API key in that project and copy it somewhere safe for the next step.
 
 **USDA.** Request a key at https://fdc.nal.usda.gov/api-key-signup (it comes from api.data.gov, by email, within a few minutes). It allows 1,000 requests an hour, and the Worker stays under 800.
@@ -68,18 +68,21 @@ This needs the site update from M5 part 3 to be merged first. Before that, the s
 On the live site, paste this recipe and click **Check ingredients**:
 
 ```
+40 g rolled oats
 juice of half a lemon
 1 Chobani vanilla greek yogurt cup
 ```
 
+(The oats line comes first because the site reads a first line with no amount as the recipe's title.)
+
 - On "juice of half a lemon", click **Ask AI**. The line should get an amount and a food, with a note saying what the AI assumed.
-- On the yogurt line, open **Pick a food** and click **Search brands**. You should see Chobani results with their serving size.
+- On the yogurt line, click **Change food**, then **Search brands**. You should see Chobani results with their serving size.
 - Check that repeats come from the cache:
   1. Open your browser's developer tools on the **Network** tab.
   2. Reload, paste the recipe again, and click **Ask AI** on the lemon line again.
   3. The response from your Worker's address should have the header `X-Cache: HIT`.
 
-If a button says AI help isn't available, run `npx wrangler tail` in the `worker` folder and try again. It shows each request's endpoint and status (never the recipe text).
+If a button says AI help isn't available, run `npx wrangler tail` in the `worker` folder and try again. It shows each request's endpoint, status and, for a failure, why (for example "UpstreamError: OpenAI answered 401" for a wrong key). It never shows the recipe text.
 
 ## Changing things later
 

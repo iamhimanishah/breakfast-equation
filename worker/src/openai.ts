@@ -15,6 +15,9 @@ export async function callOpenAI<T>(env: Env, system: string, user: string, sche
           { role: 'user', content: user },
         ],
         response_format: { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } },
+        // A small job: keep the model's thinking and its reply short, which also bounds cost per call.
+        reasoning_effort: 'low',
+        max_completion_tokens: 1000,
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })

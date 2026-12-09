@@ -50,8 +50,12 @@ export function memoryState() {
     async delete(key: string): Promise<boolean> {
       return data.delete(key)
     },
-    async list<T>(): Promise<Map<string, T>> {
-      return new Map(data) as Map<string, T>
+    largestList: 0,
+    async list<T>(options: { limit?: number; startAfter?: string } = {}): Promise<Map<string, T>> {
+      const keys = [...data.keys()].sort().filter((k) => options.startAfter === undefined || k > options.startAfter)
+      const page = keys.slice(0, options.limit ?? keys.length)
+      storage.largestList = Math.max(storage.largestList, page.length)
+      return new Map(page.map((k) => [k, data.get(k)])) as Map<string, T>
     },
     async getAlarm(): Promise<number | null> {
       return alarm
