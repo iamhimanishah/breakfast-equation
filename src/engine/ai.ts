@@ -5,7 +5,8 @@ import { slotFor } from './slots.ts'
 import type { Food } from './types.ts'
 import type { ParseReply } from './worker-types.ts'
 
-const AI_NOTE = /^AI read "|^AI: /
+/** Notes that come from the AI: shown even on a line that isn't counted. */
+export const AI_NOTE = /^AI read "|^AI: /
 const fmt = (n: number) => String(Math.round(n * 1000) / 1000)
 
 /** A line rewritten from the Worker's reading: its amount, unit and food words go through the site's own matcher. */
@@ -23,10 +24,21 @@ export function applyParse(line: DraftLine, reply: ParseReply, matcher: Matcher)
     slot: m.food ? slotFor(m.food.fdcId) : undefined,
     match: { confidence: m.confidence, via: m.via, reason: m.reason, candidates: m.candidates },
     matchAssumptions: m.assumptions,
-    assumptions: [...line.assumptions.filter((a) => !AI_NOTE.test(a)), read, ...reply.assumptions.map((a) => `AI: ${a}`)],
+    assumptions: [...line.assumptions.filter((a) => !AI_NOTE.test(a)), read, ...[...reply.notes, ...reply.assumptions].map((a) => `AI: ${a}`)],
   }
   if (reply.amount === null) return { ...base, amount: undefined, counted: false, why: 'No amount given' }
   return withAmount(base, reply.amount)
+}
+
+/**
+ * The lines with a Worker reply applied to `asked`, the line as it was when the person clicked.
+ * If that line has changed since (an edit, another reply, a different recipe), the reply is dropped
+ * and the lines come back untouched, so a late reply never undoes newer state.
+ */
+export function applyIfUnchanged(lines: DraftLine[], asked: DraftLine, apply: (line: DraftLine) => DraftLine): DraftLine[] {
+  const i = lines.findIndex((l) => l.id === asked.id)
+  if (i === -1 || lines[i] !== asked) return lines
+  return lines.map((l, j) => (j === i ? apply(l) : l))
 }
 
 /** A count ("1 Chobani ... cup") becomes label servings when the picked brand has exactly one serving portion. */

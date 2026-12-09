@@ -196,7 +196,7 @@ export function ResultsScreen({
                 <tr key={`${l.name}-${i}`}>
                   <th scope="row">
                     {l.name}
-                    {estimated.includes(l.name) && <span className="badge badge-estimate table-badge">AI estimate</span>}
+                    {l.source === 'estimate' && <span className="badge badge-estimate table-badge">AI estimate</span>}
                   </th>
                   <td>{fmt(l.grams / divide, 1)}</td>
                   <td>{fmt((l.nutrients.kcal ?? 0) / divide)}</td>

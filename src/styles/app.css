@@ -225,10 +225,9 @@ button.small {
   background: #faf9fd;
 }
 
-/* Fade the numbers and the food, but not the reason text, which must stay readable (WCAG contrast). */
+/* Fade the numbers and the food name, but not the badge or reason text, which must stay readable (WCAG contrast). */
 .line.uncounted .line-body,
-.line.uncounted .food-name,
-.line.uncounted .badge {
+.line.uncounted .food-name {
   opacity: 0.65;
 }
 
@@ -332,7 +331,7 @@ button.small {
 /* An AI estimate is never mistaken for USDA or label data. */
 .badge-estimate {
   background: #fde2e1;
-  color: #4d0c09;
+  color: #8a1c17;
 }
 
 .privacy {

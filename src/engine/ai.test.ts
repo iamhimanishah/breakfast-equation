@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFoods } from '../data/load-foods.ts'
 import { canAskAI, lineFlag } from '../components/food-labels.ts'
-import { applyParse, estimateLines, pickNotes, withBrandServing } from './ai.ts'
+import { applyIfUnchanged, applyParse, estimateLines, pickNotes, withBrandServing } from './ai.ts'
 import { draftRecipe, withCounted } from './draft.ts'
 import { createMatcher } from './match.ts'
 import { parseRecipe } from './parse.ts'
@@ -48,6 +48,11 @@ describe('applyParse', () => {
     expect(lineFlag(out).text).toBe('No match')
   })
 
+  it('keeps the AI\'s notes as notes, marked as from the AI', () => {
+    const [line] = draft('juice of half a lemon')
+    expect(applyParse(line, reply({ notes: ['lemons vary in size'] }), matcher).assumptions).toContain('AI: lemons vary in size')
+  })
+
   it('replaces earlier AI notes when asked again', () => {
     const [line] = draft('juice of half a lemon')
     const twice = applyParse(applyParse(line, reply(), matcher), reply({ amount: 2 }), matcher)
@@ -69,6 +74,12 @@ describe('withBrandServing', () => {
   it('says how many servings for a count above 1', () => {
     const [line] = draft('2 Chobani vanilla greek yogurt cups')
     expect(withBrandServing({ ...line, food: tub }, tub).assumptions).toContain('2 counted as 2 label servings (150 g each)')
+  })
+
+  it('leaves a count alone when the brand has two serving sizes', () => {
+    const [count] = draft('1 Chobani vanilla greek yogurt cup')
+    const two: Food = { ...tub, portions: [{ label: 'container', grams: 150 }, { label: 'cup', grams: 245 }] }
+    expect(withBrandServing(count, two)).toBe(count)
   })
 
   it('leaves a line with a unit, or a food with no serving, alone', () => {
@@ -126,3 +137,27 @@ describe('canAskAI', () => {
     expect(canAskAI({ ...oats, match: { ...oats.match, via: 'user' } })).toBe(false)
   })
 })
+
+describe('applyIfUnchanged', () => {
+  const [a, b] = draft('juice of half a lemon\n50 g blueberries')
+
+  it('applies a reply to the line it was asked for', () => {
+    const out = applyIfUnchanged([a, b], a, (l) => ({ ...l, amount: 1 }))
+    expect(out[0].amount).toBe(1)
+    expect(out[1]).toBe(b)
+  })
+
+  it('drops the reply when that line changed while waiting, and keeps every other line as it is now', () => {
+    const edited = { ...a, unit: 'tbsp' }
+    const otherEdited = { ...b, amount: 80 }
+    const now = [edited, otherEdited]
+    expect(applyIfUnchanged(now, a, (l) => ({ ...l, amount: 1 }))).toBe(now)
+  })
+
+  it('drops the reply when the line is gone (a different recipe)', () => {
+    const [other] = draft('100 g strawberries')
+    const now = [other]
+    expect(applyIfUnchanged(now, a, (l) => ({ ...l, amount: 1 }))).toBe(now)
+  })
+})
+

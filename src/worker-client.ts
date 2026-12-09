@@ -1,7 +1,7 @@
 import type { BrandedReply, EstimateReply, ParseReply, WorkerErrorBody } from './engine/worker-types.ts'
 
 const TIMEOUT_MS = 12_000
-const NOT_AVAILABLE = {
+export const NOT_AVAILABLE = {
   ai: "AI help isn't available right now. You can still pick a food or enter values by hand.",
   brands: "Brand search isn't available right now. You can still pick a food or enter values by hand.",
 }

@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react'
-import { applyParse, pickNotes, slotOnPick, toGrams, withAmount, withBrandServing, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
-import { askAI, estimateBrand, searchBrands, workerUrl } from '../worker-client.ts'
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { AI_NOTE, applyIfUnchanged, applyParse, pickNotes, slotOnPick, toGrams, withAmount, withBrandServing, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { NOT_AVAILABLE, WorkerError, askAI, estimateBrand, searchBrands, workerUrl } from '../worker-client.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { canAskAI, lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
 
@@ -15,6 +15,7 @@ function grams(line: DraftLine): { grams?: number; error?: string } {
 const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString()
 
 const PRIVACY = "Sends only this line to OpenAI or USDA. This site doesn't save it; OpenAI handles it under its own data policy."
+const CHANGED = "This line changed while waiting for the answer, so the answer wasn't used. Ask again if you still want it."
 
 /** Brand, name and label serving, for a brand result. */
 function brandLabel(f: Food): string {
@@ -35,7 +36,9 @@ function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
   return food.source === 'label' ? withBrandServing(picked, food) : picked
 }
 
-function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matcher; onChange: (line: DraftLine) => void }) {
+type Reply = (asked: DraftLine, apply: (line: DraftLine) => DraftLine) => void
+
+function LineRow({ line, matcher, onChange, onReply }: { line: DraftLine; matcher: Matcher; onChange: (line: DraftLine) => void; onReply: Reply }) {
   const id = useId()
   const [panel, setPanel] = useState<'none' | 'pick' | 'manual'>('none')
   const pickButton = useRef<HTMLButtonElement>(null)
@@ -43,9 +46,11 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
   // Close the panel and put focus back on the button that opened it.
   const close = (from: 'pick' | 'manual') => {
     setPanel('none')
+    if (from === 'pick') setBrands(null)
     ;(from === 'pick' ? pickButton : manualButton).current?.focus()
   }
-  const rowNotes = line.counted ? [...line.assumptions, ...line.matchAssumptions] : []
+  // A line that isn't counted still shows what the AI said about it.
+  const rowNotes = line.counted ? [...line.assumptions, ...line.matchAssumptions] : line.assumptions.filter((a) => AI_NOTE.test(a))
   const [query, setQuery] = useState(line.name)
   const g = grams(line)
   const flag = lineFlag(line, g.error)
@@ -58,7 +63,21 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
   // One Worker call at a time per line, so a double click sends one request.
   const [busy, setBusy] = useState<'ai' | 'brands' | 'estimate' | null>(null)
   const [status, setStatus] = useState('')
-  const [brands, setBrands] = useState<Food[] | null>(null)
+  // Brand results remember the query they answer, so an estimate is only offered for a searched query.
+  const [brands, setBrands] = useState<{ query: string; foods: Food[] } | null>(null)
+  const shownBrands = brands && brands.query === query.trim() ? brands.foods : null
+  // A reply that arrives after the row is gone or the line changed is dropped, never applied to newer state.
+  const latest = useRef(line)
+  useEffect(() => {
+    latest.current = line
+  }, [line])
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const run = async (kind: 'ai' | 'brands' | 'estimate', work: () => Promise<void>) => {
     if (busy) return
     setBusy(kind)
@@ -66,22 +85,38 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
     try {
       await work()
     } catch (e) {
-      setStatus((e as Error).message)
+      if (alive.current) setStatus(e instanceof WorkerError ? e.message : NOT_AVAILABLE.ai)
     } finally {
-      setBusy(null)
+      if (alive.current) setBusy(null)
     }
   }
-  const ask = () => run('ai', async () => onChange(applyParse(line, await askAI(line.raw), matcher)))
+  const ask = () =>
+    run('ai', async () => {
+      const asked = line
+      const reply = await askAI(asked.raw)
+      if (!alive.current) return
+      if (latest.current !== asked) return setStatus(CHANGED)
+      const next = applyParse(asked, reply, matcher)
+      onReply(asked, () => next)
+      setStatus(next.assumptions.find((a) => a.startsWith('AI read')) ?? '')
+      // Ask AI may disappear once the line is fixed; keep focus in the row.
+      pickButton.current?.focus()
+    })
   const findBrands = () =>
     run('brands', async () => {
-      const { foods } = await searchBrands(query.trim())
-      setBrands(foods)
+      const searched = query.trim()
+      const { foods } = await searchBrands(searched)
+      if (alive.current) setBrands({ query: searched, foods })
     })
   const estimate = () =>
     run('estimate', async () => {
-      const { food, assumptions } = await estimateBrand(query.trim())
-      const picked = pickFood(line, food, matcher)
-      onChange({ ...picked, matchAssumptions: [...picked.matchAssumptions, ...assumptions.map((a) => `AI: ${a}`)] })
+      if (!brands) return
+      const asked = line
+      const { food, assumptions } = await estimateBrand(brands.query)
+      if (!alive.current) return
+      if (latest.current !== asked) return setStatus(CHANGED)
+      const picked = pickFood(asked, food, matcher)
+      onReply(asked, () => ({ ...picked, matchAssumptions: [...picked.matchAssumptions, ...assumptions.map((a) => `AI: ${a}`)] }))
       close('pick')
     })
 
@@ -165,14 +200,18 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
       </div>
 
       <div className="line-actions">
-        <button type="button" ref={pickButton} className="ghost small" aria-expanded={panel === 'pick'} aria-controls={`${id}-panel`} onClick={() => setPanel(panel === 'pick' ? 'none' : 'pick')}>
+        <button type="button" ref={pickButton} className="ghost small" aria-expanded={panel === 'pick'} aria-controls={`${id}-panel`} onClick={() => {
+            // Brand results belong to one open panel; reopening starts fresh.
+            setBrands(null)
+            setPanel(panel === 'pick' ? 'none' : 'pick')
+          }}>
           Change food
         </button>
         <button type="button" ref={manualButton} className="ghost small" aria-expanded={panel === 'manual'} aria-controls={`${id}-panel`} onClick={() => setPanel(panel === 'manual' ? 'none' : 'manual')}>
           Enter values by hand
         </button>
         {askable && (
-          <button type="button" className="ghost small" disabled={busy !== null} aria-busy={busy === 'ai'} onClick={ask}>
+          <button type="button" className="ghost small" aria-disabled={busy !== null} aria-busy={busy === 'ai'} onClick={ask}>
             {busy === 'ai' ? 'Asking...' : 'Ask AI'}
           </button>
         )}
@@ -191,12 +230,12 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
             </label>
             {worker && (
               <div className="brand-search">
-                <button type="button" className="ghost small" disabled={busy !== null || query.trim() === ''} aria-busy={busy === 'brands'} onClick={findBrands}>
+                <button type="button" className="ghost small" disabled={query.trim() === ''} aria-disabled={busy !== null} aria-busy={busy === 'brands'} onClick={findBrands}>
                   {busy === 'brands' ? 'Searching...' : 'Search brands'}
                 </button>
-                {brands && brands.length > 0 && (
+                {shownBrands && shownBrands.length > 0 && (
                   <ul className="choices" aria-label="Brand results from USDA">
-                    {brands.map((f) => (
+                    {shownBrands.map((f) => (
                       <li key={f.fdcId}>
                         <button
                           type="button"
@@ -212,10 +251,10 @@ function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matche
                     ))}
                   </ul>
                 )}
-                {brands && brands.length === 0 && (
+                {shownBrands && shownBrands.length === 0 && (
                   <p className="hint small">
                     No brand matches in USDA.{' '}
-                    <button type="button" className="ghost small" disabled={busy !== null} aria-busy={busy === 'estimate'} onClick={estimate}>
+                    <button type="button" className="ghost small" aria-disabled={busy !== null} aria-busy={busy === 'estimate'} onClick={estimate}>
                       {busy === 'estimate' ? 'Estimating...' : 'Estimate with AI'}
                     </button>
                   </p>
@@ -277,7 +316,7 @@ export function ConfirmIngredients({
   servings: number
   servingsGiven: boolean
   matcher: Matcher
-  onLines: (lines: DraftLine[]) => void
+  onLines: Dispatch<SetStateAction<DraftLine[]>>
   onServings: (servings: number) => void
   onAnalyze: () => void
   onBack: () => void
@@ -285,7 +324,9 @@ export function ConfirmIngredients({
   const flagged = lines.filter((l) => lineFlag(l, grams(l).error).needsLook)
   // Keep the typed text, so clearing the field to retype doesn't snap it to 1.
   const [servingsText, setServingsText] = useState(String(servings))
-  const update = (next: DraftLine) => onLines(lines.map((l) => (l.id === next.id ? next : l)))
+  // Updates read the newest lines, so an edit made while another line waits for the Worker is kept.
+  const update = (next: DraftLine) => onLines((prev) => prev.map((l) => (l.id === next.id ? next : l)))
+  const reply: Reply = (asked, apply) => onLines((prev) => applyIfUnchanged(prev, asked, apply))
 
   return (
     <section className="card" aria-labelledby="confirm-title">
@@ -320,7 +361,7 @@ export function ConfirmIngredients({
 
       <ul className="lines">
         {lines.map((l) => (
-          <LineRow key={l.id} line={l} matcher={matcher} onChange={update} />
+          <LineRow key={l.id} line={l} matcher={matcher} onChange={update} onReply={reply} />
         ))}
       </ul>
 
