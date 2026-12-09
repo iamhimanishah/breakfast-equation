@@ -44,6 +44,12 @@ describe('estimateFood', () => {
     await expect(estimateFood('x', testEnv())).rejects.toThrow(UnreadableError)
   })
 
+  it('keeps at most 5 assumptions, each up to 200 characters', async () => {
+    const short = Array.from({ length: 8 }, (_, i) => `guess ${i}`)
+    fetchMock.mockImplementation(async () => openAIReply({ ...REPLY, assumptions: ['a'.repeat(201), ...short] }))
+    expect((await estimateFood('x', testEnv())).assumptions).toEqual(short.slice(0, 5))
+  })
+
   it('drops an assumption that repeats the product name', async () => {
     fetchMock.mockImplementation(async () => openAIReply({ ...REPLY, assumptions: ['Siggis Vanilla Skyr is a skyr', 'tub size varies'] }))
     expect((await estimateFood('siggis vanilla skyr', testEnv())).assumptions).toEqual(['tub size varies'])

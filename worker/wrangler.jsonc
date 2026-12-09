@@ -8,6 +8,7 @@
     // Only the GitHub Pages site may call the Worker from a browser.
     "ALLOWED_ORIGINS": "https://iamhimanishah.github.io",
     // OpenAI's most efficient current model; change here to switch, no code change.
+    // Pick a reasoning model: every call sends reasoning_effort, which other models may refuse.
     "OPENAI_MODEL": "gpt-6-luna",
     "DAILY_AI_CAP": "300",
     "HOURLY_USDA_CAP": "800"

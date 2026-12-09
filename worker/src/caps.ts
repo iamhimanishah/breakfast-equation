@@ -5,7 +5,6 @@ import { BUSY, NOT_AVAILABLE, PAUSED } from './messages.ts'
 export type Kind = 'ai' | 'usda'
 export type TakeResult = { ok: true } | { ok: false; until: string }
 
-
 /** AI calls count per UTC day, USDA calls per UTC hour. Returns the bucket key and when the next one starts. */
 function bucket(kind: Kind, now: Date): { key: string; next: Date } {
   if (kind === 'ai') {

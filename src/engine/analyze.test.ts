@@ -136,3 +136,16 @@ test('complete is true only when no line has an error', () => {
   const bad = analyzeRecipe([{ name: 'oats', food: oats, amount: 40, unit: 'g' }, { name: '1 soy', food: soy, amount: 1, unit: 'banana' }], 1)
   expect(bad.complete).toBe(false)
 })
+
+test('says which source each counted line\'s numbers came from', () => {
+  const est = { fdcId: -1000123, name: 'skyr', source: 'estimate' as const, per100g: { kcal: 100 }, portions: [] }
+  const usda = { fdcId: 1, name: 'oats', source: 'sr_legacy' as const, per100g: { kcal: 379 }, portions: [] }
+  const r = analyzeRecipe(
+    [
+      { name: 'skyr', food: est, amount: 150, unit: 'g', counted: true },
+      { name: 'skyr', food: usda, amount: 40, unit: 'g', counted: true },
+    ],
+    1,
+  )
+  expect(r.lines.map((l) => l.source)).toEqual(['estimate', 'sr_legacy'])
+})
