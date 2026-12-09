@@ -99,7 +99,7 @@ export function ResultsScreen({
                   </a>
                 ) : key === 'kcal' ? (
                   <a href={MACRO_TARGETS.kcal.sourceUrl} target="_blank" rel="noreferrer">
-                    {`About ${MACRO_TARGETS.kcal.amount} per breakfast, not scored`}
+                    {`Reference ${MACRO_TARGETS.kcal.amount} kcal per serving, not scored`}
                   </a>
                 ) : (
                   'No target in Part 1'

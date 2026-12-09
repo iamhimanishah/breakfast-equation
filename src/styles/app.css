@@ -671,7 +671,8 @@ input[aria-invalid='true'] {
   margin: 0 0 0.75rem;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  /* At most three columns: each column is at least a third of the row. */
+  grid-template-columns: repeat(auto-fill, minmax(max(9rem, calc((100% - 1.2rem) / 3)), 1fr));
   gap: 0.6rem;
 }
 

@@ -100,6 +100,14 @@ describe('placeLine and removeFromSlot', () => {
     expect([slotOf(out, 'strawberries'), slotOf(out, 'greek yogurt')]).toEqual(['fruit', 'flavor'])
   })
 
+  it('does not place a food the person left out of the recipe', () => {
+    const lines = split().map((l) =>
+      l.name === 'greek yogurt' ? { ...l, slot: undefined, counted: false } : l.name === 'strawberries' ? { ...l, slot: undefined } : l,
+    )
+    const out = placeLine(lines, typedLine(lines[0]), 'fruit')
+    expect([slotOf(out, 'strawberries'), slotOf(out, 'greek yogurt')]).toEqual(['fruit', undefined])
+  })
+
   it('groups a split line\'s unslotted rows into one entry', () => {
     const lines = split().map((l) => (l.name === 'rolled oats' ? l : { ...l, slot: undefined }))
     expect(slotSummary(lines).unslotted).toEqual([{ id: typedLine(lines[0]), name: 'strawberries, greek yogurt' }])
