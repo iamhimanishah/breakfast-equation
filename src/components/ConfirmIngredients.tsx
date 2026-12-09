@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { slotOnPick, toGrams, withAmount, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { pickNotes, slotOnPick, toGrams, withAmount, withBrandServing, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
 
@@ -15,14 +15,15 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString()
 
 function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
   const missing = food.source === 'manual' ? [] : matcher.missingCore(food)
-  const matchAssumptions =
-    food.source === 'manual'
-      ? [`${food.name}: values entered by you from a label`]
-      : missing.length > 0
-        ? [`${food.name}: USDA lists no ${missing.join(', ')}; counted as 0`]
-        : []
   const slot = slotOnPick(food)
-  return { ...line, food, slot, matchAssumptions, match: { ...line.match, via: 'user', confidence: 'high', reason: 'Picked by you' } }
+  const picked: DraftLine = {
+    ...line,
+    food,
+    slot,
+    matchAssumptions: pickNotes(food, missing),
+    match: { ...line.match, via: 'user', confidence: 'high', reason: 'Picked by you' },
+  }
+  return food.source === 'label' ? withBrandServing(picked, food) : picked
 }
 
 function LineRow({ line, matcher, onChange }: { line: DraftLine; matcher: Matcher; onChange: (line: DraftLine) => void }) {

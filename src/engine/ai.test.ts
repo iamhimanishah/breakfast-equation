@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest'
+import { loadFoods } from '../data/load-foods.ts'
+import { canAskAI, lineFlag } from '../components/food-labels.ts'
+import { applyParse, estimateLines, pickNotes, withBrandServing } from './ai.ts'
+import { draftRecipe, withCounted } from './draft.ts'
+import { createMatcher } from './match.ts'
+import { parseRecipe } from './parse.ts'
+import { slotFor } from './slots.ts'
+import type { Food } from './types.ts'
+
+const matcher = createMatcher(await loadFoods())
+// A first line with no amount is read as the recipe's title, so every test recipe starts with oats.
+const draft = (text: string) => draftRecipe(parseRecipe(`40 g rolled oats\n${text}`), matcher).slice(1)
+const reply = (over: Partial<{ amount: number | null; unit: string; food: string; notes: string[]; assumptions: string[] }> = {}) => ({
+  amount: 1,
+  unit: 'tbsp',
+  food: 'lemon juice',
+  notes: [],
+  assumptions: ['half a lemon gives about 1 tbsp juice'],
+  ...over,
+})
+
+describe('applyParse', () => {
+  it('turns "juice of half a lemon" into a counted line with the matcher\'s food and the AI notes', () => {
+    const [line] = draft('juice of half a lemon')
+    expect(line.counted).toBe(false)
+    const out = applyParse(line, reply(), matcher)
+    const expected = matcher.match('lemon juice').food
+    expect(out).toMatchObject({ counted: true, amount: 1, unit: 'tbsp', name: 'lemon juice', food: expected })
+    expect(out.why).toBeUndefined()
+    expect(out.slot).toBe(expected ? slotFor(expected.fdcId) : undefined)
+    expect(out.assumptions).toEqual(
+      expect.arrayContaining(['AI read "juice of half a lemon" as 1 tbsp lemon juice', 'AI: half a lemon gives about 1 tbsp juice']),
+    )
+  })
+
+  it('keeps a line uncounted with "No amount given" when the AI gives no amount, and still adds its notes', () => {
+    const [line] = draft('splash of oat milk')
+    const out = applyParse(line, reply({ amount: null, unit: '', food: 'oat milk', assumptions: ['a splash varies'] }), matcher)
+    expect(out).toMatchObject({ counted: false, why: 'No amount given', amount: undefined, name: 'oat milk' })
+    expect(out.assumptions).toContain('AI: a splash varies')
+  })
+
+  it('leaves a line with no food when the AI\'s words match nothing, which shows as "No match"', () => {
+    const [line] = draft('juice of half a lemon')
+    const out = applyParse(line, reply({ food: 'zzqx blorpfruit' }), matcher)
+    expect(out.food).toBeUndefined()
+    expect(lineFlag(out).text).toBe('No match')
+  })
+
+  it('replaces earlier AI notes when asked again', () => {
+    const [line] = draft('juice of half a lemon')
+    const twice = applyParse(applyParse(line, reply(), matcher), reply({ amount: 2 }), matcher)
+    expect(twice.assumptions.filter((a) => a.startsWith('AI read'))).toEqual(['AI read "juice of half a lemon" as 2 tbsp lemon juice'])
+    expect(twice.assumptions.filter((a) => a.startsWith('AI:'))).toHaveLength(1)
+  })
+})
+
+const tub: Food = { fdcId: 9000001, name: 'VANILLA GREEK YOGURT', source: 'label', per100g: { kcal: 73 }, portions: [{ label: 'container', grams: 150 }] }
+
+describe('withBrandServing', () => {
+  it('turns a count into one label serving, and says so', () => {
+    const [line] = draft('1 Chobani vanilla greek yogurt cup')
+    const out = withBrandServing({ ...line, food: tub }, tub)
+    expect(out.unit).toBe('container')
+    expect(out.assumptions).toContain('1 counted as one label serving (150 g)')
+  })
+
+  it('says how many servings for a count above 1', () => {
+    const [line] = draft('2 Chobani vanilla greek yogurt cups')
+    expect(withBrandServing({ ...line, food: tub }, tub).assumptions).toContain('2 counted as 2 label servings (150 g each)')
+  })
+
+  it('leaves a line with a unit, or a food with no serving, alone', () => {
+    const [withUnit] = draft('150 g greek yogurt')
+    expect(withBrandServing(withUnit, tub)).toBe(withUnit)
+    const [count] = draft('1 Chobani vanilla greek yogurt cup')
+    const noServing: Food = { ...tub, portions: [{ label: 'ml', grams: 1 }] }
+    expect(withBrandServing(count, noServing)).toBe(count)
+  })
+})
+
+describe('pickNotes', () => {
+  it('says hand-entered values came from a label', () => {
+    expect(pickNotes({ ...tub, name: 'my granola', source: 'manual' }, [])).toEqual(['my granola: values entered by you from a label'])
+  })
+
+  it('flags an AI estimate and never cites USDA for its missing values', () => {
+    const est: Food = { ...tub, name: 'Skyr tub', source: 'estimate' }
+    expect(pickNotes(est, ['fat'])).toEqual([
+      'Skyr tub: AI estimate, not from USDA or a label: check the package',
+      'Skyr tub: the AI estimate gives no fat; counted as 0',
+    ])
+  })
+
+  it('says a drink\'s label values are per 100 ml', () => {
+    expect(pickNotes({ ...tub, name: 'OAT MILK', per100ml: true }, [])).toEqual(['OAT MILK: label values are per 100 ml; counted as 1 ml = 1 g'])
+  })
+
+  it('keeps the USDA note for missing values on USDA foods', () => {
+    expect(pickNotes(tub, ['carbohydrates', 'fat'])).toEqual(['VANILLA GREEK YOGURT: USDA lists no carbohydrates, fat; counted as 0'])
+  })
+})
+
+describe('estimateLines', () => {
+  it('names the counted lines whose food is an AI estimate', () => {
+    const [a, b] = draft('1 cup skyr\n40 g rolled oats')
+    const est: Food = { ...tub, name: 'Skyr tub', source: 'estimate' }
+    expect(estimateLines([{ ...a, food: est }, b])).toEqual(['skyr'])
+    expect(estimateLines([withCounted({ ...a, food: est }, false), b])).toEqual([])
+  })
+})
+
+describe('canAskAI', () => {
+  it('offers Ask AI on a line that needs a look, and on one left out for having no amount', () => {
+    const [noAmount, lowMatch, matched] = draft('juice of half a lemon\n1 scoop Optimum Nutrition Gold Standard whey\n50 g blueberries')
+    expect(canAskAI(noAmount)).toBe(true)
+    expect(canAskAI(lowMatch)).toBe(true)
+    expect(canAskAI(matched)).toBe(false)
+  })
+
+  it('does not offer it on a line the person unticked or picked', () => {
+    const [line] = draft('juice of half a lemon')
+    expect(canAskAI(withCounted(line, false))).toBe(false)
+    const [oats] = draft('40 g rolled oats')
+    expect(canAskAI({ ...oats, match: { ...oats.match, via: 'user' } })).toBe(false)
+  })
+})

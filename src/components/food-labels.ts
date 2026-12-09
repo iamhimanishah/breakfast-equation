@@ -24,3 +24,9 @@ export function lineFlag(line: DraftLine, gramsError?: string): { text: string; 
   if (line.match.via === 'user') return { text: 'Your pick', needsLook: false }
   return { text: FLAGS[line.match.confidence], needsLook: line.match.confidence !== 'high' }
 }
+
+/** Ask AI shows on a line that needs a look, and on one left out only for having no amount. */
+export function canAskAI(line: DraftLine, gramsError?: string): boolean {
+  if (!line.counted) return line.why === 'No amount given'
+  return lineFlag(line, gramsError).needsLook
+}
