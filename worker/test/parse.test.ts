@@ -64,6 +64,14 @@ describe('checkParseReply', () => {
     expect(reply.assumptions).toEqual(many.slice(0, 5))
   })
 
+  it('drops a note that repeats the line even with different punctuation', () => {
+    expect(checkParseReply({ ...LEMON, notes: ['oat milk assumed unsweetened'] }, 'Oat milk.').notes).toEqual([])
+  })
+
+  it('keeps the notes of a line with no letters or digits', () => {
+    expect(checkParseReply({ ...LEMON, food: 'banana', assumptions: ['a medium banana'] }, '🍌').assumptions).toEqual(['a medium banana'])
+  })
+
   it('drops notes and assumptions that repeat the line, whatever the case or spacing', () => {
     const reply = checkParseReply(
       { ...LEMON, notes: ['Read "Juice of  half a LEMON" as lemon juice'], assumptions: ['juice of half a lemon is 1 tbsp', 'lemons vary'] },

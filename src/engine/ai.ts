@@ -51,7 +51,8 @@ export function withBrandServing(line: DraftLine, food: Food): DraftLine {
   // An AI-named serving like "oz" or "g" would be read as that unit, not as the serving: skip it.
   if (food.source === 'estimate') {
     const check = toGrams(food, 1, label)
-    if (!('grams' in check) || Math.abs(check.grams - grams) > 1e-9) return line
+    // toGrams rounds to 4 decimals, so compare at that precision.
+    if (!('grams' in check) || Math.abs(check.grams - grams) > 1e-4) return line
   }
   const n = line.amount
   // An AI estimate's serving is a guess, and says so; a brand's comes from its label.

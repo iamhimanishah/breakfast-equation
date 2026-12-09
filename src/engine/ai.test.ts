@@ -140,6 +140,12 @@ describe('pickFood', () => {
     }
   })
 
+  it('applies an AI estimate serving whose grams have many decimals', () => {
+    const [count] = draft('1 siggis skyr tub')
+    const est: Food = { ...tub, fdcId: -1000123, name: 'siggis skyr', source: 'estimate', portions: [{ label: 'tub', grams: 113.39809 }] }
+    expect(pickFood(count, est, matcher).unit).toBe('tub')
+  })
+
   it('keeps a unit the person chose themselves', () => {
     const [count] = draft('1 Chobani vanilla greek yogurt cup')
     const chosen = { ...pickFood(count, tub, matcher), unit: 'g', labelServing: undefined }

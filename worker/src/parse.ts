@@ -44,9 +44,11 @@ export function checkParseReply(reply: ParseReply, line: string): ParseReply {
   if (typeof food !== 'string' || food.trim() === '' || food.length > 100) throw new UnreadableError('food words unusable')
   const unit = String(reply.unit ?? '')
   if (unit.length > 20) throw new UnreadableError('unit too long')
-  const typed = bare(line)
+  // Compare letters and digits only; a line with none (an emoji) falls back to plain text, or every note would "contain" it.
+  const simplify = bare(line) ? bare : normalizeText
+  const typed = simplify(line)
   // At most 5 short notes each, none repeating the line.
-  const keep = (list: string[]) => list.filter((n) => typeof n === 'string' && n.length <= 200 && !bare(n).includes(typed)).slice(0, 5)
+  const keep = (list: string[]) => list.filter((n) => typeof n === 'string' && n.length <= 200 && !simplify(n).includes(typed)).slice(0, 5)
   return { amount, unit, food: food.trim(), notes: keep(reply.notes ?? []), assumptions: keep(reply.assumptions ?? []) }
 }
 
