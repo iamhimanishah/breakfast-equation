@@ -12,7 +12,6 @@ import { estimateFood } from './estimate.ts'
 export { Caps } from './caps.ts'
 export { ReplyCache } from './cache.ts'
 
-
 /**
  * Runs one endpoint after the visitor limit: cache get, then the site cap (inside make, so a
  * refusal caches nothing), then the upstream call, then cache put.
