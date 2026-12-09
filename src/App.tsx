@@ -4,6 +4,7 @@ import { Mascot } from './components/Mascot'
 import { MOODS, type Mood } from './components/mascot-moods'
 import { ProgressRing } from './components/ProgressRing'
 import { ResultsScreen } from './components/results/ResultsScreen'
+import { WinterBackground } from './components/WinterBackground'
 import { loadFoods } from './data/load-foods'
 import {
   analyzeRecipe,
@@ -105,7 +106,9 @@ export default function App() {
   const nextMood = () => setMood(MOODS[(MOODS.indexOf(mood) + 1) % MOODS.length])
 
   return (
-    <div className="page">
+    <>
+      <WinterBackground />
+      <div className="page">
       <header className="topbar">
         <span className="logo">Breakfast Equation</span>
         <a href="https://github.com/iamhimanishah/breakfast-equation" target="_blank" rel="noreferrer">
@@ -221,6 +224,7 @@ export default function App() {
           . Open source under the MIT license. Not medical advice.
         </p>
       </footer>
-    </div>
+      </div>
+    </>
   )
 }

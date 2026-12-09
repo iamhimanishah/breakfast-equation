@@ -23,6 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 
+# Local design reference assets dropped in the repo root (the shipped copy lives in public/)
+/*.mov
+/Wallpapers*.jpeg
+/Screenshot *.png
+
 # Worker local secrets and state
 worker/.dev.vars
 worker/.wrangler

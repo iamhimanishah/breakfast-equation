@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Breakfast Equation — carousel bg v7</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --berry-deep:#28315f; --berry:#4b5fd6; --bloom:#a8b2f0; --bloom-soft:#e6e9fb;
+    --paper:#f6ecd7; --paper-2:#f9f2e2; --paper-edge:#e6d9ba;
+    --lamp:#ffce93; --amber-deep:#9c5a1c;
+    --rose:#d98a9a; --rose-deep:#b25c6e; --leaf:#4caf7a;
+    --ink:#2a2636; --ink-soft:#6b6479;
+    --font-display:'Fredoka',system-ui,sans-serif; --font-body:'Inter',system-ui,sans-serif;
+    --radius:22px; --radius-sm:13px;
+    --shadow:0 6px 0 rgba(16,18,46,.20), 0 20px 46px rgba(8,10,34,.5), 0 0 48px rgba(255,206,147,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    font-family:var(--font-body);color:var(--ink);
+    background:#1a2247 url("../../../public/winter-bg.jpeg") center top/cover no-repeat fixed;
+    -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  }
+  /* subtle tint to unify + hold text legibility over the art */
+  #tint{position:fixed;inset:0;pointer-events:none;z-index:0;background:linear-gradient(180deg, rgba(10,12,40,.28) 0%, rgba(10,12,40,.10) 34%, rgba(10,12,40,.22) 100%)}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:2;background:radial-gradient(140% 120% at 50% 28%, transparent 60%, rgba(8,10,34,.4) 100%)}
+
+  /* thick, translucent snow */
+  .snow{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+  #snow-far{z-index:1} #snow-near{z-index:4}
+  .flake{position:absolute;top:-10vh;background:#ffffff;border-radius:50%;animation:fall linear infinite}
+  .flake.far{filter:blur(.8px)}
+  .flake.near{filter:blur(1.2px)}
+  @keyframes fall{0%{transform:translateY(-10vh) translateX(0)}100%{transform:translateY(114vh) translateX(var(--drift,28px))}}
+
+  .page{position:relative;z-index:3;max-width:900px;margin:0 auto;padding:1.1rem 1.1rem 4rem}
+  .topbar{display:flex;justify-content:space-between;align-items:center;padding:.4rem .3rem 1.1rem}
+  .logo{font-family:var(--font-display);font-weight:700;font-size:1.3rem;color:#fff;letter-spacing:.3px;display:flex;align-items:center;gap:.5rem;text-shadow:0 2px 14px rgba(8,10,34,.7)}
+  .logo .dot{width:.72rem;height:.72rem;border-radius:50%;background:radial-gradient(circle at 34% 30%,#aab4ef,var(--berry) 72%);box-shadow:0 0 12px rgba(154,164,223,.8)}
+  .topbar a{color:#eef1ff;font-weight:600;text-decoration:none;font-size:.95rem;text-shadow:0 1px 8px rgba(8,10,34,.8)}
+  .topbar a:hover{color:#fff}
+
+  .hero{display:flex;align-items:center;gap:1.2rem;min-height:300px;margin:.5rem 0 1.4rem}
+  .hero-copy{flex:1}
+  .hero h1{font-family:var(--font-display);font-weight:700;color:#fff;font-size:clamp(2rem,5.2vw,3.1rem);line-height:1.04;margin:0;text-shadow:0 2px 20px rgba(8,10,34,.85)}
+  .hero .lede{color:#eaeefc;font-size:clamp(1rem,2.2vw,1.15rem);margin:.75rem 0 0;max-width:40ch;text-shadow:0 1px 14px rgba(8,10,34,.85)}
+  .mascot-glow{flex-shrink:0;position:relative;width:200px;height:200px;display:grid;place-items:center}
+  .mascot-glow::before{content:"";position:absolute;width:250px;height:250px;border-radius:50%;
+    background:radial-gradient(circle, rgba(255,206,147,.5) 0%, rgba(255,206,147,.12) 46%, transparent 70%);z-index:-1}
+  .mascot-glow svg{filter:drop-shadow(0 10px 20px rgba(8,10,34,.5));animation:bob 3.4s ease-in-out infinite}
+  @keyframes bob{50%{transform:translateY(-7px)}}
+
+  .card{position:relative;background:linear-gradient(180deg,var(--paper-2),var(--paper));border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:1.6rem;margin-bottom:1.5rem;border:1px solid var(--paper-edge)}
+  .card::after{content:"";position:absolute;inset:7px;border:1px solid rgba(40,49,95,.08);border-radius:calc(var(--radius) - 7px);pointer-events:none}
+  .card h2{font-family:var(--font-display);font-weight:600;margin:0 0 .25rem;color:var(--berry-deep);font-size:1.4rem}
+  .hint{color:var(--ink-soft);margin:.1rem 0 1rem;font-size:.97rem}
+  textarea{width:100%;min-height:148px;border:1.5px solid #d9cfb0;border-radius:var(--radius-sm);padding:.9rem 1rem;font-family:var(--font-body);font-size:1rem;color:var(--ink);background:#fcf6e8;resize:vertical}
+  textarea::placeholder{color:#a79e86}
+  textarea:focus{outline:3px solid var(--rose);outline-offset:2px;border-color:var(--berry)}
+
+  .actions{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1rem}
+  .btn{font-family:var(--font-display);font-weight:600;font-size:1rem;border:none;border-radius:999px;padding:.7rem 1.4rem;min-height:46px;cursor:pointer;transition:transform .08s,box-shadow .08s}
+  .btn-primary{background:var(--berry);color:#fff;box-shadow:0 4px 0 var(--berry-deep)}
+  .btn-primary:active{transform:translateY(3px);box-shadow:0 1px 0 var(--berry-deep)}
+  .btn-ghost{background:#fcf6e8;color:var(--berry-deep);box-shadow:inset 0 0 0 2px var(--bloom)}
+  .btn-ghost:hover{box-shadow:inset 0 0 0 2px var(--berry)}
+
+  .section-label{color:#fff;font-family:var(--font-display);font-weight:600;font-size:.95rem;margin:2rem 0 .7rem;display:flex;align-items:center;gap:.55rem;text-shadow:0 1px 10px rgba(8,10,34,.7)}
+  .section-label::before{content:"";flex:0 0 24px;height:1px;background:var(--bloom);opacity:.7}
+
+  .rings{display:flex;gap:1.1rem;flex-wrap:wrap;justify-content:center;margin:.3rem 0 .2rem}
+  .ring{width:98px;text-align:center}
+  .ring .rlabel{font-family:var(--font-display);font-weight:600;font-size:.92rem;color:var(--berry-deep);margin-top:.35rem}
+  .macro-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:.9rem;margin-top:.4rem}
+  .macro-card{background:#fbf5e6;border-radius:var(--radius-sm);padding:.9rem 1rem;border:1px solid #ecdfc0}
+  .macro-card .mlabel{color:var(--ink-soft);font-size:.85rem;font-weight:600;display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+  .macro-card .mval{font-family:var(--font-display);font-weight:700;font-size:1.7rem;color:var(--berry-deep);line-height:1.1}
+  .bar{height:8px;border-radius:999px;background:#ece0c3;overflow:hidden;margin:.5rem 0 .35rem}
+  .bar>i{display:block;height:100%;border-radius:999px;background:var(--berry)}
+  .bar.met>i{background:var(--leaf)}
+  .msrc{font-size:.76rem;color:var(--ink-soft)} .msrc a{color:var(--berry);text-decoration:none}
+  .badge{display:inline-block;font-size:.72rem;font-weight:600;padding:.12rem .55rem;border-radius:999px}
+  .badge-met{background:#dcefe1;color:#2c7a52} .badge-est{background:#f6e2c2;color:var(--amber-deep)}
+
+  .moods{display:flex;gap:1.4rem;flex-wrap:wrap;align-items:flex-end;justify-content:center;padding:.3rem 0}
+  .mood{text-align:center} .mood .mname{font-family:var(--font-display);font-size:.82rem;color:var(--ink-soft);margin-top:.3rem}
+
+  @media (max-width:620px){ .hero{flex-direction:column-reverse;text-align:center;min-height:0} .hero .lede{margin-left:auto;margin-right:auto} }
+  @media (prefers-reduced-motion:reduce){ .flake{animation:none;display:none} .mascot-glow svg{animation:none} .btn{transition:none} }
+</style>
+</head>
+<body>
+<div id="tint" aria-hidden="true"></div>
+<div class="snow" id="snow-far" aria-hidden="true"></div>
+<div class="snow" id="snow-near" aria-hidden="true"></div>
+<div id="vignette" aria-hidden="true"></div>
+
+<div class="page">
+  <header class="topbar">
+    <div class="logo"><span class="dot"></span>Breakfast Equation</div>
+    <a href="#">GitHub ↗</a>
+  </header>
+
+  <section class="hero">
+    <div class="hero-copy">
+      <h1>What's really in<br>your recipe?</h1>
+      <p class="lede">Paste it in and see the macros, fiber and micronutrients per serving, with every number sourced and every assumption shown.</p>
+    </div>
+    <div class="mascot-glow" id="heroMascot"></div>
+  </section>
+
+  <section class="card">
+    <h2>Your recipe</h2>
+    <p class="hint">One ingredient per line. Amounts and units help, but we'll do our best either way.</p>
+    <textarea placeholder="Cocoa tri-berry baked oats (serves 4)
+160 g rolled oats
+60 g pea protein powder
+4 tbsp cocoa
+400 g mixed blueberries, blackberries and raspberries
+60 g almonds
+1 1/2 cups soy milk"></textarea>
+    <div class="actions">
+      <button class="btn btn-primary">Check ingredients</button>
+      <button class="btn btn-ghost">Try a sample</button>
+    </div>
+  </section>
+
+  <div class="section-label">A peek at the results screen</div>
+  <section class="card">
+    <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1rem">
+      <div id="resultMascot"></div>
+      <div><h2 style="margin:0">Looking balanced!</h2><p class="hint" style="margin:.2rem 0 0">3 of 4 circles lit · 412 kcal per serving, close to your 450 target.</p></div>
+    </div>
+    <div class="rings" id="rings"></div>
+    <div class="macro-cards">
+      <div class="macro-card"><div class="mlabel">Protein <span class="badge badge-met">target met</span></div><div class="mval">18g</div><div class="bar met"><i style="width:100%"></i></div><div class="msrc"><a href="#">USDA FDC</a></div></div>
+      <div class="macro-card"><div class="mlabel">Fiber</div><div class="mval">9g</div><div class="bar"><i style="width:72%"></i></div><div class="msrc"><a href="#">USDA FDC</a></div></div>
+      <div class="macro-card"><div class="mlabel">Iron <span class="badge badge-est">estimate</span></div><div class="mval">3.1mg</div><div class="bar"><i style="width:48%"></i></div><div class="msrc">flagged fallback</div></div>
+    </div>
+  </section>
+
+  <div class="section-label">The blueberry chef, four moods</div>
+  <section class="card"><div class="moods" id="moods"></div></section>
+</div>
+
+<script>
+(function(){
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  function layer(id,n,cls,sMin,sMax,oMin,oMax,dMin,dMax){
+    const host=document.getElementById(id);
+    for(let i=0;i<n;i++){
+      const f=document.createElement('div'); f.className='flake '+cls;
+      const s=sMin+Math.random()*(sMax-sMin); f.style.width=s+'px'; f.style.height=s+'px';
+      f.style.left=(Math.random()*100)+'vw';
+      f.style.opacity=(oMin+Math.random()*(oMax-oMin)).toFixed(2);
+      f.style.setProperty('--drift',(Math.random()*110-55)+'px');
+      const d=dMin+Math.random()*(dMax-dMin); f.style.animationDuration=d+'s'; f.style.animationDelay=(-Math.random()*d)+'s';
+      host.appendChild(f);
+    }
+  }
+  layer('snow-far',55,'far',4,9,0.18,0.38,12,20);
+  layer('snow-near',38,'near',7,15,0.25,0.5,7,13);
+})();
+
+function mascot(mood,size){
+  const OUT='#232a5c', BODY='#44519b', CHEEK='#e88aa0', HAT='#fcf8f0', HATSH='#e7e1d0', SHINE='#e9f0ff';
+  const armsUp=(mood==='happy'||mood==='champion');
+  let eyes,mouth,extra='';
+  if(mood==='sleepy'){
+    eyes='<path d="M76 108 q8 7 16 0" stroke="'+OUT+'" stroke-width="4.5" fill="none" stroke-linecap="round"/><path d="M108 108 q8 7 16 0" stroke="'+OUT+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
+    mouth='<path d="M92 128 q8 5 16 0" stroke="'+OUT+'" stroke-width="4" fill="none" stroke-linecap="round"/>';
+    extra='<text x="150" y="150" font-family="Fredoka" font-size="17" fill="#cfd4f0">z</text><text x="163" y="136" font-family="Fredoka" font-size="12" fill="#cfd4f0">z</text>';
+  } else if(mood==='okay'){
+    eyes='<ellipse cx="84" cy="110" rx="4" ry="6" fill="'+OUT+'"/><ellipse cx="116" cy="110" rx="4" ry="6" fill="'+OUT+'"/>';
+    mouth='<path d="M93 128 h14" stroke="'+OUT+'" stroke-width="4.5" stroke-linecap="round"/>';
+  } else if(mood==='happy'){
+    eyes='<ellipse cx="84" cy="108" rx="4.2" ry="6.2" fill="'+OUT+'"/><ellipse cx="116" cy="108" rx="4.2" ry="6.2" fill="'+OUT+'"/><circle cx="85.6" cy="105.4" r="1.6" fill="#fff"/><circle cx="117.6" cy="105.4" r="1.6" fill="#fff"/>';
+    mouth='<path d="M90 125 q10 13 20 0 q-10 7 -20 0z" fill="'+OUT+'"/>';
+  } else {
+    eyes='<path d="M80 103 l2.6 5.4 6 .9 -4.3 4.2 1 6 -5.3 -3 -5.3 3 1 -6 -4.3 -4.2 6 -.9z" fill="'+OUT+'"/><path d="M118 103 l2.6 5.4 6 .9 -4.3 4.2 1 6 -5.3 -3 -5.3 3 1 -6 -4.3 -4.2 6 -.9z" fill="'+OUT+'"/>';
+    mouth='<path d="M88 123 q12 16 24 0 q-12 9 -24 0z" fill="'+OUT+'"/>';
+    extra='<g fill="#ffce93"><path d="M46 150 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2z"/><path d="M156 150 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2z"/></g>';
+  }
+  const legs='<g stroke="'+OUT+'" stroke-width="5" stroke-linecap="round" fill="none"><path d="M90 170 l-4 13"/><path d="M80 184 h11"/><path d="M110 170 l4 13"/><path d="M109 184 h11"/></g>';
+  let arms;
+  if(armsUp){
+    arms='<g stroke="'+OUT+'" stroke-width="5" stroke-linecap="round" fill="none"><path d="M150 120 l17 -15"/><path d="M50 120 l-17 -15"/></g><circle cx="169" cy="103" r="5" fill="'+BODY+'" stroke="'+OUT+'" stroke-width="3"/><circle cx="31" cy="103" r="5" fill="'+BODY+'" stroke="'+OUT+'" stroke-width="3"/>';
+  } else {
+    arms='<g stroke="'+OUT+'" stroke-width="5" stroke-linecap="round" fill="none"><path d="M152 134 l15 9"/><path d="M48 134 l-15 9"/></g><circle cx="169" cy="145" r="5" fill="'+BODY+'" stroke="'+OUT+'" stroke-width="3"/><circle cx="31" cy="145" r="5" fill="'+BODY+'" stroke="'+OUT+'" stroke-width="3"/>';
+  }
+  const hat='<g><circle cx="82" cy="52" r="15" fill="'+HAT+'" stroke="'+OUT+'" stroke-width="5"/><circle cx="118" cy="52" r="15" fill="'+HAT+'" stroke="'+OUT+'" stroke-width="5"/><circle cx="100" cy="42" r="18" fill="'+HAT+'" stroke="'+OUT+'" stroke-width="5"/><rect x="77" y="58" width="46" height="18" rx="5" fill="'+HAT+'" stroke="'+OUT+'" stroke-width="5"/><path d="M83 61 q17 6 34 0" stroke="'+HATSH+'" stroke-width="3" fill="none"/></g>';
+  return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 200 200" role="img" aria-label="blueberry chef mascot, '+mood+'">'+
+    extra+arms+legs+
+    '<circle cx="100" cy="114" r="56" fill="'+BODY+'" stroke="'+OUT+'" stroke-width="6"/>'+
+    '<path d="M66 94 q8 -24 34 -27 q-20 9 -27 28 q-4 1 -7 -1z" fill="'+SHINE+'" opacity=".5"/>'+
+    '<circle cx="80" cy="92" r="4.5" fill="'+SHINE+'" opacity=".65"/>'+
+    hat+'<ellipse cx="72" cy="126" rx="8" ry="5" fill="'+CHEEK+'"/><ellipse cx="128" cy="126" rx="8" ry="5" fill="'+CHEEK+'"/>'+eyes+mouth+'</svg>';
+}
+document.getElementById('heroMascot').innerHTML=mascot('happy',184);
+document.getElementById('resultMascot').innerHTML=mascot('happy',94);
+
+const ringData=[['Protein',1.0,'var(--leaf)'],['Fiber',0.72,'var(--berry)'],['Iron',0.48,'var(--berry)'],['Calcium',0.63,'var(--berry)']];
+document.getElementById('rings').innerHTML=ringData.map(([l,v,c])=>{
+  const r=38,C=2*Math.PI*r,off=C*(1-Math.min(v,1));
+  return '<div class="ring"><svg width="86" height="86" viewBox="0 0 90 90" aria-hidden="true"><circle cx="45" cy="45" r="'+r+'" stroke="#ece0c3" stroke-width="9" fill="none"/><circle cx="45" cy="45" r="'+r+'" stroke="'+c+'" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+off+'" transform="rotate(-90 45 45)"/><text x="45" y="50" text-anchor="middle" font-family="Fredoka" font-weight="600" font-size="17" fill="var(--berry-deep)">'+Math.floor(v*100)+'%</text></svg><div class="rlabel">'+l+'</div></div>';
+}).join('');
+document.getElementById('moods').innerHTML=['sleepy','okay','happy','champion'].map(m=>'<div class="mood">'+mascot(m,90)+'<div class="mname">'+m+'</div></div>').join('');
+</script>
+</body>
+</html>
