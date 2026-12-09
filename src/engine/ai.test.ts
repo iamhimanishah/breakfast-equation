@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFoods } from '../data/load-foods.ts'
 import { canAskAI, lineFlag } from '../components/food-labels.ts'
-import { applyIfUnchanged, applyParse, estimateLines, pickNotes, withBrandServing } from './ai.ts'
+import { applyIfUnchanged, applyParse, estimateLines, pickFood, pickNotes, withBrandServing } from './ai.ts'
 import { draftRecipe, withCounted } from './draft.ts'
 import { createMatcher } from './match.ts'
 import { parseRecipe } from './parse.ts'
@@ -68,12 +68,12 @@ describe('withBrandServing', () => {
     const [line] = draft('1 Chobani vanilla greek yogurt cup')
     const out = withBrandServing({ ...line, food: tub }, tub)
     expect(out.unit).toBe('container')
-    expect(out.assumptions).toContain('1 counted as one label serving (150 g)')
+    expect(out.matchAssumptions).toContain('1 counted as one label serving (150 g)')
   })
 
   it('says how many servings for a count above 1', () => {
     const [line] = draft('2 Chobani vanilla greek yogurt cups')
-    expect(withBrandServing({ ...line, food: tub }, tub).assumptions).toContain('2 counted as 2 label servings (150 g each)')
+    expect(withBrandServing({ ...line, food: tub }, tub).matchAssumptions).toContain('2 counted as 2 label servings (150 g each)')
   })
 
   it('leaves a count alone when the brand has two serving sizes', () => {
@@ -88,6 +88,37 @@ describe('withBrandServing', () => {
     const [count] = draft('1 Chobani vanilla greek yogurt cup')
     const noServing: Food = { ...tub, portions: [{ label: 'ml', grams: 1 }] }
     expect(withBrandServing(count, noServing)).toBe(count)
+  })
+})
+
+describe('pickFood', () => {
+  const big: Food = { ...tub, fdcId: 9000007, name: 'BIG TUB', portions: [{ label: 'container', grams: 227 }] }
+  const servingOnly: Food = { ...tub, fdcId: 9000008, name: 'SERVING ONLY', portions: [{ label: 'serving', grams: 170 }] }
+
+  it('replaces the serving note and unit when a second brand is picked', () => {
+    const [count] = draft('1 Chobani vanilla greek yogurt cup')
+    const first = pickFood(count, tub, matcher)
+    const second = pickFood(first, big, matcher)
+    expect(second.unit).toBe('container')
+    expect(second.matchAssumptions).toContain('1 counted as one label serving (227 g)')
+    expect([...second.assumptions, ...second.matchAssumptions].join(' ')).not.toContain('150 g')
+    const third = pickFood(second, servingOnly, matcher)
+    expect(third.unit).toBe('serving')
+    expect(third.matchAssumptions).toContain('1 counted as one label serving (170 g)')
+  })
+
+  it('gives back the count when a USDA food replaces a brand', () => {
+    const [count] = draft('1 Chobani vanilla greek yogurt cup')
+    const oats = matcher.match('rolled oats').food!
+    const out = pickFood(pickFood(count, tub, matcher), oats, matcher)
+    expect(out.unit).toBe('')
+    expect([...out.assumptions, ...out.matchAssumptions].join(' ')).not.toContain('label serving')
+  })
+
+  it('keeps a unit the person chose themselves', () => {
+    const [count] = draft('1 Chobani vanilla greek yogurt cup')
+    const chosen = { ...pickFood(count, tub, matcher), unit: 'g', labelServing: undefined }
+    expect(pickFood(chosen, big, matcher).unit).toBe('g')
   })
 })
 

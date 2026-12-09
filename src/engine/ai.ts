@@ -1,7 +1,7 @@
 import type { DraftLine } from './draft.ts'
 import { withAmount } from './draft.ts'
 import type { Matcher } from './match.ts'
-import { slotFor } from './slots.ts'
+import { slotFor, slotOnPick } from './slots.ts'
 import type { Food } from './types.ts'
 import type { ParseReply } from './worker-types.ts'
 
@@ -49,7 +49,23 @@ export function withBrandServing(line: DraftLine, food: Food): DraftLine {
   const { label, grams } = servings[0]
   const n = line.amount
   const note = n === 1 ? `1 counted as one label serving (${grams} g)` : `${fmt(n)} counted as ${fmt(n)} label servings (${grams} g each)`
-  return { ...line, unit: label, assumptions: [...line.assumptions, note] }
+  // A food-choice note: the next pick replaces it, along with the unit it set.
+  return { ...line, unit: label, labelServing: true, matchAssumptions: [...line.matchAssumptions, note] }
+}
+
+/** The line with a food the person picked: its own notes, its slot, and, for a brand, the label serving. */
+export function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
+  // Undo a serving unit an earlier brand pick set, so the count is read again for this food.
+  const base: DraftLine = line.labelServing ? { ...line, unit: '', labelServing: undefined } : line
+  const missing = food.source === 'manual' ? [] : matcher.missingCore(food)
+  const picked: DraftLine = {
+    ...base,
+    food,
+    slot: slotOnPick(food),
+    matchAssumptions: pickNotes(food, missing),
+    match: { ...base.match, via: 'user', confidence: 'high', reason: 'Picked by you' },
+  }
+  return food.source === 'label' ? withBrandServing(picked, food) : picked
 }
 
 /** The notes a picked food brings, each naming its real source. */

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { AI_NOTE, applyIfUnchanged, applyParse, pickNotes, slotOnPick, toGrams, withAmount, withBrandServing, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
+import { AI_NOTE, applyIfUnchanged, applyParse, pickFood, toGrams, withAmount, withCounted, type DraftLine, type Food, type Matcher } from '../engine/index.ts'
 import { NOT_AVAILABLE, WorkerError, askAI, estimateBrand, searchBrands, workerUrl } from '../worker-client.ts'
 import { ManualFoodForm } from './ManualFoodForm'
 import { canAskAI, lineFlag, SOURCE_LABELS, sourceUrl } from './food-labels'
@@ -21,19 +21,6 @@ const CHANGED = "This line changed while waiting for the answer, so the answer w
 function brandLabel(f: Food): string {
   const serving = f.portions.find((p) => p.label !== 'ml')
   return [f.brand, f.name].filter(Boolean).join(': ') + (serving ? ` (${serving.label}, ${fmt(serving.grams)} g)` : '')
-}
-
-function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
-  const missing = food.source === 'manual' ? [] : matcher.missingCore(food)
-  const slot = slotOnPick(food)
-  const picked: DraftLine = {
-    ...line,
-    food,
-    slot,
-    matchAssumptions: pickNotes(food, missing),
-    match: { ...line.match, via: 'user', confidence: 'high', reason: 'Picked by you' },
-  }
-  return food.source === 'label' ? withBrandServing(picked, food) : picked
 }
 
 type Reply = (asked: DraftLine, apply: (line: DraftLine) => DraftLine) => void
@@ -79,13 +66,14 @@ function LineRow({ line, matcher, onChange, onReply }: { line: DraftLine; matche
     }
   }, [])
   const run = async (kind: 'ai' | 'brands' | 'estimate', work: () => Promise<void>) => {
+    const fallback = kind === 'brands' ? NOT_AVAILABLE.brands : NOT_AVAILABLE.ai
     if (busy) return
     setBusy(kind)
     setStatus('')
     try {
       await work()
     } catch (e) {
-      if (alive.current) setStatus(e instanceof WorkerError ? e.message : NOT_AVAILABLE.ai)
+      if (alive.current) setStatus(e instanceof WorkerError ? e.message : fallback)
     } finally {
       if (alive.current) setBusy(null)
     }
@@ -106,6 +94,7 @@ function LineRow({ line, matcher, onChange, onReply }: { line: DraftLine; matche
     run('brands', async () => {
       const searched = query.trim()
       const { foods } = await searchBrands(searched)
+      if (!Array.isArray(foods)) throw new WorkerError(NOT_AVAILABLE.brands)
       if (alive.current) setBrands({ query: searched, foods })
     })
   const estimate = () =>
@@ -154,7 +143,7 @@ function LineRow({ line, matcher, onChange, onReply }: { line: DraftLine; matche
         </label>
         <label className="unit">
           <span className="visually-hidden">Unit for {line.raw}</span>
-          <select value={line.unit} onChange={(e) => onChange({ ...line, unit: e.target.value })}>
+          <select value={line.unit} onChange={(e) => onChange({ ...line, unit: e.target.value, labelServing: undefined })}>
             {line.unit === '' && <option value="">(count)</option>}
             {units.map((u) => (
               <option key={u} value={u}>

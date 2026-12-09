@@ -26,6 +26,8 @@ export interface DraftLine {
   assumptions: string[]
   /** From the food choice (shortlist notes, missing values). Replaced when the food changes. */
   matchAssumptions: string[]
+  /** The unit is a brand's label serving that a pick set on a count; the next pick may undo it. */
+  labelServing?: boolean
 }
 
 /** Uses a food's qualified portion ("tbsp, ground") when the line names the qualifier. */
