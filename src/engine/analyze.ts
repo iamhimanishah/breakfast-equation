@@ -16,6 +16,8 @@ export interface Ingredient {
 
 export interface LineResult {
   name: string
+  /** Where this line's numbers came from, so the results can flag an AI estimate. */
+  source: Food['source']
   grams: number
   nutrients: Partial<Record<NutrientKey, number>>
 }
@@ -105,7 +107,7 @@ export function analyzeRecipe(
         `${f.name}: USDA lists carbs as ${f.carbsFromNegative} g per 100 g (a small negative from how USDA calculates carbs); counted as 0`,
       )
     }
-    lines.push({ name: ing.name, grams: g.grams, nutrients })
+    lines.push({ name: ing.name, source: ing.food.source, grams: g.grams, nutrients })
   }
 
   const perServing = zeroed(NUTRIENT_KEYS, 0)

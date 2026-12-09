@@ -1,0 +1,100 @@
+# Deploying the Worker
+
+The Worker lets the site offer two buttons on the confirm screen:
+- **Ask AI** reads a vague line like "juice of half a lemon".
+- **Search brands** finds a product in USDA Branded Foods.
+
+It keeps the OpenAI and USDA keys on Cloudflare, so they never reach the site or this repo. Without it, the site still works fully; the two buttons just don't show.
+
+You do these steps yourself, because they involve your accounts and keys. It takes about 20 minutes the first time.
+
+## What you need
+
+- A computer with Node.js 22 or newer and a copy of this repo (`git clone https://github.com/iamhimanishah/breakfast-equation`).
+- A Cloudflare account. The free plan is enough to start. The Worker uses Durable Objects with SQLite storage, which the free plan includes. If Cloudflare ever says a feature needs a paid plan when you deploy, the Workers Paid plan starts at $5 a month.
+- An OpenAI API key.
+- A free USDA FoodData Central key from api.data.gov.
+
+## 1. Create a Cloudflare account
+
+Sign up at https://dash.cloudflare.com/sign-up. When it asks, choose a `workers.dev` subdomain (for example `himani`). Your Worker's address will be `https://breakfast-equation.<subdomain>.workers.dev`.
+
+## 2. Get the two keys
+
+**OpenAI.**
+1. In the OpenAI platform, create a project for this site (for example "breakfast-equation").
+2. In that project's settings, set a monthly budget limit, such as $5, and check what OpenAI does when it's reached. The Worker's own daily cap (300 AI calls) is the backstop either way, so a bug or a busy day can't run up a surprise bill.
+3. Create an API key in that project and copy it somewhere safe for the next step.
+
+**USDA.** Request a key at https://fdc.nal.usda.gov/api-key-signup (it comes from api.data.gov, by email, within a few minutes). It allows 1,000 requests an hour, and the Worker stays under 800.
+
+Never paste either key into the repo, a GitHub issue or a chat.
+
+## 3. Deploy the Worker
+
+From the repo folder:
+
+```sh
+cd worker
+npm ci
+npx wrangler login
+npx wrangler deploy
+```
+
+- `wrangler login` opens your browser to connect Wrangler to your Cloudflare account.
+- `wrangler deploy` prints the Worker's address at the end. Copy it; you need it in step 5.
+
+## 4. Add the keys to Cloudflare
+
+Still in the `worker` folder, run each line and paste the key when asked:
+
+```sh
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put FDC_API_KEY
+```
+
+Wrangler sends each key straight to Cloudflare as an encrypted secret. They are not saved in any file.
+
+## 5. Point the site at the Worker
+
+1. On GitHub, open the repo's **Settings**, then **Secrets and variables**, then **Actions**, then the **Variables** tab.
+2. Add a repository variable named `VITE_WORKER_URL` whose value is the Worker's address from step 3, for example `https://breakfast-equation.himani.workers.dev`. It's a variable, not a secret: the address isn't private, and it goes into the site.
+3. Open the **Actions** tab, choose **Deploy to GitHub Pages** and click **Run workflow**.
+
+This needs the site update from M5 part 3 to be merged first. Before that, the site ignores the variable.
+
+## 6. Check it works
+
+On the live site, paste this recipe and click **Check ingredients**:
+
+```
+40 g rolled oats
+juice of half a lemon
+1 Chobani vanilla greek yogurt cup
+```
+
+(The oats line comes first because the site reads a first line with no amount as the recipe's title.)
+
+- On "juice of half a lemon", click **Ask AI**. The line should get an amount and a food, with a note saying what the AI assumed.
+- On the yogurt line, click **Change food**, then **Search brands**. You should see Chobani results with their serving size.
+- Check that repeats come from the cache:
+  1. In the `worker` folder, run `npx wrangler tail` and leave it open.
+  2. On the site, reload, paste the recipe again, and click **Ask AI** on the lemon line again.
+  3. The new log line should show `"cache":"HIT"`. Visitors' browsers aren't told; only the logs say whether a reply came from the cache.
+
+If a button says AI help isn't available, run `npx wrangler tail` in the `worker` folder and try again. It shows each request's endpoint, status and, for a failure, why (for example "UpstreamError: OpenAI answered 401" for a wrong key). It never shows the recipe text.
+
+## Changing things later
+
+- **Caps.** Edit `DAILY_AI_CAP` (AI calls per day, default 300) or `HOURLY_USDA_CAP` (brand searches per hour, default 800) under `vars` in `worker/wrangler.jsonc`, then run `npx wrangler deploy` again. Changes made in the Cloudflare dashboard are overwritten by the next deploy.
+- **AI model.** `OPENAI_MODEL` in the same file. It's set to OpenAI's most efficient current model; change it and redeploy. Pick a reasoning model, since every call asks for low reasoning effort and other models may refuse that. If calls start failing with "OpenAI sent an empty reply", the model ran out of room: raise `max_completion_tokens` in `worker/src/openai.ts`.
+- **A new key.** Run `npx wrangler secret put` again with the same name.
+- **Turn AI help off.** Delete the `VITE_WORKER_URL` variable on GitHub and re-run **Deploy to GitHub Pages**; the buttons disappear. To remove the Worker entirely, also run `npx wrangler delete` in the `worker` folder.
+
+## What the limits mean for visitors
+
+- **"Too many requests. Try again in a minute."** One visitor made more than 10 AI calls or 20 brand searches in a minute.
+- **"AI help is paused until tomorrow."** The site used all of today's AI calls (UTC day).
+- **"Brand search is paused for the rest of this hour."** The site used this hour's brand searches.
+
+In each case, the rest of the confirm screen keeps working: people can still pick a food or enter values by hand.

@@ -1,0 +1,87 @@
+{
+  "_note": "TEMPORARY. Hand-built from USDA's documented FoodData Central search response shape, until the 'Fetch USDA Branded test data' Action saves real responses. Values are illustrative, not real products.",
+  "totalHits": 6,
+  "currentPage": 1,
+  "totalPages": 1,
+  "foods": [
+    {
+      "fdcId": 9000001,
+      "description": "VANILLA GREEK NONFAT YOGURT",
+      "dataType": "Branded",
+      "brandOwner": "Sample Dairy Co",
+      "brandName": "SAMPLE",
+      "servingSize": 150,
+      "servingSizeUnit": "g",
+      "householdServingFullText": "1 container",
+      "foodNutrients": [
+        { "nutrientId": 1008, "nutrientName": "Energy", "nutrientNumber": "208", "unitName": "KCAL", "value": 73 },
+        { "nutrientId": 1003, "nutrientName": "Protein", "nutrientNumber": "203", "unitName": "G", "value": 8 },
+        { "nutrientId": 1005, "nutrientName": "Carbohydrate, by difference", "nutrientNumber": "205", "unitName": "G", "value": 8.67 },
+        { "nutrientId": 1004, "nutrientName": "Total lipid (fat)", "nutrientNumber": "204", "unitName": "G", "value": 0 },
+        { "nutrientId": 1087, "nutrientName": "Calcium, Ca", "nutrientNumber": "301", "unitName": "MG", "value": 100 }
+      ]
+    },
+    {
+      "fdcId": 9000002,
+      "description": "PLAIN GREEK YOGURT",
+      "dataType": "Branded",
+      "brandOwner": "Sample Dairy Co",
+      "servingSize": 170,
+      "servingSizeUnit": "GRM",
+      "householdServingFullText": "2/3 cup",
+      "foodNutrients": [
+        { "nutrientId": 1008, "nutrientName": "Energy", "nutrientNumber": "208", "unitName": "KCAL", "value": 59 },
+        { "nutrientId": 1003, "nutrientName": "Protein", "nutrientNumber": "203", "unitName": "G", "value": 10.3 }
+      ]
+    },
+    {
+      "fdcId": 9000003,
+      "description": "OAT MILK, ORIGINAL",
+      "dataType": "Branded",
+      "brandOwner": "Sample Oat Co",
+      "brandName": "SAMPLE OAT",
+      "servingSize": 240,
+      "servingSizeUnit": "MLT",
+      "householdServingFullText": "1 cup",
+      "foodNutrients": [
+        { "nutrientId": 1008, "nutrientName": "Energy", "nutrientNumber": "208", "unitName": "KCAL", "value": 50 },
+        { "nutrientId": 1003, "nutrientName": "Protein", "nutrientNumber": "203", "unitName": "G", "value": 0.42 },
+        { "nutrientId": 1005, "nutrientName": "Carbohydrate, by difference", "nutrientNumber": "205", "unitName": "G", "value": 6.67 },
+        { "nutrientId": 1004, "nutrientName": "Total lipid (fat)", "nutrientNumber": "204", "unitName": "G", "value": 2.08 }
+      ]
+    },
+    {
+      "fdcId": 9000004,
+      "description": "NO NUTRIENTS LISTED",
+      "dataType": "Branded",
+      "brandOwner": "Sample Co",
+      "servingSize": 30,
+      "servingSizeUnit": "g",
+      "foodNutrients": []
+    },
+    {
+      "fdcId": 9000005,
+      "description": "CALCIUM ONLY",
+      "dataType": "Branded",
+      "brandOwner": "Sample Co",
+      "servingSize": 30,
+      "servingSizeUnit": "g",
+      "foodNutrients": [
+        { "nutrientId": 1087, "nutrientName": "Calcium, Ca", "nutrientNumber": "301", "unitName": "MG", "value": 50 }
+      ]
+    },
+    {
+      "fdcId": 9000006,
+      "description": "GRANOLA BAR",
+      "dataType": "Branded",
+      "brandOwner": "Sample Snacks",
+      "servingSize": 1.5,
+      "servingSizeUnit": "oz",
+      "householdServingFullText": "1 bar",
+      "foodNutrients": [
+        { "nutrientId": 1008, "nutrientName": "Energy", "nutrientNumber": "208", "unitName": "KCAL", "value": 450 },
+        { "nutrientId": 1003, "nutrientName": "Protein", "nutrientNumber": "203", "unitName": "G", "value": "7.5" }
+      ]
+    }
+  ]
+}

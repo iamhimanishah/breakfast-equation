@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DraftLine } from '../engine/index.ts'
-import { lineFlag } from './food-labels.ts'
+import { lineFlag, sourceUrl } from './food-labels.ts'
 
 const food = { fdcId: 1, name: 'Oats', source: 'sr_legacy' as const, per100g: { kcal: 379 }, portions: [] }
 const line = (overrides: Partial<DraftLine>): DraftLine => ({
@@ -32,5 +32,16 @@ describe('lineFlag', () => {
   })
   it("does not flag the person's own pick", () => {
     expect(lineFlag(line({ match: { confidence: 'high', via: 'user', reason: '', candidates: [] } }))).toEqual({ text: 'Your pick', needsLook: false })
+  })
+})
+
+describe('sourceUrl', () => {
+  it('links USDA foods to their USDA page', () => {
+    expect(sourceUrl({ fdcId: 173904, source: 'sr_legacy' })).toBe('https://fdc.nal.usda.gov/food-details/173904/nutrients')
+  })
+
+  it('has no USDA link for hand-entered values or an AI estimate', () => {
+    expect(sourceUrl({ fdcId: -1, source: 'manual' })).toBeUndefined()
+    expect(sourceUrl({ fdcId: -1000123, source: 'estimate' })).toBeUndefined()
   })
 })
