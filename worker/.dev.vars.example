@@ -1,0 +1,5 @@
+# Copy to .dev.vars (gitignored) for `npm run dev`. Never commit real keys.
+OPENAI_API_KEY=sk-...
+FDC_API_KEY=your-api-data-gov-key
+# Lets the Vite dev server call the local Worker.
+ALLOWED_ORIGINS=http://localhost:5173

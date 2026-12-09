@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "scripts", "src/engine/types.ts"]
+  "include": ["vite.config.ts", "scripts", "src/engine/types.ts", "src/engine/usda-nutrients.ts"]
 }

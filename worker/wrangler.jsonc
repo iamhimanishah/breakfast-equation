@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "breakfast-equation",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "vars": {
+    // Only the GitHub Pages site may call the Worker from a browser.
+    "ALLOWED_ORIGINS": "https://iamhimanishah.github.io",
+    // OpenAI's most efficient current model; change here to switch, no code change.
+    "OPENAI_MODEL": "gpt-6-luna",
+    "DAILY_AI_CAP": "300",
+    "HOURLY_USDA_CAP": "800"
+  },
+  // CAPS: one site-wide counter for the daily AI cap and the hourly USDA cap.
+  // CACHE: the 24-hour reply cache (hashed keys, no recipe text).
+  "durable_objects": {
+    "bindings": [
+      { "name": "CAPS", "class_name": "Caps" },
+      { "name": "CACHE", "class_name": "ReplyCache" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Caps", "ReplyCache"] }],
+  "ratelimits": [
+    { "name": "AI_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "USDA_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+  ]
+}
