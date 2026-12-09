@@ -71,5 +71,28 @@ describe('cached', () => {
     const make = vi.fn(async () => 'fresh')
     expect(await cached(testEnv({ CACHE: broken as unknown as Env['CACHE'] }), 'k1', make)).toEqual({ body: 'fresh', hit: false })
   })
+
+  it('sets a sweep alarm with the first entry', async () => {
+    expect(await state.storage.getAlarm()).toBeNull()
+    await cached(env, 'k1', async () => 1)
+    expect(await state.storage.getAlarm()).toBe(Date.now() + 24 * 60 * 60 * 1000)
+  })
+
+  it('sweeps in pages, keeps fresh entries, and re-arms only while entries remain', async () => {
+    for (let i = 0; i < 250; i++) await state.storage.put(`old${String(i).padStart(3, '0')}`, { body: i, at: Date.now() })
+    vi.setSystemTime(new Date('2026-12-09T09:00:00Z'))
+    await cached(env, 'fresh', async () => 2)
+    vi.setSystemTime(new Date('2026-12-09T11:00:00Z'))
+    const cache = new ReplyCache(state, testEnv())
+    await cache.alarm()
+    expect([...state.storage.data.keys()]).toEqual(['fresh'])
+    expect(state.storage.largestList).toBeLessThanOrEqual(100)
+    expect(await state.storage.getAlarm()).toBe(Date.now() + 24 * 60 * 60 * 1000)
+    vi.setSystemTime(new Date('2026-12-10T12:00:00Z'))
+    await state.storage.setAlarm(0)
+    await cache.alarm()
+    expect(state.storage.data.size).toBe(0)
+    expect(await state.storage.getAlarm()).toBe(0)
+  })
 })
 

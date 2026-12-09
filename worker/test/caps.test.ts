@@ -92,6 +92,8 @@ describe('siteCap', () => {
     const broken = { idFromName: () => 'site-id', get: () => ({ fetch: async () => Promise.reject(new Error('DO down')) }) }
     const res = await siteCap({ ...env, CAPS: broken as unknown as Env['CAPS'] }, 'ai', cors)
     expect(res?.status).toBe(502)
-    expect(await res?.json()).toMatchObject({ error: 'upstream' })
+    expect(await res?.json()).toMatchObject({ error: 'upstream', message: expect.stringContaining('AI help') })
+    const usda = await siteCap({ ...env, CAPS: broken as unknown as Env['CAPS'] }, 'usda', cors)
+    expect(await usda?.json()).toMatchObject({ error: 'upstream', message: expect.stringContaining('Brand search') })
   })
 })

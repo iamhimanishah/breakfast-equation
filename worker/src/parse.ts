@@ -31,9 +31,13 @@ export function checkParseReply(reply: ParseReply, line: string): ParseReply {
   const { amount, food } = reply
   if (amount !== null && !(Number.isFinite(amount) && amount > 0 && amount <= 10_000)) throw new UnreadableError('amount out of range')
   if (typeof food !== 'string' || food.trim() === '' || food.length > 100) throw new UnreadableError('food words unusable')
+  const unit = String(reply.unit ?? '')
+  if (unit.length > 20) throw new UnreadableError('unit too long')
   const typed = normalizeText(line)
-  const keep = (list: string[]) => list.filter((n) => typeof n === 'string' && !normalizeText(n).includes(typed))
-  return { amount, unit: String(reply.unit ?? ''), food: food.trim(), notes: keep(reply.notes ?? []), assumptions: keep(reply.assumptions ?? []) }
+  // At most 5 short notes each, none repeating the line.
+  const keep = (list: string[]) =>
+    list.filter((n) => typeof n === 'string' && n.length <= 200 && !normalizeText(n).includes(typed)).slice(0, 5)
+  return { amount, unit, food: food.trim(), notes: keep(reply.notes ?? []), assumptions: keep(reply.assumptions ?? []) }
 }
 
 export async function handleParse(line: string, env: Env): Promise<ParseReply> {

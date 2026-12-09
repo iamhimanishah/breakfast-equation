@@ -4,7 +4,7 @@ export interface Env {
   OPENAI_API_KEY: string
   /** Secret: the api.data.gov key for USDA FoodData Central. */
   FDC_API_KEY: string
-  /** OpenAI's current mini model, as a plain variable so it can change without code. */
+  /** OpenAI's most efficient current model, as a plain variable so it can change without code. */
   OPENAI_MODEL: string
   /** Comma-separated origins allowed to call the Worker from a browser. */
   ALLOWED_ORIGINS: string

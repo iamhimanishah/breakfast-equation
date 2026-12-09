@@ -1,22 +1,17 @@
-import type { WorkerErrorBody } from '../../src/engine/worker-types.ts'
+import type { EstimateReply, WorkerErrorBody } from '../../src/engine/worker-types.ts'
 import { cacheKey, cached } from './cache.ts'
 import { siteCap, visitorLimit } from './caps.ts'
 import type { Env } from './env.ts'
 import { LimitedError, UnreadableError } from './errors.ts'
 import { corsHeaders, json, readRequest, type WorkerRequest } from './http.ts'
+import { NOT_AVAILABLE, UNREADABLE } from './messages.ts'
 import { handleParse } from './parse.ts'
 import { searchBranded } from './usda.ts'
 import { estimateFood } from './estimate.ts'
-import type { EstimateReply } from '../../src/engine/worker-types.ts'
 
 export { Caps } from './caps.ts'
 export { ReplyCache } from './cache.ts'
 
-const NOT_AVAILABLE = {
-  ai: "AI help isn't available right now. You can still pick a food or enter values by hand.",
-  usda: "Brand search isn't available right now. You can still pick a food or enter values by hand.",
-}
-const UNREADABLE = "The AI's answer didn't make sense. You can still pick a food or enter values by hand."
 
 /**
  * Runs one endpoint after the visitor limit: cache get, then the site cap (inside make, so a
@@ -73,15 +68,18 @@ export default {
     if (busy) return busy
     let res: Response
     let cache = 'MISS'
+    let why: string | undefined
     try {
       const { body, hit } = await serve(request, env, cors)
       cache = hit ? 'HIT' : 'MISS'
       res = json(200, withName(request, body), { ...cors, 'X-Cache': cache })
     } catch (e) {
       res = failure(e, kindOf(request), cors)
+      // The error's class and message hold HTTP statuses and fixed phrases only, never the line or query.
+      if (!(e instanceof LimitedError)) why = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'
     }
-    // Endpoint, status and timing only: never the line or query.
-    console.log(JSON.stringify({ endpoint: request.endpoint, status: res.status, cache, ms: Date.now() - started }))
+    // Endpoint, status, timing and why it failed: never the line or query.
+    console.log(JSON.stringify({ endpoint: request.endpoint, status: res.status, cache, ms: Date.now() - started, ...(why ? { why } : {}) }))
     return res
   },
 }
