@@ -5,11 +5,15 @@ import type { Env } from './env.ts'
 import { LimitedError, UnreadableError, UpstreamError } from './errors.ts'
 import { corsHeaders, json, readRequest, type WorkerRequest } from './http.ts'
 import { handleParse } from './parse.ts'
+import { searchBranded } from './usda.ts'
 
 export { Caps } from './caps.ts'
 export { ReplyCache } from './cache.ts'
 
-const NOT_AVAILABLE = "AI help isn't available right now. You can still pick a food or enter values by hand."
+const NOT_AVAILABLE = {
+  ai: "AI help isn't available right now. You can still pick a food or enter values by hand.",
+  usda: "Brand search isn't available right now. You can still pick a food or enter values by hand.",
+}
 const UNREADABLE = "The AI's answer didn't make sense. You can still pick a food or enter values by hand."
 
 /**
@@ -17,19 +21,27 @@ const UNREADABLE = "The AI's answer didn't make sense. You can still pick a food
  * refusal caches nothing), then the upstream call, then cache put.
  */
 async function serve(request: WorkerRequest, env: Env, cors: Record<string, string>): Promise<{ body: unknown; hit: boolean }> {
-  const key = await cacheKey('parse', '', request.endpoint === 'parse' ? request.line : request.query)
+  const key =
+    request.endpoint === 'parse' ? await cacheKey('parse', '', request.line) : await cacheKey('branded', request.mode, request.query)
+  const kind = kindOf(request)
   return cached(env, key, async () => {
-    const capped = await siteCap(env, 'ai', cors)
+    const capped = await siteCap(env, kind, cors)
     if (capped) throw new LimitedError(capped)
     if (request.endpoint === 'parse') return handleParse(request.line, env)
+    if (request.mode === 'search') return searchBranded(request.query, env)
     throw new UpstreamError('not built yet')
   })
 }
 
-function failure(e: unknown, cors: Record<string, string>): Response {
+/** AI calls (parse, estimate) count against the AI limits; brand searches against the USDA ones. */
+function kindOf(request: WorkerRequest): 'ai' | 'usda' {
+  return request.endpoint === 'parse' || request.mode === 'estimate' ? 'ai' : 'usda'
+}
+
+function failure(e: unknown, kind: 'ai' | 'usda', cors: Record<string, string>): Response {
   if (e instanceof LimitedError) return e.response
   const body: WorkerErrorBody =
-    e instanceof UnreadableError ? { error: 'unreadable', message: UNREADABLE } : { error: 'upstream', message: NOT_AVAILABLE }
+    e instanceof UnreadableError ? { error: 'unreadable', message: UNREADABLE } : { error: 'upstream', message: NOT_AVAILABLE[kind] }
   return json(502, body, cors)
 }
 
@@ -48,7 +60,7 @@ export default {
     const request = await readRequest(req)
     if ('error' in request) return json(request.status, { error: 'bad_request', message: request.error } satisfies WorkerErrorBody, cors)
     const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown'
-    const busy = await visitorLimit(env, request.endpoint === 'parse' || request.mode === 'estimate' ? 'ai' : 'usda', ip, cors)
+    const busy = await visitorLimit(env, kindOf(request), ip, cors)
     if (busy) return busy
     let res: Response
     let cache = 'MISS'
@@ -57,7 +69,7 @@ export default {
       cache = hit ? 'HIT' : 'MISS'
       res = json(200, body, { ...cors, 'X-Cache': cache })
     } catch (e) {
-      res = failure(e, cors)
+      res = failure(e, kindOf(request), cors)
     }
     // Endpoint, status and timing only: never the line or query.
     console.log(JSON.stringify({ endpoint: request.endpoint, status: res.status, cache, ms: Date.now() - started }))

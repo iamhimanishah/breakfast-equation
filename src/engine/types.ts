@@ -67,6 +67,8 @@ export interface Food {
   portions: Portion[]
   omega3Basis?: 'n3' | 'total'
   vitaminAInIUOnly?: boolean
+  /** USDA Branded gave this drink's values per 100 ml; the site counts them as per 100 g (1 ml = 1 g) and says so. */
+  per100ml?: boolean
   /** USDA's carbs by difference were negative (seen in some lean meats and fish); per100g.carbs holds 0 and this keeps USDA's value. */
   carbsFromNegative?: number
 }
