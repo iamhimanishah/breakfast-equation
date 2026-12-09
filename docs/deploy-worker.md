@@ -78,9 +78,9 @@ juice of half a lemon
 - On "juice of half a lemon", click **Ask AI**. The line should get an amount and a food, with a note saying what the AI assumed.
 - On the yogurt line, click **Change food**, then **Search brands**. You should see Chobani results with their serving size.
 - Check that repeats come from the cache:
-  1. Open your browser's developer tools on the **Network** tab.
-  2. Reload, paste the recipe again, and click **Ask AI** on the lemon line again.
-  3. The response from your Worker's address should have the header `X-Cache: HIT`.
+  1. In the `worker` folder, run `npx wrangler tail` and leave it open.
+  2. On the site, reload, paste the recipe again, and click **Ask AI** on the lemon line again.
+  3. The new log line should show `"cache":"HIT"`. Visitors' browsers aren't told; only the logs say whether a reply came from the cache.
 
 If a button says AI help isn't available, run `npx wrangler tail` in the `worker` folder and try again. It shows each request's endpoint, status and, for a failure, why (for example "UpstreamError: OpenAI answered 401" for a wrong key). It never shows the recipe text.
 

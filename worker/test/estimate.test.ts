@@ -72,7 +72,7 @@ describe('POST /branded estimate through the router', () => {
     const { env } = await liveEnv()
     await worker.fetch(post('/branded', { mode: 'estimate', query: 'Siggis Vanilla Skyr Tub' }), env)
     const res = await worker.fetch(post('/branded', { mode: 'estimate', query: 'siggis vanilla skyr tub' }), env)
-    expect(res.headers.get('X-Cache')).toBe('HIT')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(((await res.json()) as { food: { name: string } }).food.name).toBe('siggis vanilla skyr tub')
   })
 })

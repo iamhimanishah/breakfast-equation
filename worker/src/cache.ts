@@ -9,9 +9,13 @@ export function normalizeText(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
-/** A hex SHA-256 of the endpoint, mode and normalized text: the cache never sees the text itself. */
+/**
+ * A hex SHA-256 of the endpoint, mode and normalized text: the cache never sees the text itself.
+ * Parse lines keep their case, because the site reads "T" as tablespoon and "t" as teaspoon.
+ */
 export async function cacheKey(endpoint: 'parse' | 'branded', mode: string, text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(`${endpoint}|${mode}|${normalizeText(text)}`)
+  const normalized = endpoint === 'parse' ? text.trim().replace(/\s+/g, ' ') : normalizeText(text)
+  const bytes = new TextEncoder().encode(`${endpoint}|${mode}|${normalized}`)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
@@ -59,10 +63,16 @@ export class ReplyCache {
 }
 
 /**
- * The cached reply for `key`, or a fresh one from `make`, stored only if `make` succeeds.
- * A cache that fails counts as a miss on get and is ignored on put, so it never blocks a reply.
+ * The cached reply for `key`, or a fresh one from `make`, stored only if `make` succeeds and
+ * `keep` allows it. A cache that fails counts as a miss on get and is ignored on put, so it never
+ * blocks a reply.
  */
-export async function cached(env: Env, key: string, make: () => Promise<unknown>): Promise<{ body: unknown; hit: boolean }> {
+export async function cached(
+  env: Env,
+  key: string,
+  make: () => Promise<unknown>,
+  keep: (body: unknown) => boolean = () => true,
+): Promise<{ body: unknown; hit: boolean }> {
   const call = async (payload: unknown) => {
     const stub = env.CACHE.get(env.CACHE.idFromName('site'))
     return (await stub.fetch('https://cache/op', { method: 'POST', body: JSON.stringify(payload) })).json()
@@ -74,6 +84,7 @@ export async function cached(env: Env, key: string, make: () => Promise<unknown>
     // A broken cache is a miss.
   }
   const body = await make()
+  if (!keep(body)) return { body, hit: false }
   try {
     await call({ op: 'put', key, body })
   } catch {

@@ -85,7 +85,7 @@ describe('searchBranded', () => {
     expect(Object.keys(counts).some((k) => k.startsWith('usda:'))).toBe(true)
     expect(Object.keys(counts).some((k) => k.startsWith('ai:'))).toBe(false)
     const second = await worker.fetch(post('/branded', { mode: 'search', query: 'Greek  yogurt' }), env)
-    expect(second.headers.get('X-Cache')).toBe('HIT')
+    expect(second.status).toBe(200)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 

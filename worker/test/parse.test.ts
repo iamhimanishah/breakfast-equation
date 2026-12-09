@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index.ts'
 import { UnreadableError } from '../src/errors.ts'
-import { checkParseReply, handleParse } from '../src/parse.ts'
+import { checkParseReply, handleParse, keepInCache } from '../src/parse.ts'
 import type { ParseReply } from '../../src/engine/worker-types.ts'
 import type { Env } from '../src/env.ts'
-import { liveEnv, openAIReply, post, testEnv } from './helpers.ts'
+import { lastCache, liveEnv, openAIReply, post, testEnv } from './helpers.ts'
 
 const LEMON: ParseReply = { amount: 1, unit: 'tbsp', food: 'lemon juice', notes: [], assumptions: ['half a lemon gives about 1 tbsp juice'] }
 
@@ -64,6 +64,14 @@ describe('checkParseReply', () => {
     expect(reply.assumptions).toEqual(many.slice(0, 5))
   })
 
+  it('drops a note that repeats the line even with different punctuation', () => {
+    expect(checkParseReply({ ...LEMON, notes: ['oat milk assumed unsweetened'] }, 'Oat milk.').notes).toEqual([])
+  })
+
+  it('keeps the notes of a line with no letters or digits', () => {
+    expect(checkParseReply({ ...LEMON, food: 'banana', assumptions: ['a medium banana'] }, '🍌').assumptions).toEqual(['a medium banana'])
+  })
+
   it('drops notes and assumptions that repeat the line, whatever the case or spacing', () => {
     const reply = checkParseReply(
       { ...LEMON, notes: ['Read "Juice of  half a LEMON" as lemon juice'], assumptions: ['juice of half a lemon is 1 tbsp', 'lemons vary'] },
@@ -74,19 +82,56 @@ describe('checkParseReply', () => {
   })
 })
 
+describe('keepInCache', () => {
+  it('keeps a reply whose food words are not a copy of the line', () => {
+    expect(keepInCache('juice of half a lemon', LEMON)).toBe(true)
+  })
+
+  it('refuses a copy of the line, whatever the case, spacing or punctuation', () => {
+    expect(keepInCache('Oat milk', { ...LEMON, food: 'oat milk' })).toBe(false)
+    expect(keepInCache('Oat milk.', { ...LEMON, food: 'oat milk' })).toBe(false)
+    expect(keepInCache('oat-milk!', { ...LEMON, food: 'oat milk' })).toBe(false)
+  })
+
+  it('fails closed on a body without food words', () => {
+    expect(keepInCache('oats', {})).toBe(false)
+    expect(keepInCache('oats', null)).toBe(false)
+  })
+})
+
 describe('POST /parse through the router', () => {
-  it('answers with the reply, a MISS, then a HIT that makes no OpenAI call and takes no cap slot', async () => {
+  it('answers with the reply, then serves a repeat from the cache with no OpenAI call and no cap slot', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const { env, capsState } = await liveEnv()
     const first = await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), env)
     expect(first.status).toBe(200)
-    expect(first.headers.get('X-Cache')).toBe('MISS')
+    expect(lastCache(log)).toBe('MISS')
     expect(await first.json()).toEqual(LEMON)
     const slots = JSON.stringify(capsState.storage.data.get('counts'))
-    const second = await worker.fetch(post('/parse', { line: 'Juice of half a lemon' }), env)
-    expect(second.headers.get('X-Cache')).toBe('HIT')
+    const second = await worker.fetch(post('/parse', { line: 'juice of  half a lemon ' }), env)
+    expect(lastCache(log)).toBe('HIT')
     expect(await second.json()).toEqual(LEMON)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(capsState.storage.data.get('counts'))).toBe(slots)
+    log.mockRestore()
+  })
+
+  it('does not tell the browser whether a reply came from the cache', async () => {
+    const { env } = await liveEnv()
+    await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), env)
+    const second = await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), env)
+    expect(second.headers.get('X-Cache')).toBeNull()
+  })
+
+  it('serves but never caches a reply whose food words contain the whole line', async () => {
+    fetchMock.mockImplementation(async () => openAIReply({ ...LEMON, food: 'oat milk' }))
+    const { env, cacheState } = await liveEnv()
+    const res = await worker.fetch(post('/parse', { line: 'Oat milk' }), env)
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { food: string }).food).toBe('oat milk')
+    expect(cacheState.storage.data.size).toBe(0)
+    await worker.fetch(post('/parse', { line: 'Oat milk' }), env)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('turns an amount out of range into 502 unreadable with a plain message, and caches nothing', async () => {
@@ -173,7 +218,6 @@ describe('POST /parse through the router', () => {
     const { env: open } = await liveEnv()
     const allowed = await worker.fetch(post('/parse', { line: 'juice of half a lemon' }), { ...open, CACHE: env.CACHE })
     expect(allowed.status).toBe(200)
-    expect(allowed.headers.get('X-Cache')).toBe('MISS')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 

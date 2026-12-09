@@ -115,6 +115,37 @@ describe('pickFood', () => {
     expect([...out.assumptions, ...out.matchAssumptions].join(' ')).not.toContain('label serving')
   })
 
+  it('applies an AI estimate\'s serving to a count, and says it is an estimate', () => {
+    const [count] = draft('1 siggis skyr tub')
+    const est: Food = { ...tub, fdcId: -1000123, name: 'siggis skyr', source: 'estimate', portions: [{ label: 'tub', grams: 150 }] }
+    const out = pickFood(count, est, matcher)
+    expect(out.unit).toBe('tub')
+    expect(out.matchAssumptions).toContain('1 counted as one AI-estimated serving (150 g)')
+    expect(out.matchAssumptions.join(' ')).not.toContain('label serving')
+  })
+
+  it('says how many AI-estimated servings for a count above 1', () => {
+    const [count] = draft('2 siggis skyr tubs')
+    const est: Food = { ...tub, fdcId: -1000123, name: 'siggis skyr', source: 'estimate', portions: [{ label: 'tub', grams: 150 }] }
+    expect(pickFood(count, est, matcher).matchAssumptions).toContain('2 counted as 2 AI-estimated servings (150 g each)')
+  })
+
+  it('ignores an AI estimate serving named after a weight unit, whose grams would not match', () => {
+    const [count] = draft('1 siggis skyr tub')
+    for (const label of ['oz', 'g']) {
+      const est: Food = { ...tub, fdcId: -1000123, name: 'siggis skyr', source: 'estimate', portions: [{ label, grams: 150 }] }
+      const out = pickFood(count, est, matcher)
+      expect(out.unit).toBe('')
+      expect(out.matchAssumptions.join(' ')).not.toContain('serving (150 g)')
+    }
+  })
+
+  it('applies an AI estimate serving whose grams have many decimals', () => {
+    const [count] = draft('1 siggis skyr tub')
+    const est: Food = { ...tub, fdcId: -1000123, name: 'siggis skyr', source: 'estimate', portions: [{ label: 'tub', grams: 113.39809 }] }
+    expect(pickFood(count, est, matcher).unit).toBe('tub')
+  })
+
   it('keeps a unit the person chose themselves', () => {
     const [count] = draft('1 Chobani vanilla greek yogurt cup')
     const chosen = { ...pickFood(count, tub, matcher), unit: 'g', labelServing: undefined }
