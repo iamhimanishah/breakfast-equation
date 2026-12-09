@@ -339,6 +339,11 @@ button.small {
   margin: 0.4rem 0 0;
 }
 
+.table-badge {
+  margin-left: 0.4rem;
+  white-space: nowrap;
+}
+
 .worker-status:empty {
   margin: 0;
 }

@@ -9,6 +9,7 @@ import {
   venn1,
   type DraftLine,
   type RecipeResult,
+  estimateLines,
 } from '../../engine/index.ts'
 import { Mascot } from '../Mascot'
 import { ProgressRing } from '../ProgressRing'
@@ -44,6 +45,7 @@ export function ResultsScreen({
   const litNames = [v.protein && 'protein', v.micros && 'micros', v.fiber && 'fiber'].filter(Boolean)
   const groups = groupAssumptions([...assumptions, ...result.assumptions], lines)
   const divide = whole ? 1 : servings
+  const estimated = estimateLines(lines)
 
   return (
     <div className="results-screen">
@@ -63,6 +65,11 @@ export function ResultsScreen({
           {!result.complete && (
             <p className="results-warn" role="note">
               Some lines were left out (see below), so these numbers are incomplete.
+            </p>
+          )}
+          {estimated.length > 0 && (
+            <p className="results-warn" role="note">
+              Uses an AI estimate for {estimated.join(', ')}. Check the package for real numbers.
             </p>
           )}
         </div>
@@ -187,7 +194,10 @@ export function ResultsScreen({
             <tbody>
               {result.lines.map((l, i) => (
                 <tr key={`${l.name}-${i}`}>
-                  <th scope="row">{l.name}</th>
+                  <th scope="row">
+                    {l.name}
+                    {estimated.includes(l.name) && <span className="badge badge-estimate table-badge">AI estimate</span>}
+                  </th>
                   <td>{fmt(l.grams / divide, 1)}</td>
                   <td>{fmt((l.nutrients.kcal ?? 0) / divide)}</td>
                   <td>{fmt((l.nutrients.protein ?? 0) / divide, 1)}</td>
@@ -198,6 +208,7 @@ export function ResultsScreen({
               ))}
             </tbody>
           </table>
+          {estimated.length > 0 && <p className="hint small">AI estimate, not from USDA or a label: check the package.</p>}
         </div>
       </section>
 
