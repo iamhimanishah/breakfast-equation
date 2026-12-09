@@ -28,7 +28,7 @@ Text sketch of a flagged line:
 ```
 juice of half a lemon      Not counted: no amount given
 [Pick a food] [Enter values by hand] [Ask AI]
-Sends only this line to OpenAI, through this site's server. Nothing is stored.
+Sends only this line to OpenAI or USDA. This site doesn't save it; OpenAI handles it under its own data policy.
 ```
 
 ## Goals
@@ -80,7 +80,7 @@ Himani picked A on 2026-12-08.
 - **Input limits.** `POST` with a JSON body only. `/parse`: `line` up to 200 characters. `/branded`: `query` up to 100 characters, plus `mode: "search" | "estimate"`. Anything else is a 400 with a plain message.
 - **Per-visitor limit** (rate limiting binding, keyed by `CF-Connecting-IP`): 10 calls per 60 s for AI calls (`/parse` and estimates), 20 per 60 s for brand searches. Over the limit: 429.
 - **Site-wide caps** (one small Durable Object counter): `DAILY_AI_CAP` AI calls per UTC day (default 300) and `HOURLY_USDA_CAP` USDA calls per hour (default 800, under USDA's 1,000). Over a cap: 429 with `{ error: "paused", until }`.
-- **Cache.** Responses for `/parse` and `/branded` are cached for 24 hours. The cache key is a SHA-256 hash of the endpoint, mode and normalized text, and the cached body holds no line or query text: the `/parse` reply carries only amount, unit, food words and assumptions written without quoting the line, and the client adds the "AI read '...' as ..." wording itself. A cache hit costs no OpenAI or USDA call and doesn't count toward the caps. The Cache API is the first choice; if it doesn't work on the default `workers.dev` address, the builder falls back to the Durable Object or KV with the same hashed keys.
+- **Cache.** Responses for `/parse` and `/branded` are cached for 24 hours. The cache key is a SHA-256 hash of the endpoint, mode and normalized text, and the cached body holds no line or query text: the `/parse` reply carries only amount, unit, food words and assumptions written without quoting the line, and the client adds the "AI read '...' as ..." wording itself. A cache hit costs no OpenAI or USDA call and doesn't count toward the caps. The cache lives in a small Durable Object (`ReplyCache`, SQLite storage), not the Cache API, because Cloudflare only promises working Cache API operations on custom domains and the deploy guide uses the default `workers.dev` address. Expired entries are dropped as they are read and in a daily sweep. Responses carry `X-Cache: HIT` or `MISS`, and the deploy guide's final check looks for a HIT on a repeat.
 - **Timeouts.** 10 s for OpenAI, 8 s for USDA; failures return 502 with a plain message.
 - **Secrets.** `OPENAI_API_KEY` and `FDC_API_KEY` as Cloudflare secrets. `OPENAI_MODEL` is a plain variable, set to OpenAI's current mini model, so it can change without code. A gitignored `.dev.vars` holds keys for local runs.
 - **Logs** contain only the endpoint, status and timing, never the line or query text.

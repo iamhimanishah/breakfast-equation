@@ -6,7 +6,8 @@ name: Fetch USDA Branded test data
 # is how the tests get real USDA output instead of a hand-written guess.
 #
 # It uses USDA's public DEMO_KEY, so it needs no secret. The demo key allows a
-# few requests per hour, and this makes two.
+# few requests per hour per IP, and this makes two. GitHub runners share IPs, so
+# a run can fail with a 429; running it again later is enough.
 #
 # Two jobs: "fetch" runs with a read-only token; only "open-pr", which runs no
 # project code, gets write access.
@@ -47,8 +48,16 @@ jobs:
             fi
             echo "$query: $(jq '.foods | length' "$RUNNER_TEMP/fixtures/$file") foods"
           }
+          # The Worker's drinks tests need at least one result sold by volume.
+          has_ml() {
+            jq -e '[.foods[] | select((.servingSizeUnit // "") | ascii_downcase | IN("ml", "mlt"))] | length > 0' "$RUNNER_TEMP/fixtures/$1" > /dev/null
+          }
           search 'chobani vanilla greek' branded-chobani.json
           search 'oat milk' branded-oat-milk.json
+          if ! has_ml branded-oat-milk.json; then
+            echo "None of USDA's oat milk results has a serving in ml, so the drinks tests would have nothing to check. Try again later or change the query." >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: branded-fixtures
@@ -96,8 +105,11 @@ jobs:
 
             ## Testing done
 
-            - [x] Each file is a search response with at least one food (the Action stops otherwise)
-            - [ ] Not tested: the files are raw USDA output, used by the Worker's mapping tests once those exist
+            This PR was opened by the Action's token, so CI doesn't run on it automatically.
+
+            - [x] Each file is a search response with at least one food, and the oat milk file has at least one result served in ml (the Action stops otherwise)
+            - [ ] Run `npm test` in `worker/` on this branch, if the Worker's mapping tests exist by then
+            - [ ] Not tested: the files are raw USDA output; the Worker's mapping tests check them
             - [ ] Browser check: not applicable (test data only)
             - [ ] Reviewed with the `code-review-and-quality` skill: run `/review-loop` on this PR
             - [ ] Tests written first: not applicable (test data only)
