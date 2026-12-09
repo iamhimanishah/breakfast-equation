@@ -1,5 +1,6 @@
 import type { Env } from './env.ts'
 export { Caps } from './caps.ts'
+export { ReplyCache } from './cache.ts'
 import { corsHeaders, json, readRequest } from './http.ts'
 
 export default {

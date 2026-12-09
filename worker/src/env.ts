@@ -18,4 +18,6 @@ export interface Env {
   USDA_LIMITER: RateLimit
   /** The site-wide cap counter. */
   CAPS: DurableObjectNamespace
+  /** The 24-hour reply cache, keyed by hashes. */
+  CACHE: DurableObjectNamespace
 }
