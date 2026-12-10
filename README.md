@@ -53,3 +53,5 @@ npm run dev
 ## License
 
 [MIT](LICENSE) © 2026 Himani Shah. Not medical advice.
+
+The MIT license covers the project's own code. The bundled Fredoka and Inter fonts are under the SIL Open Font License 1.1.

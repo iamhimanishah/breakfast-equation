@@ -52,8 +52,11 @@ town at dusk) that Himani provided and holds a license for.
 
 - Numeric contrast pass on the hero/topbar/footer text over the image with the
   accessibility-engineering skill (tint plus text-shadow is in place; confirm AA).
-- Replace the README credit placeholder with the real artist attribution and license.
-- Consider an optimized/`webp` version of the background for large screens.
+  Done 2026-12-10 for the CSS sky (PR #29): every line is at least 6.4:1 at 320 to 1920px.
+- ~~Replace the README credit placeholder with the real artist attribution and license.~~
+  No longer needed: the image is gone (2026-12-10).
+- ~~Consider an optimized/`webp` version of the background for large screens.~~ No longer
+  needed: the sky is CSS.
 
 The approved visual reference is `2026-12-08-ui-winter-redesign-mockup.html` in this
 folder (open in a browser).
