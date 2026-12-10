@@ -15,10 +15,11 @@ import { Mascot } from '../Mascot'
 import { ProgressRing } from '../ProgressRing'
 import { sourceUrl } from '../food-labels'
 import { formatAgainstTarget, formatNumber as fmt } from '../format'
+import { HEADLINE } from './share-card-data'
+import { ShareCard } from './ShareCard'
 import { SlotView } from './SlotView'
 import { BalanceVenn, FeedsVenn } from './Venns'
 
-const HEADLINE = { sleepy: 'Sleepy berry', okay: 'Okay berry', happy: 'Happy berry!', champion: 'Champion berry!' }
 
 export function ResultsScreen({
   title,
@@ -82,6 +83,8 @@ export function ResultsScreen({
           </button>
         </div>
       </section>
+
+      <ShareCard title={title} result={result} lines={lines} />
 
       <section aria-label={whole ? 'Calories and macros, whole recipe' : 'Calories and macros, per serving'} className="macro-cards">
         {(['kcal', 'protein', 'fiber', 'carbs', 'fat'] as const).map((key) => {
