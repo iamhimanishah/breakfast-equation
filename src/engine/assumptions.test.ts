@@ -72,4 +72,21 @@ describe('groupAssumptions', () => {
       },
     ])
   })
+
+  it('merges an AI estimate\'s missing values into one note that still says they come from the AI estimate', () => {
+    const skyr = food(-1000123, 'Siggis skyr', 'estimate')
+    const groups = groupAssumptions(
+      [
+        'Siggis skyr: AI estimate, not from USDA or a label: check the package',
+        'Siggis skyr: the AI estimate gives no fat; counted as 0',
+        'Siggis skyr lists no zinc; counted as 0',
+        'Siggis skyr lists no fat; counted as 0',
+      ],
+      [{ name: 'skyr', food: skyr }],
+    )
+    expect(groups[0].notes).toEqual([
+      'AI estimate, not from USDA or a label: check the package',
+      'the AI estimate gives no fat, zinc; counted as 0',
+    ])
+  })
 })

@@ -197,8 +197,9 @@ const SERVINGS_RES = [
 ]
 // Only a line that is just the heading word ends the ingredients ("Preparation: 5 minutes" doesn't).
 const DIRECTIONS_RE = /^(?:directions|method|instructions|steps|preparation|notes|tips|nutrition)\s*:?$/i
-// Time labels such as "Prep time: 5 minutes" or "Preparation: 5 minutes" aren't ingredients.
-const TIME_LABEL_RE = /^(?:prep(?:aration)?|cook(?:ing)?|bake|baking|total|active|chill(?:ing)?|rest(?:ing)?)(?:\s+time)?\s*:?\s*\d/i
+// Time labels such as "Prep time: 5 minutes", "- Total time: about 15 min" or "Ready in 15 minutes" aren't ingredients.
+const TIME_LABEL_RE =
+  /^(?:[-*•]\s+)?(?:(?:prep(?:aration)?|cook(?:ing)?|bake|baking|total|active|chill(?:ing)?|rest(?:ing)?)(?:\s+time)?\s*:?|ready\s+in)\s*(?:about\s+)?\d/i
 
 function readServings(line: string): { servings: number; rest: string } | undefined {
   for (const re of SERVINGS_RES) {
@@ -222,7 +223,8 @@ export function parseRecipe(text: string): ParsedRecipe {
     const raw = rawLine.trim()
     if (raw === '') continue
     if (DIRECTIONS_RE.test(raw)) break
-    if (TIME_LABEL_RE.test(raw)) continue
+    // "Total: 2 servings" looks like a time label but gives the servings, so it is read below.
+    if (TIME_LABEL_RE.test(raw) && !readServings(raw)) continue
     if (raw.endsWith(':') || /^ingredients$/i.test(raw)) {
       first = false
       continue

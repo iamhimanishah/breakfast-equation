@@ -49,15 +49,19 @@ export function groupAssumptions(assumptions: string[], lines: { name: string; f
   return general.length > 0 ? [...merged, { food: 'General', notes: general }] : merged
 }
 
-const MISSING = /^(?:USDA )?lists no (.+); counted as 0$/
+const MISSING = /^(?:USDA |the AI estimate )?(?:lists|gives) no (.+); counted as 0$/
 
-/** Folds a food's "lists no X; counted as 0" notes (from the matcher and the engine) into one, where the first was. */
+/**
+ * Folds a food's "lists no X; counted as 0" notes (from the matcher, the engine and an AI estimate's pick)
+ * into one, where the first was. An AI estimate's merged note still says the values come from the estimate.
+ */
 function mergeMissing(notes: string[]): string[] {
   const names: string[] = []
   for (const n of notes) for (const name of MISSING.exec(n)?.[1].split(', ') ?? []) if (!names.includes(name)) names.push(name)
   if (names.length === 0) return notes
   const first = notes.findIndex((n) => MISSING.test(n))
   const rest = notes.filter((n) => !MISSING.test(n))
-  rest.splice(first, 0, `lists no ${names.join(', ')}; counted as 0`)
+  const lead = notes.some((n) => n.startsWith('the AI estimate gives no ')) ? 'the AI estimate gives no' : 'lists no'
+  rest.splice(first, 0, `${lead} ${names.join(', ')}; counted as 0`)
   return rest
 }

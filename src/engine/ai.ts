@@ -21,6 +21,8 @@ export function applyParse(line: DraftLine, reply: ParseReply, matcher: Matcher)
     ...line,
     name: reply.food,
     unit: reply.unit,
+    // The AI's unit is the line's own now, not a serving an earlier pick set.
+    labelServing: undefined,
     food: m.food,
     slot: m.food ? slotFor(m.food.fdcId) : undefined,
     match: { confidence: m.confidence, via: m.via, reason: m.reason, candidates: m.candidates },
@@ -62,9 +64,9 @@ export function withBrandServing(line: DraftLine, food: Food): DraftLine {
   return { ...line, unit: label, labelServing: true, matchAssumptions: [...line.matchAssumptions, note] }
 }
 
-/** The line with a food the person picked: its own notes, its slot, and, for a brand, the label serving. */
+/** The line with a food the person picked: its own notes, its slot, and, for a brand or AI estimate, its serving. */
 export function pickFood(line: DraftLine, food: Food, matcher: Matcher): DraftLine {
-  // Undo a serving unit an earlier brand pick set, so the count is read again for this food.
+  // Undo a serving unit an earlier brand or AI estimate pick set, so the count is read again for this food.
   const base: DraftLine = line.labelServing ? { ...line, unit: '', labelServing: undefined } : line
   const missing = food.source === 'manual' ? [] : matcher.missingCore(food)
   const picked: DraftLine = {

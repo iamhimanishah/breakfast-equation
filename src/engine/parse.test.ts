@@ -156,6 +156,15 @@ describe('parseRecipe', () => {
     expect(r.lines.map((l) => l.name)).toEqual(['oats', 'honey'])
   })
 
+  it('skips time labels after a bullet, with "about", and "Ready in", but still reads servings', () => {
+    const r = parseRecipe(
+      'Overnight oats\n- Prep time: 5 min\nTotal time: about 15 min\nReady in 15 minutes\n• Ready in about 1 hour\nTotal: 2 servings\n1 cup oats',
+    )
+    expect(r.title).toBe('Overnight oats')
+    expect(r.servings).toBe(2)
+    expect(r.lines.map((l) => l.name)).toEqual(['oats'])
+  })
+
   it('reads decimal servings whole and ignores zero', () => {
     expect(parseRecipe('Serves 1.5\n1 cup oats').servings).toBe(1.5)
     expect(parseRecipe('1.5 servings\n1 cup oats').servings).toBe(1.5)
