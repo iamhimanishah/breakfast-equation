@@ -28,14 +28,30 @@ describe('groupAssumptions', () => {
     ])
   })
 
-  it('puts a shortlist note under the line whose name ends with the shortlist word, like "oats" under "raw oats"', () => {
+  it('puts a line\'s own shortlist note under that line, like "oats" under "organic oats"', () => {
     const oats = food(173904, 'Cereals, oats, regular and quick, not fortified, dry')
     const groups = groupAssumptions(
       ['oats: dry rolled oats assumed', 'Cereals, oats, regular and quick, not fortified, dry: omega-3 uses total 18:3'],
-      [{ name: 'raw oats', food: oats }, ...lines],
+      [{ name: 'organic oats', food: oats, matchAssumptions: ['oats: dry rolled oats assumed'] }, ...lines],
     )
     expect(groups).toEqual([
-      { food: 'raw oats', fdcId: 173904, source: 'sr_legacy', notes: ['dry rolled oats assumed', 'omega-3 uses total 18:3'] },
+      { food: 'organic oats', fdcId: 173904, source: 'sr_legacy', notes: ['dry rolled oats assumed', 'omega-3 uses total 18:3'] },
+    ])
+  })
+
+  it('puts a shortlist note under the line that made it when two lines end with the same word', () => {
+    const almond = food(174832, 'Beverages, almond milk, unsweetened, shelf stable')
+    const dairy = food(171265, 'Milk, reduced fat, fluid, 2% milkfat')
+    const groups = groupAssumptions(
+      ['almond milk: unsweetened assumed', 'milk: 2% milk assumed'],
+      [
+        { name: 'almond milk', food: almond, matchAssumptions: ['almond milk: unsweetened assumed'] },
+        { name: 'warm milk', food: dairy, matchAssumptions: ['milk: 2% milk assumed'] },
+      ],
+    )
+    expect(groups.map((g) => [g.food, g.notes])).toEqual([
+      ['almond milk', ['unsweetened assumed']],
+      ['warm milk', ['2% milk assumed']],
     ])
   })
 

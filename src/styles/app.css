@@ -341,9 +341,9 @@ button.small {
   background: #faf9fd;
 }
 
-/* Fade the numbers and the food name, but not the badge or reason text, which must stay readable (WCAG contrast). */
+/* Fade the numbers and the food name, but not the badge, the reason text or "No food matched", which must stay readable (WCAG contrast). */
 .line.uncounted .line-body,
-.line.uncounted .food-name {
+.line.uncounted .food-name:not(.missing) {
   opacity: 0.65;
 }
 
