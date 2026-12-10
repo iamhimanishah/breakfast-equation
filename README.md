@@ -1,22 +1,55 @@
 # Breakfast Equation
 
-Paste a recipe and see what's really in it: calories, protein, carbs, fat, fiber and 12 micronutrients, per serving, with every number sourced from USDA FoodData Central and every assumption shown.
+Paste a recipe and see what's really in it: calories, protein, carbs, fat, fiber and 12 micronutrients, per serving. Every number comes from USDA FoodData Central, and every assumption is shown.
 
 **Live site:** https://iamhimanishah.github.io/breakfast-equation/
 
-> Status: early development. The themed shell is live; the nutrition engine is next.
+![A share card from the site: "Champion berry!" for cocoa tri berry baked oats, 437 kcal, 25.4 g protein and 15.3 g fiber per serving, and 10 of 12 micronutrients at target](docs/images/share-card.png)
 
-## How it will work
+## How it works
 
-1. **Paste** a recipe, one ingredient per line.
-2. **Parse.** Rules read the amount, unit and food. Lines the rules can't read go to an LLM, and any assumption it makes is listed.
-3. **Confirm.** Check each matched food and gram weight, and edit anything that's off.
-4. **Results.** Macros, fiber, 12 micronutrients against daily targets, a per-ingredient breakdown, progress rings and a blueberry mascot that reacts to how balanced the recipe is.
+1. **Paste** a recipe, one ingredient per line. A first line with no amount is read as the title, and "serves 4" sets the servings.
+2. **Parse.** Rules read each line's amount, unit and food. They handle fractions ("1 1/2 cups"), ranges ("1-2 tbsp", where the middle is used and noted), "optional" lines, lines that list several foods ("blueberries, blackberries and raspberries", split evenly), and they skip headings and time labels ("Prep time: 5 min").
+3. **Confirm.** Each line is matched to a USDA food and turned into grams. Lines the site isn't sure about are flagged. For each line you can change the food, change the amount or unit, untick it, or enter the values from a label by hand. Nothing is counted until you analyze.
+4. **Results.** The numbers per serving or for the whole recipe, the 12 micronutrients as rings against their targets, the two balance diagrams from the article, a per-ingredient table, and every assumption grouped by food, with each USDA food linked to its FoodData Central page. A blueberry chef shows how balanced the breakfast is.
+5. **Share.** The results screen makes a 1080 x 1080 card in your browser, like the one above, to download or share from your phone.
 
-## Data sources
+## Where the numbers come from
 
-- [USDA FoodData Central](https://fdc.nal.usda.gov/): SR Legacy (April 2018, final) and Foundation Foods (release of 2026-10-29) ship with the site and load when you analyze a recipe; branded foods are searched on demand.
-- Daily targets: NIH Office of Dietary Supplements fact sheets and the National Academies DRIs. The default is 25% of the daily value for women 19 to 50, one breakfast in a four-meal day.
+- **Foods:** [USDA FoodData Central](https://fdc.nal.usda.gov/). SR Legacy (April 2018, final) and Foundation Foods (release of 2026-10-29) ship with the site, and load when you analyze a recipe. USDA Branded Foods are searched on demand, when the optional Worker is set up.
+- **Targets:** NIH Office of Dietary Supplements fact sheets and the National Academies DRIs. Each micronutrient target is 25% of the daily value for women 19 to 50: one breakfast in a four-meal day. The results screen links the sources: the protein, fiber and calorie targets each to its study or guideline, and the micronutrient targets to the NIH fact sheets.
+- **Hand-entered values** are labelled as yours. **AI estimates** are labelled as estimates everywhere they appear, and the results tell you to check the package.
+
+## How the scoring works
+
+- A micronutrient **hits** when the recipe gives at least its target per serving. Rounding never turns a miss into a hit.
+- Three **balance circles**, from Part 1 of the article:
+  - protein, lit at 20 g per serving (about 0.4 g per kg in one meal, the low end);
+  - fiber, lit at 6 g (25% of the 25 g DRI for women);
+  - micronutrients, lit when 8 of the 12 hit.
+- The **mood** follows the circles: Sleepy berry with none lit, Okay berry with one, Happy berry with two, Champion berry with all three.
+- Calories are shown against about 400 kcal for one breakfast (25% of 1,600 kcal) as a reference. They are not scored.
+- The **polyphenol badge** shows when the recipe has foods the article links to polyphenols. USDA has no polyphenol data, so the badge is not one of the 12 and is not scored.
+
+## AI help (optional)
+
+With the Cloudflare Worker deployed, the confirm screen gets two more buttons:
+
+- **Ask AI** reads a line the rules can't, like "juice of half a lemon". The AI only names the amount, unit and food words; the site's own matcher still picks the USDA food, and the AI's reading is shown as a note.
+- **Search brands** finds a product in USDA Branded Foods. When USDA doesn't have it, it can offer an AI estimate, flagged as an estimate and never cited as USDA.
+
+The OpenAI and USDA keys live only in the Worker, never in the site. Without the Worker, the site works fully and the two buttons don't show.
+
+## Self-host the Worker
+
+`docs/deploy-worker.md` walks through it in about 20 minutes:
+
+1. Create a Cloudflare account, and get an OpenAI key and a USDA FoodData Central key.
+2. Deploy the Worker from the `worker` folder with `npx wrangler deploy`.
+3. Add the two keys as Cloudflare secrets.
+4. Set the `VITE_WORKER_URL` repository variable to the Worker's address, and re-run **Deploy to GitHub Pages**.
+
+The Worker limits each visitor to 10 AI calls and 20 brand searches a minute, and the whole site to 300 AI calls a day and 800 brand searches an hour. All four limits are set in `worker/wrangler.jsonc`.
 
 ## Refreshing the food data
 
@@ -38,24 +71,23 @@ npm run data:verify -- src/data/foods.json
 
 ```bash
 npm install
-npm run dev
+npm run dev       # the site at http://localhost:5173/breakfast-equation/
+npm test          # site tests
+npm run build     # type check and build
+npx oxlint        # lint
+
+cd worker
+npm install
+npm test          # Worker tests
+npm run typecheck
 ```
 
-## Roadmap
+## Contributing
 
-1. Scaffold, theme and Pages deploy
-2. USDA data build, nutrition engine and unit conversion
-3. Rule parser and confirm screen
-4. Results screen
-5. Cloudflare Worker for LLM parsing and branded foods
-6. Image card export and launch
-
-## Credits
-
-The winter night background (`public/winter-bg.jpeg`) is used under license. Replace this line with the artist credit and license terms before publishing.
+Found a wrong number, or want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
 [MIT](LICENSE) © 2026 Himani Shah. Not medical advice.
 
-The MIT license covers the project's own code. Third-party assets such as the background illustration keep their own terms (see Credits).
+The MIT license covers the project's own code. The bundled Fredoka and Inter fonts are under the SIL Open Font License 1.1.
