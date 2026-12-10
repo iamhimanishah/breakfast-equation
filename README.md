@@ -50,12 +50,8 @@ npm run dev
 5. Cloudflare Worker for LLM parsing and branded foods
 6. Image card export and launch
 
-## Credits
-
-The winter night background (`public/winter-bg.jpeg`) is used under license. Replace this line with the artist credit and license terms before publishing.
-
 ## License
 
 [MIT](LICENSE) © 2026 Himani Shah. Not medical advice.
 
-The MIT license covers the project's own code. Third-party assets such as the background illustration keep their own terms (see Credits).
+The MIT license covers the project's own code. The bundled Fredoka and Inter fonts are under the SIL Open Font License 1.1.

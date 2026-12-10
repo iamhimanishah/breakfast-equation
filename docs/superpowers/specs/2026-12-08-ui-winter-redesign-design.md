@@ -1,5 +1,7 @@
 # UI redesign: cozy winter night
 
+> Update 2026-12-10: at Himani's request the town illustration is no longer used. The background is now a night sky drawn in CSS (sky gradient, moon, stars, snowy hills) in `.winter-bg`, so there is no outside image to credit. The snow, tint and vignette are unchanged.
+
 Date: 2026-12-08
 Status: approved look (see mockup), built on branch `design/winter-mascot-refresh`
 
@@ -50,8 +52,11 @@ town at dusk) that Himani provided and holds a license for.
 
 - Numeric contrast pass on the hero/topbar/footer text over the image with the
   accessibility-engineering skill (tint plus text-shadow is in place; confirm AA).
-- Replace the README credit placeholder with the real artist attribution and license.
-- Consider an optimized/`webp` version of the background for large screens.
+  Done 2026-12-10 for the CSS sky (PR #29): every line is at least 6.4:1 at 320 to 1920px.
+- ~~Replace the README credit placeholder with the real artist attribution and license.~~
+  No longer needed: the image is gone (2026-12-10).
+- ~~Consider an optimized/`webp` version of the background for large screens.~~ No longer
+  needed: the sky is CSS.
 
 The approved visual reference is `2026-12-08-ui-winter-redesign-mockup.html` in this
 folder (open in a browser).
