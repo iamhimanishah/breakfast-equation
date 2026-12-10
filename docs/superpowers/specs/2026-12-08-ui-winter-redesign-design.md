@@ -1,5 +1,7 @@
 # UI redesign: cozy winter night
 
+> Update 2026-12-10: at Himani's request the town illustration is no longer used. The background is now a night sky drawn in CSS (sky gradient, moon, stars, snowy hills) in `.winter-bg`, so there is no outside image to credit. The snow, tint and vignette are unchanged.
+
 Date: 2026-12-08
 Status: approved look (see mockup), built on branch `design/winter-mascot-refresh`
 
