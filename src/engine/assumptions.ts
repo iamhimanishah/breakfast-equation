@@ -13,8 +13,9 @@ const norm = (s: string) => s.toLowerCase().trim()
 /**
  * Groups "<food>: <note>" assumptions by food, in first-seen order. A prefix matches a line by its
  * typed name, its food's USDA name, or the start of either ("pea protein" matches "pea protein
- * powder"). A note with no colon that starts with a line's USDA name ("X lists no zinc") goes
- * under that line. Other notes with no prefix go under "General", last. A food's "lists no" notes merge into one.
+ * powder"), or else the end of the typed name ("oats" matches "raw oats"). A note with no colon
+ * that starts with a line's USDA name ("X lists no zinc") goes under that line. Other notes with
+ * no prefix go under "General", last. A food's "lists no" notes merge into one.
  */
 export function groupAssumptions(assumptions: string[], lines: { name: string; food?: Food }[]): AssumptionGroup[] {
   const groups = new Map<string, AssumptionGroup>()
@@ -30,12 +31,12 @@ export function groupAssumptions(assumptions: string[], lines: { name: string; f
     const head = named?.food ? named.food.name : a.slice(0, at)
     const prefix = norm(head)
     const note = named?.food ? a.slice(head.length + 1) : a.slice(at + 2)
+    const names = (l: { name: string; food?: Food }) => [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
     const line =
       named ??
-      lines.find((l) => {
-        const names = [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
-        return names.some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `))
-      })
+      lines.find((l) => names(l).some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `))) ??
+      // A shortlist word at the end of the typed name: "oats: ..." belongs to "raw oats".
+      lines.find((l) => norm(l.name).endsWith(` ${prefix}`))
     const key = line ? `line:${norm(line.name)}` : `text:${prefix}`
     const group = groups.get(key) ?? {
       food: line ? line.name : head,

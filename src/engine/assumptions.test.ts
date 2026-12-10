@@ -28,6 +28,17 @@ describe('groupAssumptions', () => {
     ])
   })
 
+  it('puts a shortlist note under the line whose name ends with the shortlist word, like "oats" under "raw oats"', () => {
+    const oats = food(173904, 'Cereals, oats, regular and quick, not fortified, dry')
+    const groups = groupAssumptions(
+      ['oats: dry rolled oats assumed', 'Cereals, oats, regular and quick, not fortified, dry: omega-3 uses total 18:3'],
+      [{ name: 'raw oats', food: oats }, ...lines],
+    )
+    expect(groups).toEqual([
+      { food: 'raw oats', fdcId: 173904, source: 'sr_legacy', notes: ['dry rolled oats assumed', 'omega-3 uses total 18:3'] },
+    ])
+  })
+
   it('keeps a hand-entered food without a USDA link, and unknown names as their own group', () => {
     const groups = groupAssumptions(['My granola: values entered by you from a label', 'zorblax: not counted'], lines)
     expect(groups).toEqual([
