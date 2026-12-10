@@ -20,57 +20,71 @@ export interface GroupLine {
   matchAssumptions?: string[]
   /** False for a line that isn't counted; its notes never place another line's note. */
   counted?: boolean
+  /** The line as typed: the parts of a split line share it. */
+  raw?: string
 }
 
 /**
  * Groups "<food>: <note>" assumptions by food, in first-seen order.
- * A note goes under the one counted line whose own notes hold it ("oats: ..." under "organic oats").
- * Otherwise its prefix matches a line by its typed name, its food's USDA name, or the start of
- * either ("pea protein" matches "pea protein powder"). A note with no colon that starts with a
- * line's USDA name ("X lists no zinc") goes under that line. Other notes with no prefix go under
- * "General", last. A food's "lists no" notes merge into one.
+ * A note goes under the one counted line whose own notes hold it ("oats: ..." under "organic oats"),
+ * even a note with no prefix ("1 counted as one label serving"). A note the parts of one split line
+ * share (its split, its range) goes in a group named after the whole typed line. Otherwise a prefix
+ * matches a line by its food's exact USDA name, then by its typed name, its food's USDA name, or
+ * the start of either ("pea protein" matches "pea protein powder"). A note with no colon that
+ * starts with a line's USDA name ("X lists no zinc") goes under that line. Other notes with no
+ * prefix go under "General", last. A food's "lists no" notes merge into one.
  */
 export function groupAssumptions(assumptions: string[], lines: GroupLine[]): AssumptionGroup[] {
   const groups = new Map<string, AssumptionGroup>()
   const general: string[] = []
-  for (const a of assumptions) {
-    const at = a.indexOf(': ')
-    // Some engine notes read "<USDA name> lists no zinc; ..." with no colon.
-    const named = at > 0 ? undefined : lines.find((l) => l.food && norm(a).startsWith(`${norm(l.food.name)} `))
-    if (at <= 0 && !named?.food) {
-      if (!general.includes(a)) general.push(a)
-      continue
-    }
-    const head = named?.food ? named.food.name : a.slice(0, at)
-    const prefix = norm(head)
-    const note = named?.food ? a.slice(head.length + 1) : a.slice(at + 2)
-    const names = (l: GroupLine) => [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
-    // The counted line whose own notes declare this exact note owns it ("milk: 2% milk assumed"
-    // belongs to "warm milk", not "almond milk"). Require exactly one owner, so a split line's
-    // parts, which share one note, fall through to the name match instead.
-    const owners = lines.filter((l) => l.counted !== false && (l.matchAssumptions?.includes(a) || l.assumptions?.includes(a)))
-    const owner = owners.length === 1 ? owners[0] : undefined
-    // Two lines typed the same ("yogurt") with different foods: a note naming only that typed name can't be placed.
-    const typed = lines.filter((l) => norm(l.name) === prefix)
-    const ambiguous = new Set(typed.map((l) => l.food?.fdcId)).size > 1
-    const line =
-      owner ??
-      named ??
-      (ambiguous
-        ? undefined
-        : // A note named after a food belongs to that food's line, not an earlier line whose name it starts with.
-          (lines.find((l) => l.food && norm(l.food.name) === prefix) ??
-            lines.find((l) => names(l).some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `)))))
-    // Two lines typed the same can hold different foods: keep their notes apart by fdcId.
-    const key = line ? `line:${norm(line.name)}:${line.food?.fdcId ?? ''}` : `text:${prefix}`
+  const add = (key: string, food: string, line: GroupLine | undefined, note: string) => {
     const group = groups.get(key) ?? {
       key,
-      food: line ? line.name : head,
+      food,
       ...(line?.food ? { fdcId: line.food.fdcId, source: line.food.source } : {}),
       notes: [],
     }
     if (!group.notes.includes(note)) group.notes.push(note)
     groups.set(key, group)
+  }
+  // Two lines typed the same can hold different foods: keep their notes apart by fdcId.
+  const lineKey = (l: GroupLine) => `line:${norm(l.name)}:${l.food?.fdcId ?? ''}`
+  const names = (l: GroupLine) => [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
+  for (const a of assumptions) {
+    // The counted line whose own notes declare this exact note owns it ("milk: 2% milk assumed"
+    // belongs to "warm milk", not "almond milk"). Require exactly one owner.
+    const owners = lines.filter((l) => l.counted !== false && (l.matchAssumptions?.includes(a) || l.assumptions?.includes(a)))
+    const owner = owners.length === 1 ? owners[0] : undefined
+    // The parts of one split line share its notes (the split, a range): they belong to the whole typed line.
+    const wholeLine = owners.length > 1 && owners.every((l) => l.raw !== undefined && l.raw === owners[0].raw)
+    const at = a.indexOf(': ')
+    // Some engine notes read "<USDA name> lists no zinc; ..." with no colon.
+    const named = at > 0 ? undefined : lines.find((l) => l.food && norm(a).startsWith(`${norm(l.food.name)} `))
+    if (at <= 0 && !named?.food) {
+      // No "<food>: " prefix: under the one line that made it ("1 counted as one label serving"), else General.
+      if (owner) add(lineKey(owner), owner.name, owner, a)
+      else if (!general.includes(a)) general.push(a)
+      continue
+    }
+    // A quoted prefix names a whole typed line ('"strawberries and blueberries": split evenly').
+    const head = named?.food ? named.food.name : a.slice(0, at).replace(/^"(.+)"$/, '$1')
+    const prefix = norm(head)
+    const note = named?.food ? a.slice(named.food.name.length + 1) : a.slice(at + 2)
+    // A note named after a food belongs to that food's line, not an earlier line whose name it starts with.
+    const exact = lines.find((l) => l.food && norm(l.food.name) === prefix)
+    // Two lines typed the same ("yogurt") with different foods: a note naming only that typed name can't be placed.
+    const typed = lines.filter((l) => norm(l.name) === prefix)
+    const ambiguous = new Set(typed.map((l) => l.food?.fdcId)).size > 1
+    const line = wholeLine
+      ? undefined
+      : (owner ??
+        named ??
+        exact ??
+        (ambiguous
+          ? undefined
+          : lines.find((l) => names(l).some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `)))))
+    if (line) add(lineKey(line), line.name, line, note)
+    else add(`text:${prefix}`, head, undefined, note)
   }
   const merged = [...groups.values()].map((g) => ({ ...g, notes: mergeMissing(g.notes, g.source === 'estimate') }))
   return general.length > 0 ? [...merged, { key: 'general', food: 'General', notes: general }] : merged

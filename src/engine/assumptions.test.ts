@@ -70,13 +70,61 @@ describe('groupAssumptions', () => {
     expect(groups.map((g) => [g.food, g.notes])).toEqual([['milk', ['2% milk assumed']]])
   })
 
-  it('keeps a note shared by the parts of a split line as its own group', () => {
+  it('keeps a note shared by the parts of a split line as its own group, named after the whole line', () => {
     const note = '"mixed blueberries, blackberries and raspberries": split evenly into 3 parts'
     const part = (name: string, fdcId: number) => ({ name, food: food(fdcId, name), counted: true, assumptions: [note] })
     const groups = groupAssumptions([note], [part('blueberries', 1), part('blackberries', 2), part('raspberries', 3)])
     expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([
-      ['"mixed blueberries, blackberries and raspberries"', undefined, ['split evenly into 3 parts']],
+      ['mixed blueberries, blackberries and raspberries', undefined, ['split evenly into 3 parts']],
     ])
+  })
+
+  it('puts a split line\'s range note with its split note, not under the first part', () => {
+    const raw = '1-2 cups strawberries and blueberries'
+    const notes = ['strawberries and blueberries: 1 to 2 cup given; used 1.5', '"strawberries and blueberries": split evenly into 2 parts']
+    const part = (name: string, fdcId: number) => ({ name, raw, food: food(fdcId, name), counted: true, assumptions: notes })
+    const groups = groupAssumptions(notes, [part('strawberries', 1), part('blueberries', 2)])
+    expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([
+      ['strawberries and blueberries', undefined, ['1 to 2 cup given; used 1.5', 'split evenly into 2 parts']],
+    ])
+  })
+
+  it('puts an engine note under a food named exactly as two same-named lines are typed', () => {
+    const label = food(2345679, 'PEANUT BUTTER', 'label')
+    const usda = food(172470, 'Peanut butter, smooth style, without salt')
+    const groups = groupAssumptions(
+      ['PEANUT BUTTER: omega-3 uses total 18:3'],
+      [
+        { name: 'peanut butter', food: usda },
+        { name: 'peanut butter', food: label },
+      ],
+    )
+    expect(groups.map((g) => [g.fdcId, g.notes])).toEqual([[2345679, ['omega-3 uses total 18:3']]])
+  })
+
+  it('puts a note with no food prefix under the one line that made it, like a brand serving note', () => {
+    const bar = food(2000001, 'ACME OAT BAR', 'label')
+    const serving = '1 counted as one label serving (40 g)'
+    const groups = groupAssumptions(
+      [serving, 'Servings not given in the recipe; 1 used'],
+      [{ name: 'oat bar', food: bar, counted: true, matchAssumptions: [serving] }],
+    )
+    expect(groups.map((g) => [g.food, g.notes])).toEqual([
+      ['oat bar', [serving]],
+      ['General', ['Servings not given in the recipe; 1 used']],
+    ])
+  })
+
+  it('keeps a note with no food prefix in General when two separate lines made it', () => {
+    const note = 'pinch = 0.4 g assumed'
+    const groups = groupAssumptions(
+      [note],
+      [
+        { name: 'salt', raw: 'pinch of salt', counted: true, assumptions: [note] },
+        { name: 'cinnamon', raw: 'pinch of cinnamon', counted: true, assumptions: [note] },
+      ],
+    )
+    expect(groups.map((g) => [g.food, g.notes])).toEqual([['General', [note]]])
   })
 
   it('puts a note named after a food under the line with that exact food, not an earlier line whose name it starts with', () => {
