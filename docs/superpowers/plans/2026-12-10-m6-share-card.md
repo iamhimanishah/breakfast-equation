@@ -21,7 +21,7 @@
 ## Review Focus
 
 1. A long title, or one with emoji: it wraps to at most two lines with an ellipsis and never overflows the card.
-2. Incomplete results (`result.complete` false): the card says how many lines were left out, in the same terms as the screen's warning.
+2. Incomplete results (`result.complete` false): the card says "Incomplete: N lines left out", as clear as the screen's warning.
 3. A counted AI estimate: the card says "Includes an AI estimate"; with both notices, both show.
 4. Fonts that fail to load: the card still draws, with the fallback font, and never draws blank text.
 5. A browser without `navigator.canShare` or without file sharing: no Share button, and Download still works.
@@ -38,7 +38,8 @@
 - Produces:
   - `HEADLINE: Record<Mood, string>` (moved, values unchanged)
   - `interface ShareCardData { title: string; headline: string; mood: Mood; kcal: string; protein: string; fiber: string; microHits: number; notices: string[]; fileName: string }`
-  - `shareCardData(input: { title?: string; result: RecipeResult; lines: DraftLine[] }): ShareCardData`
+  - `shareCardData(input: { title?: string; result: RecipeResult; hasEstimate: boolean }): ShareCardData` (it takes only what the card shows, so a slot change doesn't redraw it)
+  - `shareCardAlt(data: ShareCardData): string` (the preview's alt text)
   - `fitLines(text: string, measure: (s: string) => number, maxWidth: number, maxLines: number): string[]`
 
 - [ ] **Step 1: Write the failing tests:**
@@ -46,8 +47,8 @@
   - No title gives "My breakfast".
   - `notices`:
     - empty for a complete recipe with no estimate;
-    - `['Includes an AI estimate']` when `estimateLines(lines)` is non-empty;
-    - `['1 line left out']` or `['2 lines left out']` from `result.errors.length` when `result.complete` is false;
+    - `['Includes an AI estimate']` when `hasEstimate` is true;
+    - `['Incomplete: 1 line left out']` or `['Incomplete: 2 lines left out']` from `result.errors.length` when `result.complete` is false;
     - both, estimate first.
   - `fileName`: "Cocoa Berry Oats!" gives `breakfast-equation-cocoa-berry-oats.png`, and no title gives `breakfast-equation.png`.
   - `fitLines` with `measure = (s) => s.length` and `maxWidth` 10:
@@ -88,7 +89,7 @@ Canvas output can't be unit tested in this repo (no DOM test setup). It is check
 
 **Interfaces:**
 - Consumes: `shareCardData`, `drawShareCard`, `Mascot`.
-- Produces: `ShareCard({ title, result, lines }: { title?: string; result: RecipeResult; lines: DraftLine[] })`.
+- Produces: `ShareCard({ title, result, hasEstimate }: { title?: string; result: RecipeResult; hasEstimate: boolean })`. `ResultsScreen` passes `estimateLines(lines).length > 0`.
 
 - [ ] **Step 1: Implement.**
   - It renders a hidden `<Mascot mood>` (inside `hidden`, `aria-hidden`) and serializes its `<svg>`.

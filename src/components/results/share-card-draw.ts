@@ -54,9 +54,10 @@ export async function drawShareCard(canvas: HTMLCanvasElement, data: ShareCardDa
   if (mascot) ctx.drawImage(mascot, 96, 96, 260, 260)
   if (data.mood === 'sleepy') {
     ctx.fillStyle = '#8f98c9'
-    ctx.font = `600 34px ${DISPLAY}`
+    // The mascot's own sizes (17 and 12 in its 200-unit drawing), scaled to the 260 px it is drawn at.
+    ctx.font = `600 22px ${DISPLAY}`
     ctx.fillText('z', 96 + 195, 96 + 195)
-    ctx.font = `600 24px ${DISPLAY}`
+    ctx.font = `600 16px ${DISPLAY}`
     ctx.fillText('z', 96 + 212, 96 + 177)
   }
 

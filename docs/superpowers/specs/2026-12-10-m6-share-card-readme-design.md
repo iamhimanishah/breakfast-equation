@@ -26,7 +26,7 @@ M1 to M5 built the tool. M6 makes it something people share and something other 
 
 ## Anti-goals
 
-- A number on the card the results screen doesn't show, or a card that looks more certain than the screen. If any counted line uses an AI estimate, the card says so. If the results are incomplete (`result.complete` is false, the case where the screen warns that some lines were left out), the card says how many lines were left out. Lines the person unticked, marked optional or gave no amount to are their choices on the confirm screen, and the results screen doesn't headline them, so the card doesn't either.
+- A number on the card the results screen doesn't show, or a card that looks more certain than the screen. If any counted line uses an AI estimate, the card says so. If the results are incomplete (`result.complete` is false, the case where the screen warns that some lines were left out), the card says the numbers are incomplete and how many lines were left out ("Incomplete: 2 lines left out"), as clear on its own as the screen's warning. Lines the person unticked, marked optional or gave no amount to are their choices on the confirm screen, and the results screen doesn't headline them, so the card doesn't either.
 - Any network call or key to make the card.
 - A card that differs from what the person sees because of fonts that didn't load.
 
@@ -43,8 +43,8 @@ M1 to M5 built the tool. M6 makes it something people share and something other 
 |        ( ring, 12 segments, 9 lit )      |
 |        9 of 12 micronutrients at target  |
 |                                          |
-|  Includes an AI estimate · 1 line left   |
-|  out                         (only when) |
+|  Includes an AI estimate · Incomplete:   |
+|  1 line left out             (only when) |
 |------------------------------------------|
 |  iamhimanishah.github.io/breakfast-...   |
 |  Data: USDA FoodData Central             |
@@ -52,8 +52,8 @@ M1 to M5 built the tool. M6 makes it something people share and something other 
 ```
 
 - Winter night palette from the redesign: a flat `--night` background (not the licensed town illustration, whose license may not cover images people post), a cream card, berry ink, and pink only for shapes.
-- Numbers are per serving, rounded the way the results screen rounds them, from the same `RecipeResult`.
-- Recipe title: the parsed title, or "My breakfast" when there is none; cut with an ellipsis to fit two lines.
+- Numbers are per serving, from the same `RecipeResult`, rounded by the same rule as the results screen's macro cards (`MACRO_DECIMALS` in `src/components/format.ts`).
+- Recipe title: the parsed title, or "My breakfast" when there is none. It wraps to two lines, breaking between words, after a hyphen, or (for a word wider than the line) between characters, never inside an emoji; a title too long for two lines ends with an ellipsis.
 - A "Share card" area at the top of the results screen, under the headline: a preview of the card (scaled down, with alt text that reads the numbers), a "Download image" button, and a "Share" button only where `navigator.canShare({ files })` is true.
 - File name: `breakfast-equation-<title-slug>.png`.
 

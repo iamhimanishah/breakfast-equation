@@ -14,12 +14,11 @@ import {
 import { Mascot } from '../Mascot'
 import { ProgressRing } from '../ProgressRing'
 import { sourceUrl } from '../food-labels'
-import { formatAgainstTarget, formatNumber as fmt } from '../format'
+import { MACRO_DECIMALS, formatAgainstTarget, formatNumber as fmt } from '../format'
 import { HEADLINE } from './share-card-data'
 import { ShareCard } from './ShareCard'
 import { SlotView } from './SlotView'
 import { BalanceVenn, FeedsVenn } from './Venns'
-
 
 export function ResultsScreen({
   title,
@@ -84,7 +83,7 @@ export function ResultsScreen({
         </div>
       </section>
 
-      <ShareCard title={title} result={result} lines={lines} />
+      <ShareCard title={title} result={result} hasEstimate={estimated.length > 0} />
 
       <section aria-label={whole ? 'Calories and macros, whole recipe' : 'Calories and macros, per serving'} className="macro-cards">
         {(['kcal', 'protein', 'fiber', 'carbs', 'fat'] as const).map((key) => {
@@ -95,7 +94,7 @@ export function ResultsScreen({
             <div key={key} className="macro-card">
               <span className="macro-label">{NUTRIENT_LABELS[key]}</span>
               <span className="macro-value">
-                {fmt(shown[key], key === 'kcal' ? 0 : 1)} {unit}
+                {fmt(shown[key], MACRO_DECIMALS[key])} {unit}
               </span>
               {target && (
                 <div className="bar" aria-hidden="true">

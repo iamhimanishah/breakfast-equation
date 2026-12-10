@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { DraftLine, RecipeResult } from '../../engine/index.ts'
+import type { RecipeResult } from '../../engine/index.ts'
 import { Mascot } from '../Mascot'
-import { shareCardData } from './share-card-data'
+import { shareCardAlt, shareCardData } from './share-card-data'
 import { drawShareCard } from './share-card-draw'
 
 type Made = { url: string; file: File; canShare: boolean }
 
 /** A 1080 x 1080 PNG of the results, made in the browser, to download or share. */
-export function ShareCard({ title, result, lines }: { title?: string; result: RecipeResult; lines: DraftLine[] }) {
-  const data = useMemo(() => shareCardData({ title, result, lines }), [title, result, lines])
+export function ShareCard({ title, result, hasEstimate }: { title?: string; result: RecipeResult; hasEstimate: boolean }) {
+  // Keyed on what the card shows, so placing a food in a slot doesn't redraw it.
+  const data = useMemo(() => shareCardData({ title, result, hasEstimate }), [title, result, hasEstimate])
   const mascotRef = useRef<HTMLDivElement>(null)
   // Each outcome remembers the card text it was made from, so a stale card never shows.
   const [outcome, setOutcome] = useState<{ data: typeof data; made?: Made; failed?: boolean }>()
@@ -48,11 +49,6 @@ export function ShareCard({ title, result, lines }: { title?: string; result: Re
     }
   }
 
-  const alt =
-    `Share card: ${/[!.]$/.test(data.headline) ? data.headline : `${data.headline}.`} ${data.title}. Per serving: ${data.kcal} kcal, ${data.protein} g protein, ` +
-    `${data.fiber} g fiber, ${data.microHits} of 12 micronutrients at target.` +
-    (data.notices.length > 0 ? ` ${data.notices.join('. ')}.` : '')
-
   return (
     <section className="card share-card" aria-labelledby="share-title">
       <h3 id="share-title" className="results-sub">
@@ -63,7 +59,7 @@ export function ShareCard({ title, result, lines }: { title?: string; result: Re
       </div>
       {made ? (
         <>
-          <img className="share-preview" src={made.url} alt={alt} width={1080} height={1080} />
+          <img className="share-preview" src={made.url} alt={shareCardAlt(data)} width={1080} height={1080} />
           <div className="actions">
             <a className="button-link" href={made.url} download={data.fileName}>
               Download image
@@ -76,9 +72,12 @@ export function ShareCard({ title, result, lines }: { title?: string; result: Re
           </div>
         </>
       ) : failed ? (
-        <p role="status">The card couldn't be made in this browser. The numbers above are the same.</p>
+        <p role="status">Your browser couldn't make the image. All the numbers are on this page.</p>
       ) : (
-        <p role="status">Making your card...</p>
+        // The preview's own square, so nothing below moves when the card appears.
+        <p className="share-preview share-placeholder" role="status">
+          Making your card...
+        </p>
       )}
     </section>
   )
