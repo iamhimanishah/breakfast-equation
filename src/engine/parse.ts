@@ -191,17 +191,20 @@ export function parseLine(raw: string): ParsedLine {
   return { raw, amount, unit, name, notes, optional, assumptions }
 }
 
-const SERVINGS_RES = [
-  /\b(?:serves|servings|yield|yields|makes)\s*:?\s*(\d+(?:\.\d+)?)/i,
-  /(?<![\d.])(\d+(?:\.\d+)?)\s+servings?\b/i,
+// Each pattern is paired with whether it is an explicit serving count ("serves"/"N servings").
+// An explicit count takes precedence over a batch "yield"/"makes" count when a recipe gives both.
+const SERVINGS_RES: [RegExp, boolean][] = [
+  [/\b(?:serves|servings)\s*:?\s*(\d+(?:\.\d+)?)/i, true],
+  [/\b(?:yields?|makes)\s*:?\s*(\d+(?:\.\d+)?)/i, false],
+  [/(?<![\d.])(\d+(?:\.\d+)?)\s+servings?\b/i, true],
 ]
 // Only a line that is just the heading word ends the ingredients ("Preparation: 5 minutes" doesn't).
 const DIRECTIONS_RE = /^(?:directions|method|instructions|steps|preparation|notes|tips|nutrition)\s*:?$/i
 // Time labels such as "Prep time: 5 minutes" or "Preparation: 5 minutes" aren't ingredients.
 const TIME_LABEL_RE = /^(?:prep(?:aration)?|cook(?:ing)?|bake|baking|total|active|chill(?:ing)?|rest(?:ing)?)(?:\s+time)?\s*:?\s*\d/i
 
-function readServings(line: string): { servings: number; rest: string } | undefined {
-  for (const re of SERVINGS_RES) {
+function readServings(line: string): { servings: number; rest: string; explicit: boolean } | undefined {
+  for (const [re, explicit] of SERVINGS_RES) {
     const m = re.exec(line)
     if (m) {
       const rest = line
@@ -209,7 +212,7 @@ function readServings(line: string): { servings: number; rest: string } | undefi
         .replace(/\(\s*\)/g, ' ')
         .replace(/\s+/g, ' ')
         .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
-      return { servings: Number(m[1]), rest }
+      return { servings: Number(m[1]), rest, explicit }
     }
   }
   return undefined
@@ -218,6 +221,7 @@ function readServings(line: string): { servings: number; rest: string } | undefi
 export function parseRecipe(text: string): ParsedRecipe {
   const recipe: ParsedRecipe = { lines: [] }
   let first = true
+  let servingsExplicit = false
   for (const rawLine of text.split(/\r?\n/)) {
     const raw = rawLine.trim()
     if (raw === '') continue
@@ -234,7 +238,13 @@ export function parseRecipe(text: string): ParsedRecipe {
       const servings = readServings(raw)
       if (servings) {
         // Zero (or an overflow to Infinity) can't divide; leave it unset so 1 is assumed and shown.
-        if (Number.isFinite(servings.servings) && servings.servings > 0) recipe.servings ??= servings.servings
+        // The first count wins, but an explicit "serves" count upgrades an earlier yield/makes count.
+        if (Number.isFinite(servings.servings) && servings.servings > 0) {
+          if (recipe.servings === undefined || (servings.explicit && !servingsExplicit)) {
+            recipe.servings = servings.servings
+            servingsExplicit = servings.explicit
+          }
+        }
         if (first && servings.rest) recipe.title = servings.rest
         first = false
         continue
