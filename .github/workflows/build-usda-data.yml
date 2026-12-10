@@ -29,7 +29,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Backstop so nothing can run until GitHub's 6-hour limit. A stalled download
+    # Backstop: without it, a hung step would run until GitHub's 6-hour limit. A stalled download
     # is normally stopped sooner by curl's speed limit in the download step.
     timeout-minutes: 30
     permissions:
