@@ -11,7 +11,7 @@ Short design. Approach picked by Himani on 2026-12-07.
 - One function M3 can call: `loadFoods(): Promise<Food[]>`, returning the USDA foods plus `label-foods.json`.
 - The first page download stays the size it is today.
 - Calling it twice downloads once.
-- After a failed download (offline, flaky network), the next call tries again instead of returning the same failure forever. (in some browsers only a page reload helps; see "Note for M3")
+- After a failed download (offline, flaky network), the next call tries again instead of returning the same failure forever. In some browsers only a page reload helps; see "Note for M3".
 
 ## Non-goals
 

@@ -84,11 +84,29 @@ describe('shortlist', () => {
     expect(matcher.match('fresh blueberries')).toMatchObject({ confidence: 'high', food: { fdcId: 171711 } })
   })
 
+  it('still searches a line made only of form words', () => {
+    expect(matcher.match('fresh').candidates.length).toBeGreaterThan(0)
+  })
+
+  it('says no food name matched when only the form words of a line are found', () => {
+    const m = matcher.match('fresh gnger')
+    expect(m).toMatchObject({ confidence: 'none', via: 'none', reason: 'No USDA food matches the food name in this line' })
+  })
+
+  it('picks a ginger for "fresh ground ginger", not a ground meat, and flags it for a look', () => {
+    const m = matcher.match('fresh ground ginger')
+    expect(m.food?.name).toMatch(/ginger/i)
+    expect(m.confidence).toBe('low')
+  })
+
   it('still trusts a shortlist food when the state word agrees with its assumed form', () => {
     for (const [name, id] of [
       ['ground ginger', 170926],
       ['canned pumpkin', 168450],
       ['dry oats', 173904],
+      // Dry grains are raw: "raw oats" and "uncooked oats" mean the dry oats.
+      ['raw oats', 173904],
+      ['uncooked oats', 173904],
       ['cooked quinoa', 168917],
       ['dried shredded coconut', 170170],
     ] as const) {

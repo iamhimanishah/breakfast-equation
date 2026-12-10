@@ -20,7 +20,7 @@ Someone pastes a recipe and gets its nutrition, with every number traceable. M2 
 - The real results screen, rings, Venn and mascot moods (M4).
 - LLM parsing and branded search (M5). The confirm screen's "enter values by hand" covers branded items until then.
 - Typo tolerance in search.
-- Parsing cooking steps. A line under a "Directions", "Method", "Instructions" or "Steps" heading ends the ingredient list.
+- Parsing cooking steps. A line that is only a "Directions", "Method", "Instructions", "Steps", "Preparation", "Notes", "Tips" or "Nutrition" heading ends the ingredient list. Time labels ("Prep time: 5 min", "- Total time: about 15 min", "Ready in 15 minutes") are skipped, except a line that gives servings ("Total: 2 servings"), which is read as servings.
 
 ## Anti-goals
 

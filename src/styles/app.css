@@ -814,7 +814,7 @@ input[aria-invalid='true'] {
   margin: 0 0 0.75rem;
   padding: 0;
   display: grid;
-  /* At most three columns: each column is at least a third of the row. */
+  /* At most three columns: each column is at least a third of the row. 1.2rem is the two 0.6rem gaps below; change them together. */
   grid-template-columns: repeat(auto-fill, minmax(max(9rem, calc((100% - 1.2rem) / 3)), 1fr));
   gap: 0.6rem;
 }
