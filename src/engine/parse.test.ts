@@ -165,6 +165,17 @@ describe('parseRecipe', () => {
     expect(r.lines.map((l) => l.name)).toEqual(['oats'])
   })
 
+  it('never takes a time label that gives servings as the title', () => {
+    const r = parseRecipe('Prep time: 10 min, serves 4\n1 cup oats')
+    expect(r.title).toBeUndefined()
+    expect(r.servings).toBe(4)
+  })
+
+  it('keeps ingredient lines that only start like a time label', () => {
+    const r = parseRecipe('40 g rolled oats\nReady-made granola, 1 cup\nRest of the milk, 1 cup')
+    expect(r.lines.map((l) => l.raw)).toEqual(['40 g rolled oats', 'Ready-made granola, 1 cup', 'Rest of the milk, 1 cup'])
+  })
+
   it('reads decimal servings whole and ignores zero', () => {
     expect(parseRecipe('Serves 1.5\n1 cup oats').servings).toBe(1.5)
     expect(parseRecipe('1.5 servings\n1 cup oats').servings).toBe(1.5)

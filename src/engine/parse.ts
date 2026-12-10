@@ -224,7 +224,8 @@ export function parseRecipe(text: string): ParsedRecipe {
     if (raw === '') continue
     if (DIRECTIONS_RE.test(raw)) break
     // "Total: 2 servings" looks like a time label but gives the servings, so it is read below.
-    if (TIME_LABEL_RE.test(raw) && !readServings(raw)) continue
+    const timeLabel = TIME_LABEL_RE.test(raw)
+    if (timeLabel && !readServings(raw)) continue
     if (raw.endsWith(':') || /^ingredients$/i.test(raw)) {
       first = false
       continue
@@ -237,7 +238,8 @@ export function parseRecipe(text: string): ParsedRecipe {
       if (servings) {
         // Zero (or an overflow to Infinity) can't divide; leave it unset so 1 is assumed and shown.
         if (Number.isFinite(servings.servings) && servings.servings > 0) recipe.servings ??= servings.servings
-        if (first && servings.rest) recipe.title = servings.rest
+        // What's left of "Prep time: 10 min, serves 4" is a time, not a title.
+        if (first && servings.rest && !timeLabel) recipe.title = servings.rest
         first = false
         continue
       }

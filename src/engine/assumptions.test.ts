@@ -89,4 +89,26 @@ describe('groupAssumptions', () => {
       'the AI estimate gives no fat, zinc; counted as 0',
     ])
   })
+
+  it('says "the AI estimate gives no" for an estimate even when only the engine notes a missing value', () => {
+    const skyr = food(-1000123, 'Siggis skyr', 'estimate')
+    const groups = groupAssumptions(['Siggis skyr lists no zinc; counted as 0'], [{ name: 'skyr', food: skyr }])
+    expect(groups[0].notes).toEqual(['the AI estimate gives no zinc; counted as 0'])
+  })
+
+  it('keeps two lines typed the same but matched to different foods apart, each note with its own source', () => {
+    const skyr = food(-1000123, 'Siggis skyr', 'estimate')
+    const greek = food(170894, 'Yogurt, Greek, plain, nonfat')
+    const groups = groupAssumptions(
+      ['Siggis skyr: the AI estimate gives no fat; counted as 0', 'Yogurt, Greek, plain, nonfat lists no vitamin D; counted as 0'],
+      [
+        { name: 'yogurt', food: skyr },
+        { name: 'yogurt', food: greek },
+      ],
+    )
+    expect(groups.map((g) => [g.fdcId, g.notes])).toEqual([
+      [-1000123, ['the AI estimate gives no fat; counted as 0']],
+      [170894, ['lists no vitamin D; counted as 0']],
+    ])
+  })
 })

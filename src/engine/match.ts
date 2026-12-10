@@ -201,7 +201,7 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
       ...food.portions.flatMap((p) => normalize(p.label.replace(/\([^)]*\)/g, ' ').split(',').slice(1).join(' '))),
     ])
     if (formWords.has('raw')) formWords.add('fresh')
-    // A dry grain is the raw, uncooked form ("raw oats" is the dry oats).
+    // A food USDA lists as dry (oats, cocoa powder) is also the raw, uncooked form ("raw oats").
     if (formWords.has('dry')) for (const w of ['raw', 'uncooked']) formWords.add(w)
     // USDA spice names often leave out "ground" ("Spices, cardamom"), but they are ground.
     if (/^spices,/i.test(food.name)) formWords.add('ground')
@@ -247,7 +247,11 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
     }
     const [top, next] = scored
     if (!top) {
-      return { confidence: 'none', via: 'none', reason: 'No USDA food shares a word with this line', candidates, assumptions: [] }
+      // When the line names a food, only foods sharing that name count, so say which word went unmatched.
+      const reason = normalize(name).some((w) => !STOP.has(w) && !STATE_WORDS.has(w))
+        ? 'No USDA food matches the food name in this line'
+        : 'No USDA food shares a word with this line'
+      return { confidence: 'none', via: 'none', reason, candidates, assumptions: [] }
     }
     // Clear when the winner leads, or the runner-up is a variant of the same food (same main noun).
     const sameFood = next !== undefined && [...top.p.head].some((w) => next.p.head.has(w))
