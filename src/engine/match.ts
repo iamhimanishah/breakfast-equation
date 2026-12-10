@@ -135,11 +135,14 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
     const q = normalize(query).filter((w) => !STOP.has(w))
     if (q.length === 0) return []
     const qText = q.join(' ')
+    const hasFoodWord = q.some((w) => !STATE_WORDS.has(w))
     const results: { p: Prepared; score: number; coverage: number }[] = []
     for (const p of prepared) {
       let score = 0
       let matched = 0
+      let named = false
       for (const w of q) {
+        const before = matched
         if (p.head.has(w)) {
           score += 3
           matched++
@@ -150,8 +153,11 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
           score += 1
           matched += 0.5
         }
+        if (matched > before && !STATE_WORDS.has(w)) named = true
       }
-      if (matched === 0) continue
+      // A food that shares only form words ("fresh", "ground") isn't the food the line names:
+      // "fresh ground ginger" must not pick "Pork, fresh, ground, raw".
+      if (matched === 0 || (hasFoodWord && !named)) continue
       score -= 0.15 * Math.max(0, p.wordCount - matched)
       if (STATE_BONUS.test(p.lower) && !q.some((w) => STATE_BONUS.test(w))) score += 1
       for (const [re, word, cost] of PENALTIES) if (re.test(p.lower) && !qText.includes(word)) score -= cost
@@ -195,6 +201,8 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
       ...food.portions.flatMap((p) => normalize(p.label.replace(/\([^)]*\)/g, ' ').split(',').slice(1).join(' '))),
     ])
     if (formWords.has('raw')) formWords.add('fresh')
+    // A dry grain is the raw, uncooked form ("raw oats" is the dry oats).
+    if (formWords.has('dry')) for (const w of ['raw', 'uncooked']) formWords.add(w)
     // USDA spice names often leave out "ground" ("Spices, cardamom"), but they are ground.
     if (/^spices,/i.test(food.name)) formWords.add('ground')
     const agrees = (w: string) => (STATE_WORDS.has(w) ? formWords.has(w) : noteWords.has(w) || MODIFIERS.has(w))
