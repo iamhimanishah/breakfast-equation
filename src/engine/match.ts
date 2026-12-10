@@ -50,6 +50,8 @@ const STATE_BONUS = /\b(?:raw|dry|plain|unsweetened|unprepared)\b/
 // Words that name a form of a food. A shortlist entry with a note assumes a form ("cooked quinoa
 // assumed"), so a line that names a form isn't trusted to it ("raw quinoa", "fresh ginger").
 const STATE_WORDS = new Set(['raw', 'fresh', 'dry', 'dried', 'uncooked', 'cooked', 'canned', 'ground', 'frozen'])
+/** Words that can name the food itself: not a stop word and not a form word. */
+const foodWords = (words: string[]) => words.filter((w) => !STOP.has(w) && !STATE_WORDS.has(w))
 
 function singular(word: string): string {
   if (word.length <= 3 || word.endsWith('ss') || /\d/.test(word)) return word
@@ -135,7 +137,7 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
     const q = normalize(query).filter((w) => !STOP.has(w))
     if (q.length === 0) return []
     const qText = q.join(' ')
-    const hasFoodWord = q.some((w) => !STATE_WORDS.has(w))
+    const hasFoodWord = foodWords(q).length > 0
     const results: { p: Prepared; score: number; coverage: number }[] = []
     for (const p of prepared) {
       let score = 0
@@ -248,7 +250,7 @@ export function createMatcher(allFoods: Food[], aliases: Record<string, Alias> =
     const [top, next] = scored
     if (!top) {
       // When the line names a food, only foods sharing that name count, so say which word went unmatched.
-      const reason = normalize(name).some((w) => !STOP.has(w) && !STATE_WORDS.has(w))
+      const reason = foodWords(normalize(name)).length > 0
         ? 'No USDA food matches the food name in this line'
         : 'No USDA food shares a word with this line'
       return { confidence: 'none', via: 'none', reason, candidates, assumptions: [] }

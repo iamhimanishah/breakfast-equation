@@ -171,6 +171,14 @@ describe('parseRecipe', () => {
     expect(r.servings).toBe(4)
   })
 
+  it('still reads the title on the line after a time label that gives servings', () => {
+    for (const first of ['Prep time: 10 min, serves 4', 'Total: 4 servings']) {
+      const r = parseRecipe(`${first}\nOvernight oats\n1 cup oats`)
+      expect(r, first).toMatchObject({ title: 'Overnight oats', servings: 4 })
+      expect(r.lines.map((l) => l.name)).toEqual(['oats'])
+    }
+  })
+
   it('keeps ingredient lines that only start like a time label', () => {
     const r = parseRecipe('40 g rolled oats\nReady-made granola, 1 cup\nRest of the milk, 1 cup')
     expect(r.lines.map((l) => l.raw)).toEqual(['40 g rolled oats', 'Ready-made granola, 1 cup', 'Rest of the milk, 1 cup'])

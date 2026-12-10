@@ -236,7 +236,7 @@ export function ResultsScreen({
             {groups.map((g) => {
               const link = g.fdcId !== undefined && g.source ? sourceUrl({ fdcId: g.fdcId, source: g.source }) : undefined
               return (
-                <li key={g.food}>
+                <li key={g.key}>
                   {link ? (
                     <a href={link} target="_blank" rel="noreferrer" className="assumption-food">
                       {g.food}

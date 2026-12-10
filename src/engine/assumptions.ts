@@ -1,6 +1,8 @@
 import type { Food } from './types.ts'
 
 export interface AssumptionGroup {
+  /** Unique within one result: two lines typed the same still get different keys. */
+  key: string
   /** The line's name as typed, or the prefix as written when no line matches, or "General". */
   food: string
   fdcId?: number
@@ -30,15 +32,22 @@ export function groupAssumptions(assumptions: string[], lines: { name: string; f
     const head = named?.food ? named.food.name : a.slice(0, at)
     const prefix = norm(head)
     const note = named?.food ? a.slice(head.length + 1) : a.slice(at + 2)
-    const line =
-      named ??
-      lines.find((l) => {
-        const names = [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
-        return names.some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `))
-      })
+    // Two lines typed the same ("yogurt") with different foods: a note naming only that can't be placed.
+    const typed = lines.filter((l) => norm(l.name) === prefix)
+    const ambiguous = new Set(typed.map((l) => l.food?.fdcId)).size > 1
+    const line = ambiguous
+      ? undefined
+      : (named ??
+        // A note named after a food belongs to that food's line, not an earlier line whose name it starts with.
+        lines.find((l) => l.food && norm(l.food.name) === prefix) ??
+        lines.find((l) => {
+          const names = [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
+          return names.some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `))
+        }))
     // Two lines typed the same ("yogurt") can hold different foods: keep their notes apart.
     const key = line ? `line:${norm(line.name)}:${line.food?.fdcId ?? ''}` : `text:${prefix}`
     const group = groups.get(key) ?? {
+      key,
       food: line ? line.name : head,
       ...(line?.food ? { fdcId: line.food.fdcId, source: line.food.source } : {}),
       notes: [],
@@ -47,7 +56,7 @@ export function groupAssumptions(assumptions: string[], lines: { name: string; f
     groups.set(key, group)
   }
   const merged = [...groups.values()].map((g) => ({ ...g, notes: mergeMissing(g.notes, g.source === 'estimate') }))
-  return general.length > 0 ? [...merged, { food: 'General', notes: general }] : merged
+  return general.length > 0 ? [...merged, { key: 'general', food: 'General', notes: general }] : merged
 }
 
 const MISSING = /^(?:USDA |the AI estimate )?(?:lists|gives) no (.+); counted as 0$/

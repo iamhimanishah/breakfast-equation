@@ -240,7 +240,8 @@ export function parseRecipe(text: string): ParsedRecipe {
         if (Number.isFinite(servings.servings) && servings.servings > 0) recipe.servings ??= servings.servings
         // What's left of "Prep time: 10 min, serves 4" is a time, not a title.
         if (first && servings.rest && !timeLabel) recipe.title = servings.rest
-        first = false
+        // A time label is metadata: the title can still come on the next line.
+        if (!timeLabel) first = false
         continue
       }
       if (first) {
