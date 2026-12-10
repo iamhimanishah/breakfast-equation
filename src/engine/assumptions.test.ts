@@ -55,6 +55,27 @@ describe('groupAssumptions', () => {
     ])
   })
 
+  it('ignores an unticked line that holds the same note as a counted line', () => {
+    const dairy = food(171265, 'Milk, reduced fat, fluid, 2% milkfat')
+    const groups = groupAssumptions(
+      ['milk: 2% milk assumed'],
+      [
+        { name: 'warm milk', food: dairy, counted: false, matchAssumptions: ['milk: 2% milk assumed'] },
+        { name: 'milk', food: dairy, counted: true, matchAssumptions: ['milk: 2% milk assumed'] },
+      ],
+    )
+    expect(groups.map((g) => [g.food, g.notes])).toEqual([['milk', ['2% milk assumed']]])
+  })
+
+  it('keeps a note shared by the parts of a split line as its own group', () => {
+    const note = '"mixed blueberries, blackberries and raspberries": split evenly into 3 parts'
+    const part = (name: string, fdcId: number) => ({ name, food: food(fdcId, name), counted: true, assumptions: [note] })
+    const groups = groupAssumptions([note], [part('blueberries', 1), part('blackberries', 2), part('raspberries', 3)])
+    expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([
+      ['"mixed blueberries, blackberries and raspberries"', undefined, ['split evenly into 3 parts']],
+    ])
+  })
+
   it('keeps a hand-entered food without a USDA link, and unknown names as their own group', () => {
     const groups = groupAssumptions(['My granola: values entered by you from a label', 'zorblax: not counted'], lines)
     expect(groups).toEqual([
