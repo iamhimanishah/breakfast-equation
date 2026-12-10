@@ -181,7 +181,7 @@ export function ResultsScreen({
         <h3 id="table-title" className="results-sub">
           Ingredients, {whole ? 'whole recipe' : 'per serving'}
         </h3>
-        <div className="table-scroll" tabIndex={0} role="region" aria-labelledby="table-title">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Ingredients table">
           <table className="results">
             <thead>
               <tr>
@@ -239,7 +239,7 @@ export function ResultsScreen({
             {groups.map((g) => {
               const link = g.fdcId !== undefined && g.source ? sourceUrl({ fdcId: g.fdcId, source: g.source }) : undefined
               return (
-                <li key={g.food}>
+                <li key={g.key}>
                   {link ? (
                     <a href={link} target="_blank" rel="noreferrer" className="assumption-food">
                       {g.food}

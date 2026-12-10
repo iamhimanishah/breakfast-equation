@@ -1,14 +1,13 @@
 /**
- * The winter night scene behind the whole app: a fixed full-page background image,
- * a tint for text legibility, two depth layers of falling snow, and a vignette.
+ * The winter night scene behind the whole app: a fixed full-page sky drawn in CSS
+ * (hills, moon, stars), a tint for text legibility, two depth layers of falling snow,
+ * and a vignette.
  * All of it is decorative (aria-hidden) and sits behind the page content.
  *
  * Snow is paused entirely under prefers-reduced-motion by the global rule in index.css,
  * and these layers set display:none there too, so no flakes are drawn.
  */
 import { useMemo, type CSSProperties } from 'react'
-
-const BG = `${import.meta.env.BASE_URL}winter-bg.jpeg`
 
 type Flake = {
   left: string
@@ -63,7 +62,7 @@ export function WinterBackground() {
   const near = useMemo(() => makeFlakes(26, 7, 15, 0.25, 0.5, 7, 13), [])
   return (
     <div aria-hidden="true">
-      <div className="winter-bg" style={{ backgroundImage: `url("${BG}")` }} />
+      <div className="winter-bg" />
       <div className="winter-tint" />
       <Snow flakes={far} layer="snow-far" />
       <div className="winter-vignette" />
