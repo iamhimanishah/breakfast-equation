@@ -142,6 +142,13 @@ describe('parseRecipe', () => {
     expect(r.lines).toHaveLength(1)
   })
 
+  it('prefers an explicit serving count over a batch yield, in either order', () => {
+    expect(parseRecipe('Makes 24 cookies\nServes 12\n1 cup oats').servings).toBe(12)
+    expect(parseRecipe('Serves 12\nMakes 24 cookies\n1 cup oats').servings).toBe(12)
+    // No explicit count: the yield still stands.
+    expect(parseRecipe('Makes 24 cookies\n1 cup oats').servings).toBe(24)
+  })
+
   it('stops at the directions', () => {
     const r = parseRecipe('1 cup oats\n1 banana\n\nDirections\n1. Mash the banana.\n2. Bake 20 minutes.')
     expect(r.lines.map((l) => l.name)).toEqual(['oats', 'banana'])
