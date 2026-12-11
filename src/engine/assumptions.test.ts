@@ -109,6 +109,39 @@ describe('groupAssumptions', () => {
     ])
   })
 
+  it('keeps each part\'s own food notes on its linked card when a split line is typed twice', () => {
+    const raw = '2 tbsp figs and dates'
+    const split = '"figs and dates": split evenly into 2 parts'
+    const figs = food(173018, 'Figs, dried, uncooked')
+    const dates = food(168191, 'Dates, medjool')
+    const copy = () => [
+      { name: 'figs', raw, food: figs, counted: true, split: { index: 1, of: 2 }, assumptions: [split], matchAssumptions: ['figs: dried figs assumed'] },
+      { name: 'dates', raw, food: dates, counted: true, split: { index: 2, of: 2 }, assumptions: [split], matchAssumptions: ['dates: Medjool dates assumed'] },
+    ]
+    const groups = groupAssumptions(
+      [split, 'figs: dried figs assumed', 'dates: Medjool dates assumed', 'Figs, dried, uncooked: omega-3 uses total 18:3'],
+      [...copy(), ...copy()],
+    )
+    expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([
+      ['figs and dates', undefined, ['split evenly into 2 parts']],
+      ['figs', 173018, ['dried figs assumed', 'omega-3 uses total 18:3']],
+      ['dates', 168191, ['Medjool dates assumed']],
+    ])
+  })
+
+  it('puts a note only one part of a split line holds under that part', () => {
+    const raw = '1 cup strawberries and blueberries'
+    const read = 'AI read "1 cup strawberries and blueberries" as 0.5 cup strawberries'
+    const groups = groupAssumptions(
+      [read],
+      [
+        { name: 'strawberries', raw, food: food(167762, 'Strawberries, raw'), counted: true, split: { index: 1, of: 2 }, assumptions: [read] },
+        { name: 'blueberries', raw, food: food(171711, 'Blueberries, raw'), counted: true, split: { index: 2, of: 2 }, assumptions: [] },
+      ],
+    )
+    expect(groups.map((g) => [g.food, g.notes])).toEqual([['strawberries', [read]]])
+  })
+
   it('keeps two lines typed the same way on one linked card, not as the parts of a split line', () => {
     const oats = food(173904, 'Cereals, oats, regular and quick, not fortified, dry')
     const line = { name: 'oats', raw: '1/2 cup oats', food: oats, counted: true, matchAssumptions: ['oats: dry rolled oats assumed'] }
@@ -168,6 +201,18 @@ describe('groupAssumptions', () => {
       ],
     )
     expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([['skyr', undefined, ['not counted (No amount given)']]])
+  })
+
+  it('keeps an estimate\'s own note on its card beside a counted line typed as its bare name', () => {
+    const skyr = food(-1000300, 'skyr', 'estimate')
+    const groups = groupAssumptions(
+      ['skyr: omega-3 uses total 18:3'],
+      [
+        { name: 'skyr', raw: '1 cup skyr', food: skyr, counted: true },
+        { name: 'skyr', raw: 'skyr', counted: true },
+      ],
+    )
+    expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([['skyr', -1000300, ['omega-3 uses total 18:3']]])
   })
 
   it('does not put a note two same-named lines share on a third line\'s food named like them', () => {

@@ -28,14 +28,15 @@ export interface GroupLine {
 
 /**
  * Groups "<food>: <note>" assumptions by food, in first-seen order.
- * - A note goes under the one counted line whose own notes hold it ("oats: ..." under "organic
- *   oats"), even a note with no prefix ("1 counted as one label serving").
  * - A note the parts of one split line share (its split, its range) goes in a group named after
- *   the whole typed line.
+ *   the whole typed line, even after a part is unticked.
+ * - Otherwise a note goes under the one counted line whose own notes hold it ("oats: ..." under
+ *   "organic oats"), even a note with no prefix ("1 counted as one label serving").
  * - Otherwise a prefix matches a line by its food's exact USDA name, then by its typed name, its
  *   food's USDA name, or the start of either ("pea protein" matches "pea protein powder").
  * - When two lines are typed the same and hold different foods, a note naming only that typed name
- *   gets its own group, unless no counted line holds it and a food is named exactly like it.
+ *   gets its own group, unless no counted line holds it, it isn't about an unticked line typed that
+ *   way, and a food is named exactly like it.
  * - A note with no colon that starts with a line's USDA name ("X lists no zinc") goes under that
  *   line. Other notes with no prefix go under "General", last.
  * A food's "lists no" notes merge into one.
@@ -58,9 +59,11 @@ export function groupAssumptions(assumptions: string[], lines: GroupLine[]): Ass
   const names = (l: GroupLine) => [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
   for (const a of assumptions) {
     const holders = lines.filter((l) => l.matchAssumptions?.includes(a) || l.assumptions?.includes(a))
-    // The parts of one split line share its notes (the split, a range): they belong to the whole typed
-    // line, even after a part is unticked. Two lines typed the same way aren't parts: no split mark.
-    const wholeLine = holders.length > 1 && holders.every((l) => l.split !== undefined && l.raw === holders[0].raw)
+    // A split line's own notes (the split, a range) are in every part's `assumptions`: they belong to the
+    // whole typed line, even after a part is unticked. A part's food notes (`matchAssumptions`) stay with
+    // it, even when the line is typed twice. Two lines typed the same way aren't parts: no split mark.
+    const parts = lines.filter((l) => l.assumptions?.includes(a))
+    const wholeLine = parts.length > 1 && parts.every((l) => l.split !== undefined && l.raw === parts[0].raw)
     // The one counted line whose own notes declare this exact note owns it ("milk: 2% milk assumed"
     // belongs to "warm milk", not "almond milk").
     const owners = holders.filter((l) => l.counted !== false)
