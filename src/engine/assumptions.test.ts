@@ -72,8 +72,16 @@ describe('groupAssumptions', () => {
 
   it('keeps a note shared by the parts of a split line as its own group, named after the whole line', () => {
     const note = '"mixed blueberries, blackberries and raspberries": split evenly into 3 parts'
-    const part = (name: string, fdcId: number) => ({ name, food: food(fdcId, name), counted: true, assumptions: [note] })
-    const groups = groupAssumptions([note], [part('blueberries', 1), part('blackberries', 2), part('raspberries', 3)])
+    const raw = '1 cup mixed blueberries, blackberries and raspberries'
+    const part = (name: string, fdcId: number, index: number) => ({
+      name,
+      raw,
+      food: food(fdcId, name),
+      counted: true,
+      split: { index, of: 3 },
+      assumptions: [note],
+    })
+    const groups = groupAssumptions([note], [part('blueberries', 1, 1), part('blackberries', 2, 2), part('raspberries', 3, 3)])
     expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([
       ['mixed blueberries, blackberries and raspberries', undefined, ['split evenly into 3 parts']],
     ])
@@ -82,11 +90,33 @@ describe('groupAssumptions', () => {
   it('puts a split line\'s range note with its split note, not under the first part', () => {
     const raw = '1-2 cups strawberries and blueberries'
     const notes = ['strawberries and blueberries: 1 to 2 cup given; used 1.5', '"strawberries and blueberries": split evenly into 2 parts']
-    const part = (name: string, fdcId: number) => ({ name, raw, food: food(fdcId, name), counted: true, assumptions: notes })
-    const groups = groupAssumptions(notes, [part('strawberries', 1), part('blueberries', 2)])
+    const part = (name: string, fdcId: number, index: number, counted = true) => ({
+      name,
+      raw,
+      food: food(fdcId, name),
+      counted,
+      split: { index, of: 2 },
+      assumptions: notes,
+    })
+    const groups = groupAssumptions(notes, [part('strawberries', 1, 1), part('blueberries', 2, 2)])
     expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([
       ['strawberries and blueberries', undefined, ['1 to 2 cup given; used 1.5', 'split evenly into 2 parts']],
     ])
+    // Still with the whole line after one part is unticked: strawberries got only half of the 1.5 cup.
+    const unticked = groupAssumptions(notes, [part('strawberries', 1, 1), part('blueberries', 2, 2, false)])
+    expect(unticked.map((g) => [g.food, g.fdcId, g.notes])).toEqual([
+      ['strawberries and blueberries', undefined, ['1 to 2 cup given; used 1.5', 'split evenly into 2 parts']],
+    ])
+  })
+
+  it('keeps two lines typed the same way on one linked card, not as the parts of a split line', () => {
+    const oats = food(173904, 'Cereals, oats, regular and quick, not fortified, dry')
+    const line = { name: 'oats', raw: '1/2 cup oats', food: oats, counted: true, matchAssumptions: ['oats: dry rolled oats assumed'] }
+    const groups = groupAssumptions(
+      ['oats: dry rolled oats assumed', 'Cereals, oats, regular and quick, not fortified, dry: omega-3 uses total 18:3'],
+      [line, { ...line }],
+    )
+    expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([['oats', 173904, ['dry rolled oats assumed', 'omega-3 uses total 18:3']]])
   })
 
   it('puts an engine note under a food named exactly as two same-named lines are typed', () => {
@@ -116,15 +146,43 @@ describe('groupAssumptions', () => {
   })
 
   it('keeps a note with no food prefix in General when two separate lines made it', () => {
-    const note = 'pinch = 0.4 g assumed'
+    // Two brands with the same 40 g serving each note it the same way.
+    const note = '1 counted as one label serving (40 g)'
     const groups = groupAssumptions(
       [note],
       [
-        { name: 'salt', raw: 'pinch of salt', counted: true, assumptions: [note] },
-        { name: 'cinnamon', raw: 'pinch of cinnamon', counted: true, assumptions: [note] },
+        { name: 'oat bar', raw: '1 oat bar', food: food(2000001, 'ACME OAT BAR', 'label'), counted: true, matchAssumptions: [note] },
+        { name: 'granola bar', raw: '1 granola bar', food: food(2000002, 'ACME GRANOLA BAR', 'label'), counted: true, matchAssumptions: [note] },
       ],
     )
     expect(groups.map((g) => [g.food, g.notes])).toEqual([['General', [note]]])
+  })
+
+  it('does not put an unticked line\'s note on a food named like its typed name', () => {
+    const skyr = food(-1000300, 'skyr', 'estimate')
+    const groups = groupAssumptions(
+      ['skyr: not counted (No amount given)'],
+      [
+        { name: 'skyr', raw: '1 cup skyr', food: skyr, counted: true },
+        { name: 'skyr', raw: 'skyr', counted: false },
+      ],
+    )
+    expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([['skyr', undefined, ['not counted (No amount given)']]])
+  })
+
+  it('does not put a note two same-named lines share on a third line\'s food named like them', () => {
+    const plain = food(171284, 'Yogurt, plain, whole milk')
+    const label = food(2345680, 'YOGURT', 'label')
+    const note = 'yogurt: plain whole milk yogurt assumed'
+    const groups = groupAssumptions(
+      [note],
+      [
+        { name: 'yogurt', raw: '1 cup yogurt', food: plain, counted: true, matchAssumptions: [note] },
+        { name: 'yogurt', raw: '2 tbsp yogurt', food: plain, counted: true, matchAssumptions: [note] },
+        { name: 'yogurt', raw: '1/2 cup yogurt', food: label, counted: true },
+      ],
+    )
+    expect(groups.map((g) => [g.food, g.fdcId, g.notes])).toEqual([['yogurt', undefined, ['plain whole milk yogurt assumed']]])
   })
 
   it('puts a note named after a food under the line with that exact food, not an earlier line whose name it starts with', () => {

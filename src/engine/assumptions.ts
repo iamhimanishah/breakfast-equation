@@ -20,19 +20,25 @@ export interface GroupLine {
   matchAssumptions?: string[]
   /** False for a line that isn't counted; its notes never place another line's note. */
   counted?: boolean
-  /** The line as typed: the parts of a split line share it. */
+  /** The line as typed: the parts of a split line share it, and so do lines typed the same way. */
   raw?: string
+  /** Set on each part of a split line ("strawberries and blueberries"). */
+  split?: { index: number; of: number }
 }
 
 /**
  * Groups "<food>: <note>" assumptions by food, in first-seen order.
- * A note goes under the one counted line whose own notes hold it ("oats: ..." under "organic oats"),
- * even a note with no prefix ("1 counted as one label serving"). A note the parts of one split line
- * share (its split, its range) goes in a group named after the whole typed line. Otherwise a prefix
- * matches a line by its food's exact USDA name, then by its typed name, its food's USDA name, or
- * the start of either ("pea protein" matches "pea protein powder"). A note with no colon that
- * starts with a line's USDA name ("X lists no zinc") goes under that line. Other notes with no
- * prefix go under "General", last. A food's "lists no" notes merge into one.
+ * - A note goes under the one counted line whose own notes hold it ("oats: ..." under "organic
+ *   oats"), even a note with no prefix ("1 counted as one label serving").
+ * - A note the parts of one split line share (its split, its range) goes in a group named after
+ *   the whole typed line.
+ * - Otherwise a prefix matches a line by its food's exact USDA name, then by its typed name, its
+ *   food's USDA name, or the start of either ("pea protein" matches "pea protein powder").
+ * - When two lines are typed the same and hold different foods, a note naming only that typed name
+ *   gets its own group, unless no counted line holds it and a food is named exactly like it.
+ * - A note with no colon that starts with a line's USDA name ("X lists no zinc") goes under that
+ *   line. Other notes with no prefix go under "General", last.
+ * A food's "lists no" notes merge into one.
  */
 export function groupAssumptions(assumptions: string[], lines: GroupLine[]): AssumptionGroup[] {
   const groups = new Map<string, AssumptionGroup>()
@@ -51,12 +57,14 @@ export function groupAssumptions(assumptions: string[], lines: GroupLine[]): Ass
   const lineKey = (l: GroupLine) => `line:${norm(l.name)}:${l.food?.fdcId ?? ''}`
   const names = (l: GroupLine) => [norm(l.name), ...(l.food ? [norm(l.food.name)] : [])]
   for (const a of assumptions) {
-    // The counted line whose own notes declare this exact note owns it ("milk: 2% milk assumed"
-    // belongs to "warm milk", not "almond milk"). Require exactly one owner.
-    const owners = lines.filter((l) => l.counted !== false && (l.matchAssumptions?.includes(a) || l.assumptions?.includes(a)))
-    const owner = owners.length === 1 ? owners[0] : undefined
-    // The parts of one split line share its notes (the split, a range): they belong to the whole typed line.
-    const wholeLine = owners.length > 1 && owners.every((l) => l.raw !== undefined && l.raw === owners[0].raw)
+    const holders = lines.filter((l) => l.matchAssumptions?.includes(a) || l.assumptions?.includes(a))
+    // The parts of one split line share its notes (the split, a range): they belong to the whole typed
+    // line, even after a part is unticked. Two lines typed the same way aren't parts: no split mark.
+    const wholeLine = holders.length > 1 && holders.every((l) => l.split !== undefined && l.raw === holders[0].raw)
+    // The one counted line whose own notes declare this exact note owns it ("milk: 2% milk assumed"
+    // belongs to "warm milk", not "almond milk").
+    const owners = holders.filter((l) => l.counted !== false)
+    const owner = !wholeLine && owners.length === 1 ? owners[0] : undefined
     const at = a.indexOf(': ')
     // Some engine notes read "<USDA name> lists no zinc; ..." with no colon.
     const named = at > 0 ? undefined : lines.find((l) => l.food && norm(a).startsWith(`${norm(l.food.name)} `))
@@ -75,14 +83,19 @@ export function groupAssumptions(assumptions: string[], lines: GroupLine[]): Ass
     // Two lines typed the same ("yogurt") with different foods: a note naming only that typed name can't be placed.
     const typed = lines.filter((l) => norm(l.name) === prefix)
     const ambiguous = new Set(typed.map((l) => l.food?.fdcId)).size > 1
+    // With an ambiguous name, a food named like it ("YOGURT", an AI estimate "skyr") takes only notes no
+    // counted line holds and that aren't about an unticked line typed that way ("skyr: not counted").
+    const uncounted = lines.some((l) => l.counted === false && l.raw !== undefined && norm(l.raw) === prefix)
     const line = wholeLine
       ? undefined
       : (owner ??
         named ??
-        exact ??
         (ambiguous
-          ? undefined
-          : lines.find((l) => names(l).some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `)))))
+          ? owners.length === 0 && !uncounted
+            ? exact
+            : undefined
+          : (exact ??
+            lines.find((l) => names(l).some((n) => n === prefix || n.startsWith(`${prefix} `) || prefix.startsWith(`${n} `))))))
     if (line) add(lineKey(line), line.name, line, note)
     else add(`text:${prefix}`, head, undefined, note)
   }
