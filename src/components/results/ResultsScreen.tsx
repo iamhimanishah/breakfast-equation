@@ -60,7 +60,7 @@ export function ResultsScreen({
               : litNames.length === 0
                 ? 'No balance circle lit yet.'
                 : `${litNames.length} of 3 balance circles lit: ${litNames.join(' and ')}.`}{' '}
-            {fmt(per.kcal)} kcal per serving, against about {MACRO_TARGETS.kcal.amount} for one breakfast.
+            {fmt(per.kcal, MACRO_DECIMALS.kcal)} kcal per serving, against about {MACRO_TARGETS.kcal.amount} for one breakfast.
           </p>
           {!result.complete && (
             <p className="results-warn" role="note">

@@ -6,7 +6,7 @@ export function formatNumber(n: number, atLeast = 0): string {
   return n.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 })
 }
 
-/** Decimals for the macro numbers, shared by the results screen's macro cards and the share card. */
+/** Decimals for the macro numbers: the results screen (macro cards, hero line, Balance notes) and the share card. */
 export const MACRO_DECIMALS = { kcal: 0, protein: 1, fiber: 1, carbs: 1, fat: 1 } as const
 
 const MAX_DIGITS = 4

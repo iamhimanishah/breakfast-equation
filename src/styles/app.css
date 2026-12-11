@@ -999,7 +999,7 @@ a.button-link:focus-visible {
   outline-offset: 2px;
 }
 
-/* The card's square while it draws: the same footprint as the preview, so the page doesn't jump. */
+/* The card's square while it draws: the same footprint as the preview, so the page doesn't jump by the card's height. */
 .share-placeholder {
   aspect-ratio: 1;
   margin: 0;

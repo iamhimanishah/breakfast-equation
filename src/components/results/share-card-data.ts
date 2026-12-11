@@ -102,9 +102,14 @@ export function fitLines(text: string, measure: (s: string) => number, maxWidth:
     let piece = part
     while (measure(piece) > maxWidth) {
       const g = graphemes(piece)
-      let n = g.length - 1
-      while (n > 1 && measure(g.slice(0, n).join('')) > maxWidth) n--
-      n = Math.max(n, 1)
+      // The longest prefix that fits, at least one character. Widths only grow, so search by halves.
+      let n = 1
+      let hi = g.length - 1
+      while (n < hi) {
+        const mid = Math.ceil((n + hi) / 2)
+        if (measure(g.slice(0, mid).join('')) <= maxWidth) n = mid
+        else hi = mid - 1
+      }
       out.push(g.slice(0, n).join(''))
       piece = g.slice(n).join('')
       if (out.length === maxLines) {

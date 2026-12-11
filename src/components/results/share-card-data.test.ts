@@ -65,6 +65,10 @@ describe('shareCardAlt', () => {
     const alt = shareCardAlt({ ...card(), headline: 'Champion berry!', title: 'Berry oats!' })
     expect(alt).toContain('Champion berry! Berry oats! Per serving')
   })
+
+  it('keeps a title that ends in a question mark as it is', () => {
+    expect(shareCardAlt({ ...card(), title: 'Oats again?' })).toContain('Oats again? Per serving')
+  })
 })
 
 describe('fitLines', () => {
@@ -76,6 +80,21 @@ describe('fitLines', () => {
 
   it('keeps a title that exactly fits on one line', () => {
     expect(fitLines('abcde fghij', measure, 11, 2)).toEqual(['abcde fghij'])
+  })
+
+  it('drops the space before the ellipsis', () => {
+    expect(fitLines('ab c d', measure, 4, 1)).toEqual(['ab…'])
+  })
+
+  it('breaks a very long word quickly', () => {
+    let calls = 0
+    const counting = (s: string) => {
+      calls++
+      return [...s].length
+    }
+    expect(fitLines('x'.repeat(10000), counting, 590, 2)).toEqual(['x'.repeat(590), `${'x'.repeat(589)}…`])
+    // A search by halves: about 14 measures per line, not one per character.
+    expect(calls).toBeLessThan(200)
   })
 
   it('wraps by words and ends the last line with an ellipsis when the text runs out of lines', () => {

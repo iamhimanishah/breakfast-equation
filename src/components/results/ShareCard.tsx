@@ -74,7 +74,8 @@ export function ShareCard({ title, result, hasEstimate }: { title?: string; resu
       ) : failed ? (
         <p role="status">Your browser couldn't make the image. All the numbers are on this page.</p>
       ) : (
-        // The preview's own square, so nothing below moves when the card appears.
+        // The preview's own square, so the page doesn't jump by the card's height when it appears.
+        // On narrow screens the Download row still arrives with the card, a small shift.
         <p className="share-preview share-placeholder" role="status">
           Making your card...
         </p>

@@ -54,9 +54,10 @@
   - `fitLines` with `measure = (s) => s.length` and `maxWidth` 10:
     - "short" gives `['short']`;
     - a 30-character title gives two lines, the second ending in "…";
-    - a single word longer than the width is cut with "…".
+    - a word wider than the line breaks between characters and carries on to the next line; a hyphenated title breaks after a hyphen;
+    - an emoji (a flag, a joined emoji) is never cut in half.
 - [ ] **Step 2: Run** `npx vitest run src/components/results/share-card-data.test.ts`. Expected: FAIL (module not found).
-- [ ] **Step 3: Implement.** Word wrap by spaces. When the text runs past `maxLines`, cut the last line until it fits with "…".
+- [ ] **Step 3: Implement.** Wrap between words and after hyphens; break a word wider than the line between graphemes (`Intl.Segmenter`), finding the longest prefix that fits by halves. Only when the text runs out of lines, cut the last line until it fits with "…".
 - [ ] **Step 4: Run** the same command, then `npm test`. Expected: PASS.
 - [ ] **Step 5: Commit.**
 

@@ -34,8 +34,15 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 /** Draws the 1080 x 1080 share card for `data` onto `canvas`. */
 export async function drawShareCard(canvas: HTMLCanvasElement, data: ShareCardData, mascotSvg: string): Promise<void> {
   // Wait for the page's own fonts; if they fail, the fallback font draws instead of blank text.
+  // A font loads only the faces its text needs, so the title's letters (Polish, Cyrillic...) are named:
+  // canvas won't wait for a face it starts loading while it measures.
   await Promise.all(
-    [`600 64px Fredoka`, `400 32px Inter`, `600 32px Inter`].map((f) => document.fonts.load(f).catch(() => undefined)),
+    [
+      document.fonts.load(`600 64px Fredoka`),
+      document.fonts.load(`400 32px Inter`),
+      document.fonts.load(`600 32px Inter`),
+      document.fonts.load(`600 44px Inter`, data.title),
+    ].map((p) => p.catch(() => undefined)),
   )
   const mascot = await loadMascot(mascotSvg).catch(() => undefined)
 
@@ -66,7 +73,8 @@ export async function drawShareCard(canvas: HTMLCanvasElement, data: ShareCardDa
   const textWidth = 590
   ctx.fillStyle = BERRY_DEEP
   ctx.font = `600 64px ${DISPLAY}`
-  ctx.fillText(data.headline, textX, 170)
+  // A maximum width keeps a fallback font inside the card (canvas condenses the text to fit).
+  ctx.fillText(data.headline, textX, 170, textWidth)
   ctx.fillStyle = INK
   ctx.font = `600 44px ${BODY}`
   const titleLines = fitLines(data.title, (s) => ctx.measureText(s).width, textWidth, 2)
@@ -119,7 +127,7 @@ export async function drawShareCard(canvas: HTMLCanvasElement, data: ShareCardDa
   if (data.notices.length > 0) {
     ctx.fillStyle = PINK_TEXT
     ctx.font = `600 32px ${BODY}`
-    ctx.fillText(data.notices.join(' · '), 110, 836)
+    ctx.fillText(data.notices.join(' · '), 110, 836, 860)
   }
 
   // Footer on the night background.
