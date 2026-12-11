@@ -14,11 +14,11 @@ import {
 import { Mascot } from '../Mascot'
 import { ProgressRing } from '../ProgressRing'
 import { sourceUrl } from '../food-labels'
-import { formatAgainstTarget, formatNumber as fmt } from '../format'
+import { MACRO_DECIMALS, formatAgainstTarget, formatNumber as fmt } from '../format'
+import { HEADLINE } from './share-card-data'
+import { ShareCard } from './ShareCard'
 import { SlotView } from './SlotView'
 import { BalanceVenn, FeedsVenn } from './Venns'
-
-const HEADLINE = { sleepy: 'Sleepy berry', okay: 'Okay berry', happy: 'Happy berry!', champion: 'Champion berry!' }
 
 export function ResultsScreen({
   title,
@@ -60,7 +60,7 @@ export function ResultsScreen({
               : litNames.length === 0
                 ? 'No balance circle lit yet.'
                 : `${litNames.length} of 3 balance circles lit: ${litNames.join(' and ')}.`}{' '}
-            {fmt(per.kcal)} kcal per serving, against about {MACRO_TARGETS.kcal.amount} for one breakfast.
+            {fmt(per.kcal, MACRO_DECIMALS.kcal)} kcal per serving, against about {MACRO_TARGETS.kcal.amount} for one breakfast.
           </p>
           {!result.complete && (
             <p className="results-warn" role="note">
@@ -83,6 +83,8 @@ export function ResultsScreen({
         </div>
       </section>
 
+      <ShareCard title={title} result={result} hasEstimate={estimated.length > 0} />
+
       <section aria-label={whole ? 'Calories and macros, whole recipe' : 'Calories and macros, per serving'} className="macro-cards">
         {(['kcal', 'protein', 'fiber', 'carbs', 'fat'] as const).map((key) => {
           const target = key === 'protein' || key === 'fiber' ? MACRO_TARGETS[key] : undefined
@@ -92,7 +94,7 @@ export function ResultsScreen({
             <div key={key} className="macro-card">
               <span className="macro-label">{NUTRIENT_LABELS[key]}</span>
               <span className="macro-value">
-                {fmt(shown[key], key === 'kcal' ? 0 : 1)} {unit}
+                {fmt(shown[key], MACRO_DECIMALS[key])} {unit}
               </span>
               {target && (
                 <div className="bar" aria-hidden="true">

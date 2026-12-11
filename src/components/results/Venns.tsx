@@ -1,5 +1,5 @@
 import { feeds, MACRO_TARGETS, MICROS_TO_LIGHT, type LineResult, type Venn1 } from '../../engine/index.ts'
-import { formatNumber as fmt } from '../format'
+import { MACRO_DECIMALS, formatNumber as fmt } from '../format'
 
 const CIRCLES = [
   { cx: 95, cy: 90 },
@@ -49,13 +49,13 @@ export function BalanceVenn({ v, protein, fiber }: { v: Venn1; protein: number; 
       />
       <ul className="notes">
         <li>
-          Protein: {fmt(protein, 1)} g, target {MACRO_TARGETS.protein.amount} g. {v.protein ? 'Lit' : 'Not yet'}
+          Protein: {fmt(protein, MACRO_DECIMALS.protein)} g, target {MACRO_TARGETS.protein.amount} g. {v.protein ? 'Lit' : 'Not yet'}
         </li>
         <li>
           Micros: {v.microHits} of 12, needs {MICROS_TO_LIGHT}. {v.micros ? 'Lit' : 'Not yet'}
         </li>
         <li>
-          Fiber: {fmt(fiber, 1)} g, target {MACRO_TARGETS.fiber.amount} g. {v.fiber ? 'Lit' : 'Not yet'}
+          Fiber: {fmt(fiber, MACRO_DECIMALS.fiber)} g, target {MACRO_TARGETS.fiber.amount} g. {v.fiber ? 'Lit' : 'Not yet'}
         </li>
       </ul>
     </section>

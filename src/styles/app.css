@@ -945,3 +945,78 @@ table.results tbody th {
 .assumption-food {
   font-weight: 700;
 }
+
+/* Share card: a small preview of the 1080 x 1080 PNG, with Download and Share beside it. */
+.share-card {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) 1fr;
+  gap: 0 1.25rem;
+  align-items: center;
+}
+
+.share-card .results-sub,
+.share-card [role='status']:not(.share-placeholder) {
+  grid-column: 1 / -1;
+}
+
+.share-preview {
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 10px rgba(16, 18, 46, 0.25);
+}
+
+.share-card .actions {
+  margin-top: 0;
+}
+
+/* A link that does a button's job (Download), styled like the main button. */
+a.button-link {
+  display: inline-block;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.05rem;
+  border-radius: 999px;
+  padding: 0.8rem 1.6rem;
+  background: var(--berry);
+  color: #fff;
+  text-decoration: none;
+  box-shadow: 0 4px 0 var(--berry-deep);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+a.button-link:hover {
+  transform: translateY(-1px);
+}
+
+a.button-link:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--berry-deep);
+}
+
+a.button-link:focus-visible {
+  outline: 3px solid var(--pink);
+  outline-offset: 2px;
+}
+
+/* The card's square while it draws: the same footprint as the preview, so the page doesn't jump by the card's height. */
+.share-placeholder {
+  aspect-ratio: 1;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: var(--night);
+  color: var(--card-2);
+  font-family: var(--font-display);
+}
+
+@media (max-width: 560px) {
+  .share-card {
+    grid-template-columns: 1fr;
+  }
+
+  .share-preview {
+    max-width: 280px;
+    margin-bottom: 1rem;
+  }
+}
