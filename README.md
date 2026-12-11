@@ -40,7 +40,7 @@ With the Cloudflare Worker deployed, the confirm screen gets two more buttons:
 - **Ask AI** reads a line the rules can't, like "juice of half a lemon". The AI only names the amount, unit and food words; the site's own matcher still picks the USDA food, and the AI's reading is shown as a note.
 - **Search brands** finds a product in USDA Branded Foods. When USDA doesn't have it, it can offer an AI estimate, flagged as an estimate and never cited as USDA.
 
-The OpenAI and USDA keys live only in the Worker, never in the site. Only the one line or search term you ask about leaves your browser, through the Worker. The Worker keeps replies for up to 24 hours under a hashed key (never the text itself), and its logs never hold the text. Without the Worker, the site works fully and the two buttons don't show.
+The OpenAI and USDA keys live only in the Worker, never in the site. Only the one line or search term you ask about leaves your browser, and the Worker passes it on to OpenAI or USDA. The Worker reuses a reply for up to 24 hours and deletes it within a day after that. It stores replies under a hashed key (never the text itself), and its logs never hold the text. Without the Worker, the site works fully and the two buttons don't show.
 
 ## Self-host the Worker
 
@@ -92,7 +92,7 @@ npm run typecheck
 - `src/data`: the bundled USDA data and the shortlist of common foods
 - `worker/`: the optional Cloudflare Worker
 - `scripts/`: the USDA data build
-- `docs/superpowers/specs` and `docs/superpowers/plans`: the design and plan behind each milestone
+- `docs/superpowers/specs` and `docs/superpowers/plans`: design docs and implementation plans
 
 ## Contributing
 
