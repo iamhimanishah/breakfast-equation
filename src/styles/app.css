@@ -367,8 +367,8 @@ button.small {
   background: #faf9fd;
 }
 
-/* Fade the numbers and the food name, but not the badge, the reason text or "No food matched", which must stay readable (WCAG contrast). */
-.line.uncounted .line-body,
+/* Fade only the food name. The amount, unit and grams stay full strength, since they can still be
+   edited and faded they fell to 3:1; the tint, the badge and the reason mark the line as not counted. */
 .line.uncounted .food-name:not(.missing) {
   opacity: 0.65;
 }
