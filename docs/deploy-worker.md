@@ -10,7 +10,7 @@ You do these steps yourself, because they involve your accounts and keys. It tak
 
 ## What you need
 
-- A computer with Node.js 22 or newer and a copy of this repo (`git clone https://github.com/iamhimanishah/breakfast-equation`).
+- A computer with Node.js 22.12 or newer and a copy of this repo (`git clone https://github.com/iamhimanishah/breakfast-equation`).
 - A Cloudflare account. The free plan is enough to start. The Worker uses Durable Objects with SQLite storage, which the free plan includes. If Cloudflare ever says a feature needs a paid plan when you deploy, the Workers Paid plan starts at $5 a month.
 - An OpenAI API key.
 - A free USDA FoodData Central key from api.data.gov.
@@ -31,6 +31,8 @@ Sign up at https://dash.cloudflare.com/sign-up. When it asks, choose a `workers.
 Never paste either key into the repo, a GitHub issue or a chat.
 
 ## 3. Deploy the Worker
+
+If your site isn't `https://iamhimanishah.github.io`, first set `ALLOWED_ORIGINS` in `worker/wrangler.jsonc` to your site's origin (for example `https://<you>.github.io`, with no path). The Worker refuses calls from any other origin.
 
 From the repo folder:
 
@@ -60,8 +62,6 @@ Wrangler sends each key straight to Cloudflare as an encrypted secret. They are 
 1. On GitHub, open the repo's **Settings**, then **Secrets and variables**, then **Actions**, then the **Variables** tab.
 2. Add a repository variable named `VITE_WORKER_URL` whose value is the Worker's address from step 3, for example `https://breakfast-equation.himani.workers.dev`. It's a variable, not a secret: the address isn't private, and it goes into the site.
 3. Open the **Actions** tab, choose **Deploy to GitHub Pages** and click **Run workflow**.
-
-This needs the site update from M5 part 3 to be merged first. Before that, the site ignores the variable.
 
 ## 6. Check it works
 
