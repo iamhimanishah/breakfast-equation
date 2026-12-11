@@ -32,6 +32,8 @@ Never paste either key into the repo, a GitHub issue or a chat.
 
 ## 3. Deploy the Worker
 
+If your site isn't `https://iamhimanishah.github.io`, first set `ALLOWED_ORIGINS` in `worker/wrangler.jsonc` to your site's origin (for example `https://<you>.github.io`, with no path). The Worker refuses calls from any other origin.
+
 From the repo folder:
 
 ```sh

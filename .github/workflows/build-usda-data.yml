@@ -189,7 +189,7 @@ jobs:
             - [ ] Browser check: not applicable (data only)
             - [ ] Reviewed with the `code-review-and-quality` skill: run `/review-loop` on this PR
             - [ ] Tests written first: not applicable (data only, no new behavior)
-            - [ ] If the Foundation link is a new release, update its date in the README's "Data sources"
+            - [ ] If the Foundation link is a new release, update its date in the README's "Where the numbers come from"
 
             ## Notes and follow-ups
 
