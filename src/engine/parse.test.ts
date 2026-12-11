@@ -156,6 +156,34 @@ describe('parseRecipe', () => {
     expect(r.lines.map((l) => l.name)).toEqual(['oats', 'honey'])
   })
 
+  it('skips time labels after a bullet, with "about", and "Ready in", but still reads servings', () => {
+    const r = parseRecipe(
+      'Overnight oats\n- Prep time: 5 min\nTotal time: about 15 min\nReady in 15 minutes\n• Ready in about 1 hour\nTotal: 2 servings\n1 cup oats',
+    )
+    expect(r.title).toBe('Overnight oats')
+    expect(r.servings).toBe(2)
+    expect(r.lines.map((l) => l.name)).toEqual(['oats'])
+  })
+
+  it('never takes a time label that gives servings as the title', () => {
+    const r = parseRecipe('Prep time: 10 min, serves 4\n1 cup oats')
+    expect(r.title).toBeUndefined()
+    expect(r.servings).toBe(4)
+  })
+
+  it('still reads the title on the line after a time label that gives servings', () => {
+    for (const first of ['Prep time: 10 min, serves 4', 'Total: 4 servings']) {
+      const r = parseRecipe(`${first}\nOvernight oats\n1 cup oats`)
+      expect(r, first).toMatchObject({ title: 'Overnight oats', servings: 4 })
+      expect(r.lines.map((l) => l.name)).toEqual(['oats'])
+    }
+  })
+
+  it('keeps ingredient lines that only start like a time label', () => {
+    const r = parseRecipe('40 g rolled oats\nReady-made granola, 1 cup\nRest of the milk, 1 cup')
+    expect(r.lines.map((l) => l.raw)).toEqual(['40 g rolled oats', 'Ready-made granola, 1 cup', 'Rest of the milk, 1 cup'])
+  })
+
   it('reads decimal servings whole and ignores zero', () => {
     expect(parseRecipe('Serves 1.5\n1 cup oats').servings).toBe(1.5)
     expect(parseRecipe('1.5 servings\n1 cup oats').servings).toBe(1.5)

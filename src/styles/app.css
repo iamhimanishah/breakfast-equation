@@ -1,13 +1,39 @@
-/* Winter night scene: fixed full-page background, tint, snow, and vignette.
+/* Winter night scene: fixed full-page sky, tint, snow, and vignette.
    Stacking order (all fixed layers): bg < tint < far snow < vignette < content < near snow,
    so the vignette darkens the scene but not the cards, and the near snow falls in front. */
 .winter-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
-  background-position: center top;
-  background-size: cover;
-  background-repeat: no-repeat;
+  /* A night sky drawn here, so no outside image or license is involved:
+     snowy hills, three tiles of stars, and the sky gradient. The moon is in ::before. */
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 190 C220 120 380 150 560 175 C760 205 900 120 1100 135 C1260 147 1360 175 1440 165 L1440 320 L0 320 Z' fill='%23222c63'/%3E%3Cpath d='M0 190 C220 120 380 150 560 175 C760 205 900 120 1100 135 C1260 147 1360 175 1440 165' fill='none' stroke='%23c9d2f5' stroke-opacity='.16' stroke-width='3'/%3E%3Cpath d='M0 250 C180 205 340 225 520 240 C720 258 880 200 1080 210 C1250 219 1360 240 1440 232 L1440 320 L0 320 Z' fill='%23161d45'/%3E%3Cpath d='M0 250 C180 205 340 225 520 240 C720 258 880 200 1080 210 C1250 219 1360 240 1440 232' fill='none' stroke='%23dfe6ff' stroke-opacity='.2' stroke-width='3'/%3E%3C/svg%3E") center bottom / 100% 34vh no-repeat,
+    radial-gradient(1.5px 1.5px at 24px 38px, #fff 50%, transparent 52%) 0 0 / 190px 170px,
+    radial-gradient(1px 1px at 120px 92px, #fff 50%, transparent 52%) 0 0 / 190px 170px,
+    radial-gradient(1px 1px at 70px 140px, rgba(255, 255, 255, 0.8) 50%, transparent 52%) 0 0 / 190px 170px,
+    radial-gradient(1.5px 1.5px at 160px 20px, rgba(255, 255, 255, 0.9) 50%, transparent 52%) 0 0 / 190px 170px,
+    radial-gradient(1px 1px at 50px 60px, rgba(255, 255, 255, 0.7) 50%, transparent 52%) 0 0 / 260px 230px,
+    radial-gradient(2px 2px at 210px 170px, rgba(255, 244, 220, 0.9) 50%, transparent 52%) 0 0 / 260px 230px,
+    radial-gradient(1px 1px at 90px 250px, rgba(255, 255, 255, 0.75) 50%, transparent 52%) 0 0 / 340px 310px,
+    radial-gradient(1.5px 1.5px at 300px 120px, rgba(255, 255, 255, 0.85) 50%, transparent 52%) 0 0 / 340px 310px,
+    linear-gradient(180deg, #0b1030 0%, #141b45 42%, #24306e 78%, #2c3878 100%);
+}
+
+/* The moon, only where the page leaves room for it: from 1240px wide the 880px text column
+   ends before it, so the bright disc never sits behind text. Narrower screens have no moon. */
+.winter-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: radial-gradient(circle at 87% 17%, #fff4dc 0 2.2vmin, rgba(255, 206, 147, 0.4) 2.4vmin, rgba(255, 206, 147, 0.12) 8vmin, transparent 18vmin);
+}
+
+@media (min-width: 1240px) {
+  .winter-bg::before {
+    display: block;
+  }
 }
 
 .winter-tint {
@@ -341,9 +367,9 @@ button.small {
   background: #faf9fd;
 }
 
-/* Fade the numbers and the food name, but not the badge or reason text, which must stay readable (WCAG contrast). */
+/* Fade the numbers and the food name, but not the badge, the reason text or "No food matched", which must stay readable (WCAG contrast). */
 .line.uncounted .line-body,
-.line.uncounted .food-name {
+.line.uncounted .food-name:not(.missing) {
   opacity: 0.65;
 }
 
@@ -814,7 +840,7 @@ input[aria-invalid='true'] {
   margin: 0 0 0.75rem;
   padding: 0;
   display: grid;
-  /* At most three columns: each column is at least a third of the row. */
+  /* At most three columns: each column is at least a third of the row. 1.2rem is the two 0.6rem gaps below; change them together. */
   grid-template-columns: repeat(auto-fill, minmax(max(9rem, calc((100% - 1.2rem) / 3)), 1fr));
   gap: 0.6rem;
 }

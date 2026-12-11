@@ -151,6 +151,13 @@ describe('pickFood', () => {
     const chosen = { ...pickFood(count, tub, matcher), unit: 'g', labelServing: undefined }
     expect(pickFood(chosen, big, matcher).unit).toBe('g')
   })
+
+  it('keeps a unit Ask AI set after a brand serving, on the next brand pick', () => {
+    const [count] = draft('1 Chobani vanilla greek yogurt cup')
+    const asked = applyParse(pickFood(count, tub, matcher), reply({ amount: 1, unit: 'cup', food: 'greek yogurt', assumptions: [] }), matcher)
+    expect(asked.labelServing).toBeUndefined()
+    expect(pickFood(asked, big, matcher).unit).toBe('cup')
+  })
 })
 
 describe('pickNotes', () => {
