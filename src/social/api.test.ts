@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, devSignIn, getMe, signInWithGoogle, signOut } from './api.ts'
+
+const USER = { id: 'u1', name: 'Maya', faceKey: null }
+const INVITE_NEEDED = 'You need an invite from a friend to join.'
+const BAD_TOKEN = "That sign-in didn't work. Try again."
+const UNAVAILABLE = 'Sign-in is unavailable right now. Try again in a minute.'
+const NETWORK = "Can't reach Breakfast Equation. Check your connection and try again."
+const SERVER = 'Something went wrong on our side. Try again.'
+
+let fetchMock: ReturnType<typeof vi.fn>
+
+const sent = () => fetchMock.mock.calls[0] as [string, RequestInit]
+const reply = (status: number, body: unknown) => fetchMock.mockImplementation(async () => Response.json(body, { status }))
+
+beforeEach(() => {
+  vi.stubEnv('VITE_WORKER_URL', 'https://worker.example/')
+  fetchMock = vi.fn(async () => Response.json({ user: USER }))
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('getMe', () => {
+  it('asks /api/me with the session cookie and returns the user', async () => {
+    expect(await getMe()).toEqual(USER)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/me')
+    expect(init.method).toBe('GET')
+    expect(init.credentials).toBe('include')
+  })
+
+  it('is null when signed out', async () => {
+    reply(401, { error: 'signed_out' })
+    expect(await getMe()).toBeNull()
+  })
+
+  it('throws network when fetch fails', async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    await expect(getMe()).rejects.toMatchObject({ code: 'network', message: NETWORK })
+    await expect(getMe()).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it('gives up after 12 seconds as a network failure', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    )
+    const result = getMe().catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(await result).toMatchObject({ code: 'network' })
+  })
+
+  it('also times out when the body stalls after the headers', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: () => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    }))
+    const result = getMe().catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(await result).toMatchObject({ code: 'network' })
+  })
+
+  it('refuses without a Worker address, without calling fetch', async () => {
+    vi.stubEnv('VITE_WORKER_URL', '')
+    await expect(getMe()).rejects.toMatchObject({ code: 'unavailable', message: UNAVAILABLE })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('signing in and out', () => {
+  it('posts the Google credential and invite', async () => {
+    expect(await signInWithGoogle('cred', 'code1')).toEqual(USER)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/session')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(JSON.parse(init.body as string)).toEqual({ credential: 'cred', invite: 'code1' })
+  })
+
+  it.each([
+    [403, 'invite_needed', INVITE_NEEDED],
+    [401, 'bad_token', BAD_TOKEN],
+    [503, 'unavailable', UNAVAILABLE],
+    [500, 'server', SERVER],
+  ])('maps a %i %s to its code and sentence', async (status, code, message) => {
+    reply(status, { error: code })
+    await expect(signInWithGoogle('cred')).rejects.toMatchObject({ code, message })
+  })
+
+  it.each([
+    ['a 500 that is not JSON', () => new Response('<html>oops</html>', { status: 500 })],
+    ['an unknown error name', () => Response.json({ error: 'bad_request' }, { status: 400 })],
+    ['a 200 that is not JSON', () => new Response('<html></html>')],
+    ['a 200 without a user', () => Response.json({})],
+  ])('calls %s a server error', async (_what, response) => {
+    fetchMock.mockImplementation(async () => response())
+    await expect(signInWithGoogle('cred')).rejects.toMatchObject({ code: 'server', message: SERVER })
+  })
+
+  it('posts the dev sign-in', async () => {
+    expect(await devSignIn('maya@example.com', 'Maya')).toEqual(USER)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/dev-session')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(JSON.parse(init.body as string)).toEqual({ email: 'maya@example.com', name: 'Maya' })
+  })
+
+  it('deletes the session and ignores the empty 204', async () => {
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }))
+    await expect(signOut()).resolves.toBeUndefined()
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/session')
+    expect(init.method).toBe('DELETE')
+    expect(init.credentials).toBe('include')
+  })
+
+  it('throws when the sign-out is refused', async () => {
+    reply(500, { error: 'server' })
+    await expect(signOut()).rejects.toMatchObject({ code: 'server' })
+  })
+})

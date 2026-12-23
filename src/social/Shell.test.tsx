@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { afterEach, expect, test, vi } from 'vitest'
+import { ApiError } from './api.ts'
+import { AuthContext, type Auth } from './auth-context.ts'
+import { takeInvite } from './invite.ts'
+import { AppRoutes } from './SocialApp.tsx'
+
+const USER = { id: 'u1', name: 'Maya', faceKey: null }
+
+function fakeAuth(over: Partial<Auth> = {}): Auth {
+  return {
+    status: 'signed_in',
+    me: USER,
+    error: null,
+    retry: vi.fn(),
+    signedIn: vi.fn(),
+    signOut: vi.fn().mockResolvedValue(undefined),
+    ...over,
+  }
+}
+
+function mount(path: string, auth: Auth = fakeAuth()) {
+  render(
+    <AuthContext value={auth}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </AuthContext>,
+  )
+  return auth
+}
+
+afterEach(() => sessionStorage.clear())
+
+test('signed in at /inbox shows the Inbox and marks its link as the current page', () => {
+  mount('/inbox')
+  expect(screen.getByRole('heading', { level: 1, name: 'Inbox' })).toBeTruthy()
+  expect(screen.getByText('All caught up')).toBeTruthy()
+  const nav = screen.getByRole('navigation', { name: 'Main' })
+  expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Inbox')
+  expect(screen.getByRole('link', { name: 'Feed' }).getAttribute('aria-current')).toBeNull()
+  expect(screen.getByRole('main')).toBeTruthy()
+})
+
+test('clicking Friends shows the Friends page', async () => {
+  mount('/')
+  await userEvent.click(screen.getByRole('link', { name: 'Friends' }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Friends' })).toBeTruthy()
+  expect(screen.getByText('0 friends. Only friends can receive your recipes.')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Friends' }).getAttribute('aria-current')).toBe('page')
+})
+
+test('the Send link keeps its full name for screen readers', () => {
+  mount('/send')
+  expect(screen.getByRole('link', { name: 'Send a recipe' }).getAttribute('aria-current')).toBe('page')
+  expect(screen.getByRole('heading', { level: 1, name: 'Send a recipe' })).toBeTruthy()
+})
+
+test('Profile shows the person name', () => {
+  mount('/profile')
+  expect(screen.getByRole('heading', { level: 1, name: 'Profile' })).toBeTruthy()
+  expect(screen.getAllByText('Maya').length).toBeGreaterThan(0)
+  expect(screen.getByText("Your chef shows up here once you've taken your face photo.")).toBeTruthy()
+})
+
+test('the Inbox badge is hidden while the count is 0', () => {
+  mount('/')
+  expect(screen.queryByText(/unread/)).toBeNull()
+})
+
+test('Sign out calls signOut', async () => {
+  const auth = mount('/')
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  expect(auth.signOut).toHaveBeenCalledTimes(1)
+})
+
+test('a failed sign out shows the error near the button', async () => {
+  mount('/', fakeAuth({ signOut: vi.fn().mockRejectedValue(new ApiError('network')) }))
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  expect(
+    await screen.findByText("Can't reach Breakfast Equation. Check your connection and try again."),
+  ).toBeTruthy()
+})
+
+test('signed out at /invite/abc stores the code and shows the welcome', () => {
+  mount('/invite/abc', fakeAuth({ status: 'signed_out', me: null }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Breakfast Equation' })).toBeTruthy()
+  expect(screen.queryByRole('navigation')).toBeNull()
+  expect(screen.getByText("You've been invited. Sign in with Google to join.")).toBeTruthy()
+  expect(takeInvite()).toBe('abc')
+})
+
+test('signed out on any page shows the welcome', () => {
+  mount('/friends', fakeAuth({ status: 'signed_out', me: null }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Breakfast Equation' })).toBeTruthy()
+  expect(screen.queryByText("You've been invited. Sign in with Google to join.")).toBeNull()
+  expect(takeInvite()).toBeUndefined()
+})
+
+test('an unknown path shows the Feed', () => {
+  mount('/nope/here')
+  expect(screen.getByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
+  expect(screen.getByText('Nothing here yet. When friends share recipes, they show up here.')).toBeTruthy()
+})
+
+test('loading shows a quiet status', () => {
+  mount('/', fakeAuth({ status: 'loading', me: null }))
+  expect(screen.getByRole('status').textContent).toBe('Loading')
+})
+
+test('an error shows the sentence and a Retry button', async () => {
+  const auth = mount('/', fakeAuth({ status: 'error', me: null, error: 'Something went wrong on our side. Try again.' }))
+  expect(screen.getByText('Something went wrong on our side. Try again.')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(auth.retry).toHaveBeenCalledTimes(1)
+})
+
+test('the first render sets the title but leaves focus alone', () => {
+  mount('/inbox')
+  expect(document.title).toBe('Inbox · Breakfast Equation')
+  expect(document.activeElement).toBe(document.body)
+})
+
+test('changing page moves focus to the new heading and updates the title', async () => {
+  mount('/')
+  expect(document.title).toBe('Feed · Breakfast Equation')
+  await userEvent.click(screen.getByRole('link', { name: 'Send a recipe' }))
+  const heading = screen.getByRole('heading', { level: 1, name: 'Send a recipe' })
+  expect(document.activeElement).toBe(heading)
+  expect(document.title).toBe('Send a recipe · Breakfast Equation')
+  await userEvent.click(screen.getByRole('link', { name: 'Profile' }))
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Profile' }))
+  expect(document.title).toBe('Profile · Breakfast Equation')
+})
+
+test('the sign-out live region is always rendered', () => {
+  mount('/')
+  const region = document.querySelector('[aria-live="polite"]')
+  expect(region).not.toBeNull()
+  expect(region?.textContent).toBe('')
+})

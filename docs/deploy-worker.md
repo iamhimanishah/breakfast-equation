@@ -124,6 +124,9 @@ The social app signs people in with Google. You need a Google OAuth client for t
 3. Click **Create credentials**, then **OAuth client ID**, and choose **Web application**.
 4. Under **Authorized JavaScript origins**, add the site's origin (for example `https://iamhimanishah.github.io`, no path) and `http://localhost:5173` for local work.
 5. Copy the client ID (it ends in `.apps.googleusercontent.com`) and put it in `GOOGLE_CLIENT_ID` under `vars` in `worker/wrangler.jsonc`. Then, in the `worker` folder, run `npx wrangler deploy` so the Worker uses it. It isn't a secret: the site shows it to Google anyway.
+6. Give the site the same client ID. On GitHub, open **Settings**, then **Secrets and variables**, then **Actions**, then the **Variables** tab, and add a repository variable named `VITE_GOOGLE_CLIENT_ID` with the client ID as its value. For local work, put `VITE_GOOGLE_CLIENT_ID=<client ID>` in a `.env.local` file in the repo folder (it's gitignored). Without it, the sign-in screen says Google sign-in isn't set up for this build.
+
+**Turning the social app on.** The repository variable `VITE_SOCIAL_APP` picks what the site shows: `on` for the social app, `off` (or unset) for today's tool. Local `npm run dev` shows the social app unless `.env.local` sets `VITE_SOCIAL_APP=off`. Leave the GitHub variable unset until switch-over, then set it to `on` and run the **Deploy to GitHub Pages** workflow again.
 
 Real Google sign-in from the live site waits for the custom domain (phase S7). Until the site and the Worker share one domain, the browser won't send the Worker's sign-in cookie from a `github.io` page to a `workers.dev` address.
 

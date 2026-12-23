@@ -1,0 +1,707 @@
+/* Blueberi theme for the social app. Every rule is scoped under .social-app, so today's tool
+   keeps its own look. */
+.social-app {
+  --blue-50: #e6f1fb;
+  --blue-100: #b5d4f4;
+  --blue-200: #85b7eb;
+  --blue-400: #378add;
+  --blue-600: #185fa5;
+  --blue-800: #0c447c;
+  --blue-900: #042c53;
+
+  --violet-50: #eeedfe;
+  --violet-100: #cecbf6;
+  --violet-200: #afa9ec;
+  --violet-400: #7f77dd;
+  --violet-600: #534ab7;
+  --violet-800: #3c3489;
+  --violet-900: #26215c;
+
+  --red-50: #fcebeb;
+  --red-100: #f7c1c1;
+  --red-200: #f09595;
+  --red-400: #e24b4a;
+  --red-600: #a32d2d;
+  --red-800: #791f1f;
+  --red-900: #501313;
+
+  --yellow-50: #faeeda;
+  --yellow-100: #fac775;
+  --yellow-200: #ef9f27;
+  --yellow-400: #ba7517;
+  --yellow-600: #854f0b;
+  --yellow-800: #633806;
+  --yellow-900: #412402;
+
+  --neutral-0: #ffffff;
+  --neutral-50: #f7f7fb;
+  --neutral-200: #e6e6eb;
+  --neutral-400: #9a9aa2;
+  --neutral-600: #6c6c70;
+  --neutral-800: #2c2c2a;
+  --neutral-900: #000000;
+
+  --font-heading: 'Baloo 2', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+
+  --radius-tile: 20px;
+  --radius-pill: 999px;
+  --radius-tag: 8px;
+  --tap-min: 44px;
+
+  min-height: 100vh;
+  background: var(--neutral-50);
+  color: var(--neutral-800);
+  font-family: var(--font-body);
+}
+
+/* Undo the old tool's element styles (src/index.css). :where() adds no specificity, so these
+   only tie with the element rules they replace, and every class rule below still wins. */
+:where(.social-app) h1,
+:where(.social-app) h2,
+:where(.social-app) h3 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  color: inherit;
+}
+
+:where(.social-app) button,
+:where(.social-app) button:hover,
+:where(.social-app) button:active,
+:where(.social-app) button:disabled {
+  font-family: var(--font-body);
+  font-weight: inherit;
+  font-size: inherit;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  transform: none;
+}
+
+:where(.social-app) input,
+:where(.social-app) select,
+:where(.social-app) textarea {
+  font-family: var(--font-body);
+}
+
+:where(.social-app) textarea:focus,
+:where(.social-app) button:focus-visible {
+  outline: 3px solid var(--blue-600);
+  outline-offset: 2px;
+}
+
+/* Links. :where() keeps these below the button and nav classes, so a link styled as one keeps
+   its own color on hover. */
+:where(.social-app) a {
+  color: var(--blue-600);
+}
+
+:where(.social-app) a:hover {
+  color: var(--blue-800);
+}
+
+/* Buttons */
+.social-app .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap-min);
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  border: none;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.social-app .btn:active {
+  transform: scale(0.98);
+}
+
+.social-app .btn:focus-visible,
+.social-app .nav:focus-visible,
+.social-app .icon-btn:focus-visible,
+.social-app .field:focus-visible {
+  outline: 3px solid var(--blue-600);
+  outline-offset: 2px;
+}
+
+.social-app .btn-primary {
+  background: var(--blue-600);
+  color: var(--neutral-0);
+}
+
+.social-app .btn-primary:hover {
+  background: var(--blue-800);
+}
+
+.social-app .btn-primary:disabled {
+  background: var(--neutral-200);
+  color: var(--neutral-600);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.social-app .btn-secondary {
+  background: var(--neutral-0);
+  color: var(--blue-800);
+  box-shadow: inset 0 0 0 1.5px var(--neutral-200);
+}
+
+.social-app .btn-secondary:hover {
+  background: var(--blue-50);
+  box-shadow: inset 0 0 0 1.5px var(--blue-100);
+}
+
+.social-app .btn-quiet {
+  background: transparent;
+  color: var(--blue-600);
+  padding: 0 12px;
+}
+
+.social-app .btn-quiet:hover {
+  background: var(--blue-50);
+}
+
+/* The prototype has 40px here; raised to the 44px tap target. */
+.social-app .btn-sm {
+  min-height: var(--tap-min);
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.social-app .icon-btn {
+  width: var(--tap-min);
+  height: var(--tap-min);
+  flex: none;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--neutral-600);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.social-app .icon-btn:hover {
+  background: var(--neutral-50);
+  color: var(--neutral-800);
+}
+
+/* Cards */
+.social-app .card {
+  background: var(--neutral-0);
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--radius-tile);
+}
+
+/* Navigation */
+.social-app .nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0 14px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--neutral-800);
+  font-weight: 500;
+  font-size: 15px;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: none;
+}
+
+.social-app .nav:hover {
+  background: var(--neutral-50);
+}
+
+.social-app .nav-on,
+.social-app .nav-on:hover {
+  background: var(--blue-50);
+  color: var(--blue-800);
+  font-weight: 600;
+}
+
+/* Fields */
+.social-app .field {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--tap-min);
+  padding: 10px 14px;
+  border: 1.5px solid var(--neutral-600);
+  border-radius: 12px;
+  background: var(--neutral-0);
+  font-size: 15px;
+  color: var(--neutral-800);
+  transition: border-color 0.15s;
+}
+
+.social-app .field:focus {
+  border-color: var(--blue-400);
+}
+
+.social-app textarea.field {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.social-app .lbl {
+  display: block;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--neutral-800);
+  margin-bottom: 6px;
+}
+
+/* Pills */
+.social-app .pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  font-weight: 500;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Loading and error screens */
+.social-app .app-status {
+  min-height: 100vh;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 15px;
+  color: var(--neutral-600);
+}
+
+.social-app .app-status p {
+  margin: 0;
+  max-width: 420px;
+}
+
+/* Welcome (signed out): mascot, title and line, then Google sign-in */
+.social-app .welcome {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  padding: 48px 24px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.social-app .welcome-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.social-app .welcome-title {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(40px, 9vw, 64px);
+  line-height: 1;
+  color: var(--blue-800);
+}
+
+.social-app .welcome-lede {
+  margin: 0;
+  font-size: clamp(17px, 4.5vw, 20px);
+  line-height: 1.4;
+  color: var(--neutral-600);
+}
+
+.social-app .welcome-actions {
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.social-app .welcome-invite {
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: var(--radius-tile);
+  background: var(--violet-50);
+  color: var(--violet-800);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+/* Google draws its button in an iframe; the slot keeps its height while the script loads. */
+.social-app .google-slot {
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+}
+
+.social-app .welcome-note {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--neutral-600);
+}
+
+.social-app .welcome-retry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Focused by script only, to keep focus near Try again during a retry. Not a control. */
+.social-app .welcome-retry:focus {
+  outline: none;
+}
+
+.social-app .welcome-error {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--red-600);
+}
+
+/* The live region stays rendered so its first message is announced; empty, it takes no space. */
+.social-app .welcome-error:not(:empty) {
+  margin-top: 12px;
+}
+
+.social-app .welcome-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Local development only (import.meta.env.DEV) */
+.social-app .dev-form {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+/* App shell: a 248px sidebar beside a centered 640px column */
+.social-app .shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.social-app .shell-side {
+  width: 248px;
+  flex: none;
+  box-sizing: border-box;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 16px 20px;
+  background: var(--neutral-0);
+  border-right: 1px solid var(--neutral-200);
+}
+
+.social-app .shell-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 28px;
+}
+
+.social-app .shell-brand svg {
+  flex: none;
+}
+
+.social-app .shell-brand-name {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 21px;
+  line-height: 1.05;
+  color: var(--blue-800);
+  max-width: 6em;
+}
+
+.social-app .shell-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.social-app .nav-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.social-app .nav-label-short {
+  display: none;
+}
+
+.social-app .badge {
+  margin-left: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: var(--red-600);
+  color: var(--neutral-0);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.social-app .shell-account {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--neutral-200);
+}
+
+.social-app .shell-me {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  font-weight: 600;
+  font-size: 14px;
+  min-width: 0;
+  margin-bottom: 6px;
+}
+
+.social-app .shell-me-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.social-app .shell-error {
+  margin: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--red-600);
+}
+
+/* The live region stays rendered so its first message is announced; empty, it takes no space. */
+.social-app .shell-error:not(:empty) {
+  margin-top: 6px;
+}
+
+.social-app .shell-main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A 640px text column with 32px on each side, so it never touches the sidebar or the window edge. */
+.social-app .column {
+  box-sizing: border-box;
+  max-width: 704px;
+  margin: 0 auto;
+  padding: 48px 32px 96px;
+}
+
+/* Page headings and empty states */
+.social-app .page-title {
+  margin: 0 0 4px;
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+/* Headings get focus by script after a page change (tabIndex -1). They are not controls, so no
+   focus ring. */
+.social-app .page-title:focus {
+  outline: none;
+}
+
+.social-app .page-title-solo {
+  margin-bottom: 24px;
+}
+
+.social-app .page-lede {
+  margin: 0 0 24px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--neutral-600);
+}
+
+.social-app .empty {
+  padding: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.social-app .empty p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--neutral-600);
+}
+
+.social-app .empty-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 20px;
+}
+
+.social-app .empty .profile-name {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1.1;
+  color: var(--neutral-800);
+}
+
+/* Phones: a top bar with the logo and Sign out, and the five nav items in a fixed bottom bar */
+@media (max-width: 759px) {
+  .social-app .shell {
+    flex-direction: column;
+  }
+
+  .social-app .shell-side {
+    width: auto;
+    height: auto;
+    z-index: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px 8px 16px;
+    border-right: none;
+    border-bottom: 1px solid var(--neutral-200);
+  }
+
+  .social-app .shell-brand {
+    flex: none;
+    padding: 0;
+    gap: 8px;
+  }
+
+  .social-app .shell-brand svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .social-app .shell-brand-name {
+    font-size: 18px;
+    max-width: none;
+    white-space: nowrap;
+  }
+
+  .social-app .shell-account {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .social-app .shell-me {
+    display: none;
+  }
+
+  .social-app .shell-error {
+    flex-basis: 0;
+    text-align: right;
+    padding: 0;
+  }
+
+  .social-app .shell-error:not(:empty) {
+    flex-basis: 100%;
+  }
+
+  .social-app .shell-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    flex-direction: row;
+    gap: 0;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    background: var(--neutral-0);
+    border-top: 1px solid var(--neutral-200);
+  }
+
+  .social-app .shell-nav .nav {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 4px 2px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .social-app .nav-label-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .social-app .nav-label-short {
+    display: inline;
+  }
+
+  .social-app .badge {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 4px);
+    margin-left: 0;
+  }
+
+  .social-app .column {
+    max-width: 680px;
+    padding: 28px 20px calc(96px + env(safe-area-inset-bottom));
+  }
+
+  .social-app .page-title {
+    font-size: 28px;
+  }
+
+  .social-app .empty {
+    padding: 32px 20px;
+  }
+}

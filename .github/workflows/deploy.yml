@@ -29,6 +29,10 @@ jobs:
         env:
           # The Worker's address (docs/deploy-worker.md). Unset: no Worker buttons.
           VITE_WORKER_URL: ${{ vars.VITE_WORKER_URL }}
+          # 'on' ships the social app; unset keeps today's tool.
+          VITE_SOCIAL_APP: ${{ vars.VITE_SOCIAL_APP }}
+          # Public Google OAuth client ID for sign-in.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

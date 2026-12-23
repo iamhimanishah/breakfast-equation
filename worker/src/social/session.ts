@@ -34,6 +34,11 @@ export async function readSession(db: D1Database, cookieHeader: string | null, n
   return findUserById(db, session.userId)
 }
 
+/** Deletes that user's expired sessions, so the table does not keep growing. */
+export async function pruneExpiredSessions(db: D1Database, userId: string, now: number): Promise<void> {
+  await db.prepare('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?').bind(userId, now).run()
+}
+
 export async function endSession(db: D1Database, cookieHeader: string | null): Promise<void> {
   const token = readSessionToken(cookieHeader)
   if (!token) return
