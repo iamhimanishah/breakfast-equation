@@ -14,7 +14,6 @@
     "HOURLY_USDA_CAP": "800",
     // Social app. Placeholders until Google sign-in is set up.
     "GOOGLE_CLIENT_ID": "replace-with-your-client-id.apps.googleusercontent.com",
-    "OWNER_EMAIL": "replace-with-your-email@example.com",
     // Where the social app is served from; change once the custom domain exists.
     "APP_ORIGIN": "https://iamhimanishah.github.io"
   },

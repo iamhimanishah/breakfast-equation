@@ -26,7 +26,7 @@ export interface Env {
   MEDIA: R2Bucket
   /** The Google OAuth client that sign-in tokens must be issued to. */
   GOOGLE_CLIENT_ID: string
-  /** The site owner's email: may sign up without an invite. */
+  /** Secret. The site owner's email: may sign up without an invite. */
   OWNER_EMAIL: string
   /** The origin the social app is served from. */
   APP_ORIGIN: string

@@ -21,6 +21,8 @@ CREATE TABLE invites (
   invitee_name TEXT NOT NULL,
   invitee_contact TEXT NOT NULL,
   used_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  -- Set when the code is spent. used_by goes back to NULL if that account is deleted; this stays.
+  used_at INTEGER,
   created_at INTEGER NOT NULL
 );
 

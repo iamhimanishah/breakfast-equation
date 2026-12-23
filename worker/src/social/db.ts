@@ -35,16 +35,16 @@ export async function createUser(
 /** An invite nobody has used yet. */
 export function findOpenInvite(db: D1Database, code: string): Promise<{ code: string; ownerId: string } | null> {
   return db
-    .prepare('SELECT code, owner_id AS ownerId FROM invites WHERE code = ? AND used_by IS NULL')
+    .prepare('SELECT code, owner_id AS ownerId FROM invites WHERE code = ? AND used_at IS NULL')
     .bind(code)
     .first<{ code: string; ownerId: string }>()
 }
 
 /** Claims an invite in one statement, so only one caller can get true for a code. */
-export async function useInvite(db: D1Database, code: string, userId: string): Promise<boolean> {
+export async function useInvite(db: D1Database, code: string, userId: string, now: number): Promise<boolean> {
   const { meta } = await db
-    .prepare('UPDATE invites SET used_by = ? WHERE code = ? AND used_by IS NULL')
-    .bind(userId, code)
+    .prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_at IS NULL')
+    .bind(userId, now, code)
     .run()
   return meta.changes > 0
 }

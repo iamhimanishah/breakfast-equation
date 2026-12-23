@@ -59,6 +59,12 @@ npx wrangler secret put FDC_API_KEY
 
 Wrangler sends each key straight to Cloudflare as an encrypted secret. They are not saved in any file.
 
+The social app also needs the owner's email, which may sign up without an invite. It's a secret too, so it stays out of this public repo. Run this and type your Google account email when asked:
+
+```sh
+npx wrangler secret put OWNER_EMAIL
+```
+
 ## 5. Point the site at the Worker
 
 1. On GitHub, open the repo's **Settings**, then **Secrets and variables**, then **Actions**, then the **Variables** tab.
