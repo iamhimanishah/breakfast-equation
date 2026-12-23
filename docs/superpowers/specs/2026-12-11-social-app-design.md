@@ -88,6 +88,14 @@ Today's standalone nutrition tool is removed at switch-over (Himani, 2026-12-11:
 | Domain | Decide later; build against a config setting |
 | Testing | Unit tests + local `wrangler dev` with a test-only sign-in stub; Himani deploys and checks real Google sign-in |
 | Linear | A milestone per phase, one PR-sized issue each |
+| S3 shipping (2026-12-23) | One plan, two PRs: HIM-217 first, HIM-218 stacked on it |
+| Reduced motion (2026-12-23) | Each action holds one still key pose |
+| Stored face (2026-12-23) | 256 x 256 WebP with transparency; PNG when the browser can't encode WebP |
+| Profile edits (2026-12-23) | Retake my face, Edit my name, Go back to the blueberry head |
+| Skip face step (2026-12-23) | A small "Skip for now" link gives the blueberry head |
+| Upload crop (2026-12-23) | Auto-center (FaceDetector where available, else center), then drag and zoom |
+| Accounts from before S3 (2026-12-23) | Onboarding once on next sign-in, current name prefilled |
+| Name length (2026-12-23) | 1 to 40 characters, trimmed |
 
 ## How it fits together
 
