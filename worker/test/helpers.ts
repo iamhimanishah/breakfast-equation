@@ -24,6 +24,12 @@ export function testEnv(overrides: Partial<Env> = {}): Env {
     USDA_LIMITER: untouchable as Env['USDA_LIMITER'],
     CAPS: untouchable as Env['CAPS'],
     CACHE: untouchable as Env['CACHE'],
+    // A test that needs the database passes testD1() from ./d1.ts.
+    DB: untouchable as Env['DB'],
+    MEDIA: untouchable as Env['MEDIA'],
+    GOOGLE_CLIENT_ID: 'test-client',
+    OWNER_EMAIL: 'owner@example.com',
+    APP_ORIGIN: PAGES,
     ...overrides,
   }
 }

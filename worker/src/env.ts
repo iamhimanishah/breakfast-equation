@@ -20,4 +20,16 @@ export interface Env {
   CAPS: DurableObjectNamespace
   /** The 24-hour reply cache, keyed by hashes. */
   CACHE: DurableObjectNamespace
+  /** The social app's database (tables in migrations/). */
+  DB: D1Database
+  /** The social app's uploaded files. */
+  MEDIA: R2Bucket
+  /** The Google OAuth client that sign-in tokens must be issued to. */
+  GOOGLE_CLIENT_ID: string
+  /** Secret. The site owner's email: may sign up without an invite. */
+  OWNER_EMAIL: string
+  /** The origin the social app is served from. */
+  APP_ORIGIN: string
+  /** Local testing only, from .dev.vars. Never set in wrangler.jsonc. */
+  DEV_AUTH?: string
 }

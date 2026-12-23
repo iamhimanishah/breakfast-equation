@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"]
+  },
+  "include": ["src", "test", "../src/engine/types.ts", "../src/engine/worker-types.ts", "../src/engine/usda-nutrients.ts"]
+}

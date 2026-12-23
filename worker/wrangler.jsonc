@@ -11,8 +11,22 @@
     // Pick a reasoning model: every call sends reasoning_effort, which other models may refuse.
     "OPENAI_MODEL": "gpt-6-luna",
     "DAILY_AI_CAP": "300",
-    "HOURLY_USDA_CAP": "800"
+    "HOURLY_USDA_CAP": "800",
+    // Social app. Placeholders until Google sign-in is set up.
+    "GOOGLE_CLIENT_ID": "replace-with-your-client-id.apps.googleusercontent.com",
+    // Where the social app is served from; change once the custom domain exists.
+    "APP_ORIGIN": "https://iamhimanishah.github.io"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "breakfast-equation",
+      "migrations_dir": "migrations",
+      // Placeholder: paste the id that `wrangler d1 create` prints.
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "breakfast-equation-media" }],
   // CAPS: one site-wide counter for the daily AI cap and the hourly USDA cap.
   // CACHE: the 24-hour reply cache (hashed keys, no recipe text).
   "durable_objects": {

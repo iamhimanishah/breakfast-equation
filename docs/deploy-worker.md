@@ -34,17 +34,48 @@ Never paste either key into the repo, a GitHub issue or a chat.
 
 If your site isn't `https://iamhimanishah.github.io`, first set `ALLOWED_ORIGINS` in `worker/wrangler.jsonc` to your site's origin (for example `https://<you>.github.io`, with no path). The Worker refuses calls from any other origin.
 
-From the repo folder:
+The Worker keeps the social app's data in a D1 database and its uploaded files in an R2 bucket. Create both before the first deploy, or the deploy fails.
 
-```sh
-cd worker
-npm ci
-npx wrangler login
-npx wrangler deploy
-```
+1. From the repo folder, install and sign in. `wrangler login` opens your browser to connect Wrangler to your Cloudflare account.
 
-- `wrangler login` opens your browser to connect Wrangler to your Cloudflare account.
-- `wrangler deploy` prints the Worker's address at the end. Copy it; you need it in step 5.
+   ```sh
+   cd worker
+   npm ci
+   npx wrangler login
+   ```
+
+2. Create the database:
+
+   ```sh
+   npx wrangler d1 create breakfast-equation
+   ```
+
+3. It prints a `database_id`. Paste it into `worker/wrangler.jsonc`, in place of the zeros under `d1_databases`. If Wrangler offers to add the database to the file for you, say no, so it isn't listed twice.
+4. Create the tables:
+
+   ```sh
+   npx wrangler d1 migrations apply breakfast-equation --remote
+   ```
+
+   Run this again whenever a new file appears in `worker/migrations`.
+5. Create the file storage bucket:
+
+   ```sh
+   npx wrangler r2 bucket create breakfast-equation-media
+   ```
+
+   If Wrangler says R2 isn't enabled, turn it on in the Cloudflare dashboard under **R2**, then run the command again.
+6. Set the owner's email, which may sign up without an invite. It's a secret, so it stays out of this public repo. Run this and type your Google account email when asked. If Wrangler asks whether to create the Worker, say yes.
+
+   ```sh
+   npx wrangler secret put OWNER_EMAIL
+   ```
+
+7. Deploy. Wrangler prints the Worker's address at the end. Copy it; you need it in step 5.
+
+   ```sh
+   npx wrangler deploy
+   ```
 
 ## 4. Add the keys to Cloudflare
 
