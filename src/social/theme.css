@@ -693,6 +693,7 @@
   }
 
   .social-app .column {
+    max-width: 680px;
     padding: 28px 20px calc(96px + env(safe-area-inset-bottom));
   }
 
