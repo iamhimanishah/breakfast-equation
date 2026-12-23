@@ -7,6 +7,7 @@ import { corsHeaders, json, readRequest, type WorkerRequest } from './http.ts'
 import { NOT_AVAILABLE, UNREADABLE } from './messages.ts'
 import { handleParse, keepInCache } from './parse.ts'
 import { searchBranded } from './usda.ts'
+import { handleApi } from './social/api.ts'
 import { estimateFood } from './estimate.ts'
 
 export { Caps } from './caps.ts'
@@ -56,6 +57,8 @@ function failure(e: unknown, kind: 'ai' | 'usda', cors: Record<string, string>):
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
+    // The social app's routes have their own origin rules and credentialed CORS.
+    if (new URL(req.url).pathname.startsWith('/api/')) return handleApi(req, env)
     const started = Date.now()
     const cors = corsHeaders(req.headers.get('Origin'), env.ALLOWED_ORIGINS)
     // No allowed Origin: refuse before any limit or upstream call.
