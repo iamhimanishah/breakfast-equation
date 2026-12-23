@@ -6,7 +6,7 @@ type State =
   | { status: 'signed_in'; me: api.Me; error: null }
   | { status: 'error'; me: null; error: string }
 
-type Auth = {
+export type Auth = {
   status: State['status']
   me: api.Me | null
   error: string | null
@@ -19,7 +19,8 @@ type Auth = {
 const LOADING: State = { status: 'loading', me: null, error: null }
 const SIGNED_OUT: State = { status: 'signed_out', me: null, error: null }
 
-const AuthContext = createContext<Auth | null>(null)
+/** Exported so component tests can supply a fake value. */
+export const AuthContext = createContext<Auth | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(LOADING)

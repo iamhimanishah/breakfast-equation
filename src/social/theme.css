@@ -276,3 +276,331 @@
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* Loading and error screens */
+.social-app .app-status {
+  min-height: 100vh;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 15px;
+  color: var(--neutral-600);
+}
+
+.social-app .app-status p {
+  margin: 0;
+  max-width: 420px;
+}
+
+/* Placeholder welcome (Task 5 replaces it) */
+.social-app .welcome {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.social-app .welcome-title {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(40px, 9vw, 64px);
+  line-height: 1;
+  color: var(--blue-800);
+}
+
+/* App shell: a 248px sidebar beside a centered 640px column */
+.social-app .shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.social-app .shell-side {
+  width: 248px;
+  flex: none;
+  box-sizing: border-box;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 16px 20px;
+  background: var(--neutral-0);
+  border-right: 1px solid var(--neutral-200);
+}
+
+.social-app .shell-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 28px;
+}
+
+.social-app .shell-brand svg {
+  flex: none;
+}
+
+.social-app .shell-brand-name {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 21px;
+  line-height: 1.05;
+  color: var(--blue-800);
+  max-width: 6em;
+}
+
+.social-app .shell-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.social-app .nav-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.social-app .nav-label-short {
+  display: none;
+}
+
+.social-app .badge {
+  margin-left: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: var(--red-600);
+  color: var(--neutral-0);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.social-app .shell-account {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--neutral-200);
+}
+
+.social-app .shell-me {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  font-weight: 600;
+  font-size: 14px;
+  min-width: 0;
+}
+
+.social-app .shell-me-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.social-app .shell-error {
+  margin: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--red-600);
+}
+
+.social-app .shell-error:empty {
+  display: none;
+}
+
+.social-app .shell-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.social-app .column {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 0 96px;
+}
+
+/* Page headings and empty states */
+.social-app .page-title {
+  margin: 0 0 4px;
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+.social-app .page-title-solo {
+  margin-bottom: 24px;
+}
+
+.social-app .page-lede {
+  margin: 0 0 24px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--neutral-600);
+}
+
+.social-app .empty {
+  padding: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.social-app .empty p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--neutral-600);
+}
+
+.social-app .empty-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 20px;
+}
+
+.social-app .empty .profile-name {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1.1;
+  color: var(--neutral-800);
+}
+
+/* Phones: a top bar with the logo and Sign out, and the five nav items in a fixed bottom bar */
+@media (max-width: 759px) {
+  .social-app .shell {
+    flex-direction: column;
+  }
+
+  .social-app .shell-side {
+    width: auto;
+    height: auto;
+    z-index: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px 8px 16px;
+    border-right: none;
+    border-bottom: 1px solid var(--neutral-200);
+  }
+
+  .social-app .shell-brand {
+    padding: 0;
+    gap: 8px;
+  }
+
+  .social-app .shell-brand svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .social-app .shell-brand {
+    flex: none;
+  }
+
+  .social-app .shell-brand-name {
+    font-size: 18px;
+    max-width: none;
+    white-space: nowrap;
+  }
+
+  .social-app .shell-account {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .social-app .shell-me {
+    display: none;
+  }
+
+  .social-app .shell-error {
+    flex-basis: 100%;
+    text-align: right;
+    padding: 0;
+  }
+
+  .social-app .shell-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    flex-direction: row;
+    gap: 0;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    background: var(--neutral-0);
+    border-top: 1px solid var(--neutral-200);
+  }
+
+  .social-app .shell-nav .nav {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 4px 2px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .social-app .nav-label-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .social-app .nav-label-short {
+    display: inline;
+  }
+
+  .social-app .badge {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 4px);
+    margin-left: 0;
+  }
+
+  .social-app .column {
+    padding: 28px 20px calc(96px + env(safe-area-inset-bottom));
+  }
+
+  .social-app .page-title {
+    font-size: 28px;
+  }
+
+  .social-app .empty {
+    padding: 32px 20px;
+  }
+}
