@@ -111,7 +111,7 @@ async function admit(env: Env, who: { googleSub: string; email: string; name: st
     await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run()
     return null
   }
-  if (open.ownerId !== user.id) await requestFriendship(env.DB, user.id, open.ownerId, now)
+  await requestFriendship(env.DB, user.id, open.ownerId, now)
   return user
 }
 

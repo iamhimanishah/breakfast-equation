@@ -89,6 +89,24 @@ describe('verifyGoogleIdToken', () => {
     }
   })
 
+  it('does not fetch keys for a token whose header is refused', async () => {
+    const getKeys = vi.fn(async (): Promise<JsonWebKey[]> => {
+      throw new Error('should not be called')
+    })
+    const claims = JSON.stringify(CLAIMS)
+    for (const header of [JSON.stringify({ ...HEADER, alg: 'HS256' }), JSON.stringify({ ...HEADER, kid: undefined }), 'not json']) {
+      expect(await verifyGoogleIdToken(await signRaw(header, claims), CLIENT_ID, NOW, getKeys)).toBeNull()
+    }
+    expect(getKeys).not.toHaveBeenCalled()
+  })
+
+  it('still throws when keys cannot be fetched for an acceptable header', async () => {
+    const getKeys = async (): Promise<JsonWebKey[]> => {
+      throw new Error('certs down')
+    }
+    await expect(verifyGoogleIdToken(await sign(), CLIENT_ID, NOW, getKeys)).rejects.toThrow('certs down')
+  })
+
   it('refuses a key that cannot be imported', async () => {
     const broken = [{ kty: 'RSA', kid: 'key-1' } as JsonWebKey]
     expect(await verifyGoogleIdToken(await sign(), CLIENT_ID, NOW, async () => broken)).toBeNull()
@@ -123,6 +141,25 @@ describe('googleKeys', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://www.googleapis.com/oauth2/v3/certs')
     vi.advanceTimersByTime(1_000)
     expect(await googleKeys()).toEqual([{ kid: 'new' }])
+  })
+
+  it('throws on a reply with no keys array and does not cache it', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('{}', { headers: { 'cache-control': 'max-age=100' } }))
+      .mockResolvedValueOnce(reply('good'))
+    await expect(googleKeys()).rejects.toThrow('no keys')
+    expect(await googleKeys()).toEqual([{ kid: 'good' }])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps keys for at least 60 s when the reply has no max-age', async () => {
+    fetchMock.mockResolvedValueOnce(reply('k', { headers: {} })).mockResolvedValueOnce(reply('later', { headers: {} }))
+    expect(await googleKeys()).toEqual([{ kid: 'k' }])
+    vi.advanceTimersByTime(59_000)
+    expect(await googleKeys()).toEqual([{ kid: 'k' }])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1_000)
+    expect(await googleKeys()).toEqual([{ kid: 'later' }])
   })
 
   it('throws on a failed fetch and does not cache it', async () => {

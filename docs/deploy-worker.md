@@ -77,27 +77,6 @@ The Worker keeps the social app's data in a D1 database and its uploaded files i
    npx wrangler deploy
    ```
 
-## Sign-in for the social app
-
-The social app signs people in with Google. You need a Google OAuth client for that.
-
-1. In Google Cloud Console (https://console.cloud.google.com), pick or create a project, then open **APIs & Services**, then **Credentials**.
-2. If it asks, set up the OAuth consent screen first (app name, your email, External).
-3. Click **Create credentials**, then **OAuth client ID**, and choose **Web application**.
-4. Under **Authorized JavaScript origins**, add the site's origin (for example `https://iamhimanishah.github.io`, no path) and `http://localhost:5173` for local work.
-5. Copy the client ID (it ends in `.apps.googleusercontent.com`) and put it in `GOOGLE_CLIENT_ID` under `vars` in `worker/wrangler.jsonc`, then deploy again. It isn't a secret: the site shows it to Google anyway.
-
-Real Google sign-in from the live site waits for the custom domain (phase S7). Until the site and the Worker share one domain, the browser won't send the Worker's sign-in cookie from a `github.io` page to a `workers.dev` address.
-
-**Local work.** Create `worker/.dev.vars` (it's gitignored) with these lines, next to the ones from `.dev.vars.example`:
-
-```
-DEV_AUTH=on
-OWNER_EMAIL=<your email>
-```
-
-`DEV_AUTH=on` turns on `POST /api/dev-session`, which signs you in by email with no Google token. It only answers on `localhost` or `127.0.0.1`. Never set `DEV_AUTH` in `wrangler.jsonc` or on Cloudflare.
-
 ## 4. Add the keys to Cloudflare
 
 Still in the `worker` folder, run each line and paste the key when asked:
@@ -135,6 +114,27 @@ juice of half a lemon
   3. The new log line should show `"cache":"HIT"`. Visitors' browsers aren't told; only the logs say whether a reply came from the cache.
 
 If a button says AI help isn't available, run `npx wrangler tail` in the `worker` folder and try again. It shows each request's endpoint, status and, for a failure, why (for example "UpstreamError: OpenAI answered 401" for a wrong key). It never shows the recipe text.
+
+## Sign-in for the social app
+
+The social app signs people in with Google. You need a Google OAuth client for that.
+
+1. In Google Cloud Console (https://console.cloud.google.com), pick or create a project, then open **APIs & Services**, then **Credentials**.
+2. If it asks, set up the OAuth consent screen first (app name, your email, External).
+3. Click **Create credentials**, then **OAuth client ID**, and choose **Web application**.
+4. Under **Authorized JavaScript origins**, add the site's origin (for example `https://iamhimanishah.github.io`, no path) and `http://localhost:5173` for local work.
+5. Copy the client ID (it ends in `.apps.googleusercontent.com`) and put it in `GOOGLE_CLIENT_ID` under `vars` in `worker/wrangler.jsonc`. Then, in the `worker` folder, run `npx wrangler deploy` so the Worker uses it. It isn't a secret: the site shows it to Google anyway.
+
+Real Google sign-in from the live site waits for the custom domain (phase S7). Until the site and the Worker share one domain, the browser won't send the Worker's sign-in cookie from a `github.io` page to a `workers.dev` address.
+
+**Local work.** Create `worker/.dev.vars` (it's gitignored) with these lines, next to the ones from `.dev.vars.example`:
+
+```
+DEV_AUTH=on
+OWNER_EMAIL=<your email>
+```
+
+`DEV_AUTH=on` turns on `POST /api/dev-session`, which signs you in by email with no Google token. It only answers on `localhost` or `127.0.0.1`. Never set `DEV_AUTH` in `wrangler.jsonc` or on Cloudflare.
 
 ## Changing things later
 

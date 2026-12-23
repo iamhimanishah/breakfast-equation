@@ -2,6 +2,7 @@ const CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
 const ISSUERS = ['accounts.google.com', 'https://accounts.google.com']
 const RS256 = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }
 const CLOCK_SKEW_MS = 60_000
+const MIN_CACHE_S = 60
 
 function decodeBase64Url(part: string): Uint8Array<ArrayBuffer> {
   const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
@@ -26,11 +27,18 @@ export async function verifyGoogleIdToken(
 ): Promise<{ sub: string; email: string; name: string } | null> {
   const parts = token.split('.')
   if (parts.length !== 3) return null
-  const keys = await getKeys()
+  // Check the header before fetching keys, so a junk token never makes the Worker call Google.
+  let kid: string
   try {
     const header = decodeJson(parts[0])
     if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null
-    const jwk = keys.find((k) => (k as { kid?: string }).kid === header.kid)
+    kid = header.kid
+  } catch {
+    return null
+  }
+  const keys = await getKeys()
+  try {
+    const jwk = keys.find((k) => (k as { kid?: string }).kid === kid)
     if (!jwk) return null
     const key = await crypto.subtle.importKey('jwk', jwk, RS256, false, ['verify'])
     const signed = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
@@ -49,13 +57,14 @@ export async function verifyGoogleIdToken(
 
 let cached: { keys: JsonWebKey[]; expiresAt: number } | undefined
 
-/** Google's public signing keys, kept in memory for as long as the response's max-age allows. */
+/** Google's public signing keys, kept in memory for the response's max-age, and at least 60 s. */
 export async function googleKeys(): Promise<JsonWebKey[]> {
   if (cached && Date.now() < cached.expiresAt) return cached.keys
   const res = await fetch(CERTS_URL)
   if (!res.ok) throw new Error(`Google certs request failed: ${res.status}`)
-  const { keys } = (await res.json()) as { keys: JsonWebKey[] }
+  const { keys } = (await res.json()) as { keys?: unknown }
+  if (!Array.isArray(keys)) throw new Error('Google certs response has no keys')
   const maxAge = Number(/max-age=(\d+)/.exec(res.headers.get('cache-control') ?? '')?.[1] ?? 0)
-  cached = { keys, expiresAt: Date.now() + maxAge * 1000 }
-  return keys
+  cached = { keys: keys as JsonWebKey[], expiresAt: Date.now() + Math.max(MIN_CACHE_S, maxAge) * 1000 }
+  return cached.keys
 }
