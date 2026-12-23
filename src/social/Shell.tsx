@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from './auth.tsx'
 import Mascot from './Mascot.tsx'
 
@@ -76,6 +76,28 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
   const { me, signOut } = useAuth()
   const [signOutError, setSignOutError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
+  const { pathname } = useLocation()
+  const mainRef = useRef<HTMLElement>(null)
+  const shownPath = useRef(pathname)
+
+  // Put the tab title back when the shell goes away (sign out).
+  useEffect(() => {
+    const original = document.title
+    return () => {
+      document.title = original
+    }
+  }, [])
+
+  // Name the page in the tab title. After a page change (not on the first render), move focus to
+  // the new heading so keyboard and screen reader users start at the top of the page. Comparing
+  // with the last shown path, not a first-render flag, keeps StrictMode's second run quiet.
+  useEffect(() => {
+    const label = ITEMS.find((item) => item.to === pathname)?.label
+    if (label) document.title = `${label} · Breakfast Equation`
+    if (shownPath.current === pathname) return
+    shownPath.current = pathname
+    mainRef.current?.querySelector<HTMLElement>('h1')?.focus()
+  }, [pathname])
 
   async function onSignOut() {
     setSignOutError('')
@@ -135,7 +157,7 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
           </p>
         </div>
       </aside>
-      <main className="shell-main">
+      <main className="shell-main" ref={mainRef}>
         <div className="column">
           <Outlet />
         </div>

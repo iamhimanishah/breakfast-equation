@@ -6,7 +6,7 @@ import { useAuth } from './auth.tsx'
 function Page({ title, lede, children }: { title: string; lede: ReactNode; children: ReactNode }) {
   return (
     <>
-      <h1 className="page-title">{title}</h1>
+      <h1 className="page-title" tabIndex={-1}>{title}</h1>
       <p className="page-lede">{lede}</p>
       {children}
     </>
@@ -58,7 +58,7 @@ export function Profile() {
   const { me } = useAuth()
   return (
     <>
-      <h1 className="page-title page-title-solo">Profile</h1>
+      <h1 className="page-title page-title-solo" tabIndex={-1}>Profile</h1>
       <div className="card empty">
         <p className="profile-name">{me?.name}</p>
         <p>Your chef shows up here once you've taken your face photo.</p>

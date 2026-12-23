@@ -115,3 +115,28 @@ test('an error shows the sentence and a Retry button', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(auth.retry).toHaveBeenCalledTimes(1)
 })
+
+test('the first render sets the title but leaves focus alone', () => {
+  mount('/inbox')
+  expect(document.title).toBe('Inbox · Breakfast Equation')
+  expect(document.activeElement).toBe(document.body)
+})
+
+test('changing page moves focus to the new heading and updates the title', async () => {
+  mount('/')
+  expect(document.title).toBe('Feed · Breakfast Equation')
+  await userEvent.click(screen.getByRole('link', { name: 'Send a recipe' }))
+  const heading = screen.getByRole('heading', { level: 1, name: 'Send a recipe' })
+  expect(document.activeElement).toBe(heading)
+  expect(document.title).toBe('Send a recipe · Breakfast Equation')
+  await userEvent.click(screen.getByRole('link', { name: 'Profile' }))
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Profile' }))
+  expect(document.title).toBe('Profile · Breakfast Equation')
+})
+
+test('the sign-out live region is always rendered', () => {
+  mount('/')
+  const region = document.querySelector('[aria-live="polite"]')
+  expect(region).not.toBeNull()
+  expect(region?.textContent).toBe('')
+})

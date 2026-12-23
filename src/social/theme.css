@@ -395,7 +395,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 0;
   padding-top: 14px;
   border-top: 1px solid var(--neutral-200);
 }
@@ -408,6 +408,7 @@
   font-weight: 600;
   font-size: 14px;
   min-width: 0;
+  margin-bottom: 6px;
 }
 
 .social-app .shell-me-name {
@@ -424,8 +425,9 @@
   color: var(--red-600);
 }
 
-.social-app .shell-error:empty {
-  display: none;
+/* The live region stays rendered so its first message is announced; empty, it takes no space. */
+.social-app .shell-error:not(:empty) {
+  margin-top: 6px;
 }
 
 .social-app .shell-main {
@@ -445,6 +447,12 @@
   font-weight: 800;
   font-size: 32px;
   line-height: 1.15;
+}
+
+/* Headings get focus by script after a page change (tabIndex -1). They are not controls, so no
+   focus ring. */
+.social-app .page-title:focus {
+  outline: none;
 }
 
 .social-app .page-title-solo {
@@ -508,6 +516,7 @@
   }
 
   .social-app .shell-brand {
+    flex: none;
     padding: 0;
     gap: 8px;
   }
@@ -515,10 +524,6 @@
   .social-app .shell-brand svg {
     width: 30px;
     height: 30px;
-  }
-
-  .social-app .shell-brand {
-    flex: none;
   }
 
   .social-app .shell-brand-name {
@@ -542,9 +547,13 @@
   }
 
   .social-app .shell-error {
-    flex-basis: 100%;
+    flex-basis: 0;
     text-align: right;
     padding: 0;
+  }
+
+  .social-app .shell-error:not(:empty) {
+    flex-basis: 100%;
   }
 
   .social-app .shell-nav {
