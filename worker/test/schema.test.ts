@@ -25,4 +25,23 @@ describe('D1 schema', () => {
     await db.prepare('DELETE FROM users WHERE id = ?').bind('a').run()
     expect(await db.prepare('SELECT * FROM sessions').first()).toBeNull()
   })
+
+  const insertUser = 'INSERT INTO users (id, google_sub, email, name, created_at) VALUES (?, ?, ?, ?, 0)'
+
+  it('commits a batch and reports each change count', async () => {
+    const db = testD1()
+    const insert = db.prepare(insertUser)
+    const results = await db.batch([insert.bind('a', 'sub-a', 'a@example.com', 'a'), insert.bind('b', 'sub-b', 'b@example.com', 'b')])
+    expect(results.map((r) => r.meta.changes)).toEqual([1, 1])
+    expect((await db.prepare('SELECT id FROM users ORDER BY id').all()).results).toEqual([{ id: 'a' }, { id: 'b' }])
+  })
+
+  it('rolls the whole batch back when one statement fails', async () => {
+    const db = testD1()
+    const insert = db.prepare(insertUser)
+    // The second row repeats google_sub, which is UNIQUE.
+    const batch = db.batch([insert.bind('a', 'sub', 'a@example.com', 'a'), insert.bind('b', 'sub', 'b@example.com', 'b')])
+    await expect(batch).rejects.toThrow(/UNIQUE constraint/)
+    expect(await db.prepare('SELECT * FROM users').first()).toBeNull()
+  })
 })
