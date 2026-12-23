@@ -32,6 +32,10 @@ export async function createUser(
   return user
 }
 
+export async function deleteUser(db: D1Database, id: string): Promise<void> {
+  await db.prepare('DELETE FROM users WHERE id = ?').bind(id).run()
+}
+
 /** An invite nobody has used yet. */
 export function findOpenInvite(db: D1Database, code: string): Promise<{ code: string; ownerId: string } | null> {
   return db

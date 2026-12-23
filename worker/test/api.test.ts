@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index.ts'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
@@ -69,9 +69,38 @@ async function owner(): Promise<User> {
   return createUser(db, { googleSub: 'g-owner', email: 'owner@example.com', name: 'Owner' }, NOW)
 }
 
+/** Holds the first two account lookups until both have read, so two first sign-ins both see no account. */
+function bothLookFirst(db: D1Database): D1Database {
+  let lookups = 0
+  let release = () => {}
+  const bothRead = new Promise<void>((resolve) => (release = resolve))
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop !== 'prepare') return Reflect.get(target, prop)
+      return (sql: string) => {
+        if (!sql.includes('WHERE google_sub')) return target.prepare(sql)
+        return {
+          bind: (...values: unknown[]) => ({
+            first: async () => {
+              const row = await target.prepare(sql).bind(...values).first()
+              if (++lookups <= 2) {
+                if (lookups === 2) release()
+                await bothRead
+              }
+              return row
+            },
+          }),
+        }
+      }
+    },
+  })
+}
+
 const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite from a friend to join.' }
 
 describe('POST /api/session', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it('creates the owner on first sign-in, whatever the email case, and returns only id, name and faceKey', async () => {
     const res = await signIn({ sub: 'g-1', email: 'Owner@Example.COM', name: 'Himani' })
     expect(res.status).toBe(200)
@@ -184,6 +213,58 @@ describe('POST /api/session', () => {
     ])
   })
 
+  it('signs both in when the owner signs in twice at once', async () => {
+    const claims = { sub: 'g-1', email: 'owner@example.com' }
+    const e = testEnv({ DB: bothLookFirst(db) })
+    const both = await Promise.all([signIn(claims, undefined, e), signIn(claims, undefined, e)])
+    expect(both.map((res) => res.status)).toEqual([200, 200])
+    const [a, b] = await Promise.all(both.map((res) => res.json()))
+    expect(a).toEqual(b)
+    expect(await count('users')).toBe(1)
+    expect(await count('sessions')).toBe(2)
+  })
+
+  it('signs both in when an invited account signs in twice at once, asking the inviter once', async () => {
+    const inviter = await owner()
+    await addInvite('code-1', inviter.id)
+    const claims = { sub: 'g-2', email: 'maya@example.com' }
+    const e = testEnv({ DB: bothLookFirst(db) })
+    const both = await Promise.all([signIn(claims, 'code-1', e), signIn(claims, 'code-1', e)])
+    expect(both.map((res) => res.status)).toEqual([200, 200])
+    expect(await count('users')).toBe(2)
+    expect(await count('friendships')).toBe(1)
+  })
+
+  it('signs in the account that spent the invite between the two reads', async () => {
+    const inviter = await owner()
+    await addInvite('code-1', inviter.id)
+    // The first account lookup runs before the other request has created the user and spent the invite.
+    await createUser(db, { googleSub: 'g-2', email: 'maya@example.com', name: 'Maya' }, NOW)
+    await db.prepare('UPDATE invites SET used_at = ?').bind(NOW).run()
+    let lookups = 0
+    const late = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'prepare') return Reflect.get(target, prop)
+        return (sql: string) => target.prepare(sql.includes('WHERE google_sub') && lookups++ === 0 ? `${sql} AND 0` : sql)
+      },
+    })
+    const res = await signIn({ sub: 'g-2', email: 'maya@example.com' }, 'code-1', testEnv({ DB: late }))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ user: { name: 'Maya' } })
+  })
+
+  it('logs a Google key fetch failure without the token', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const credential = await token({ sub: 'g-1', email: 'owner@example.com' })
+    await call('POST', '/api/session', { body: { credential } }, env, async () => {
+      throw new Error('Google certs request failed: 500')
+    })
+    expect(error).toHaveBeenCalledOnce()
+    const logged = error.mock.calls[0]!.map(String).join(' ')
+    expect(logged).toContain('Google certs request failed: 500')
+    for (const part of credential.split('.')) expect(logged).not.toContain(part)
+  })
+
   it('answers 401 for a token that does not verify', async () => {
     const res = await call('POST', '/api/session', { body: { credential: 'not.a.token' } })
     expect(res.status).toBe(401)
@@ -224,13 +305,18 @@ describe('GET /api/me', () => {
     expect(await db.prepare('SELECT expires_at AS e FROM sessions').first()).toEqual({ e: later + SESSION_DAYS * DAY })
   })
 
-  it('answers 401 without a cookie or with an unknown one', async () => {
-    for (const cookie of [undefined, `${SESSION_COOKIE}=nope`]) {
-      const res = await call('GET', '/api/me', { cookie })
-      expect(res.status).toBe(401)
-      expect(await res.json()).toEqual({ error: 'signed_out' })
-      expect(res.headers.get('Set-Cookie')).toBeNull()
-    }
+  it('answers 401 without a cookie and sets none', async () => {
+    const res = await call('GET', '/api/me')
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'signed_out' })
+    expect(res.headers.get('Set-Cookie')).toBeNull()
+  })
+
+  it('answers 401 to a stale cookie and clears it', async () => {
+    const res = await call('GET', '/api/me', { cookie: `${SESSION_COOKIE}=nope` })
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'signed_out' })
+    expect(res.headers.get('Set-Cookie')).toBe(`${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure`)
   })
 
   it('works without an Origin header, as a same-site GET may send none', async () => {
@@ -358,5 +444,40 @@ describe('routing', () => {
     expect(await res.json()).toEqual({ error: 'bad_request', message: 'Send a line as text.' })
     const foreign = await worker.fetch(post('/parse', { line: 'oats' }, 'https://evil.example'), testEnv())
     expect(foreign.status).toBe(403)
+  })
+})
+
+describe('failures and logs', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('answers a readable 500 with CORS headers when the database throws', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    // testEnv's default DB throws if used.
+    const res = await call('GET', '/api/me', { cookie: `${SESSION_COOKIE}=abc` }, testEnv())
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'server' })
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(PAGES)
+    expect(res.headers.get('Access-Control-Allow-Credentials')).toBe('true')
+    expect(res.headers.get('Vary')).toBe('Origin')
+  })
+
+  it('writes one log line per request with no email, name, token or cookie', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const credential = await token({ sub: 'g-1', email: 'owner@example.com', name: 'Himani' })
+    const res = await call('POST', '/api/session', { body: { credential } })
+    await call('GET', '/api/me', { cookie: cookieFrom(res) })
+    await call('DELETE', '/api/session', { origin: 'https://evil.example' })
+    const lines = log.mock.calls.map(([line]) => JSON.parse(line as string) as Record<string, unknown>)
+    expect(lines).toEqual([
+      { method: 'POST', path: '/api/session', status: 200, ms: expect.any(Number) },
+      { method: 'GET', path: '/api/me', status: 200, ms: expect.any(Number) },
+      { method: 'DELETE', path: '/api/session', status: 403, ms: expect.any(Number) },
+    ])
+  })
+
+  it('says why in the log line of a 500', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    await call('GET', '/api/me', { cookie: `${SESSION_COOKIE}=abc` }, testEnv())
+    expect(JSON.parse(log.mock.calls[0]![0] as string)).toMatchObject({ status: 500, why: expect.stringMatching(/^Error: /) })
   })
 })

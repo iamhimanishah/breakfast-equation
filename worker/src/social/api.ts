@@ -3,9 +3,9 @@
 import type { Env } from '../env.ts'
 import { json } from '../http.ts'
 // useInvite is renamed here because the linter reads any use...() call as a React hook.
-import { createUser, findOpenInvite, findUserByGoogleSub, requestFriendship, useInvite as claimInvite, type User } from './db.ts'
+import { createUser, deleteUser, findOpenInvite, findUserByGoogleSub, requestFriendship, useInvite as claimInvite, type User } from './db.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
-import { clearCookie, endSession, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
+import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
 type GetKeys = () => Promise<JsonWebKey[]>
 type Cors = Record<string, string>
@@ -22,6 +22,7 @@ const UNAVAILABLE = { error: 'unavailable', message: 'Sign-in is unavailable rig
 const NOT_FOUND = { error: 'not_found' }
 
 export async function handleApi(req: Request, env: Env, now = Date.now(), getKeys: GetKeys = googleKeys): Promise<Response> {
+  const started = Date.now()
   const url = new URL(req.url)
   const local = LOCAL_HOSTS.includes(url.hostname)
   const devAuth = env.DEV_AUTH === 'on'
@@ -30,6 +31,28 @@ export async function handleApi(req: Request, env: Env, now = Date.now(), getKey
   const allowed = origin !== null && [env.APP_ORIGIN, ...(devAuth ? [VITE_ORIGIN] : [])].includes(origin)
   const cors: Cors = allowed ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true', Vary: 'Origin' } : { Vary: 'Origin' }
 
+  let res: Response
+  let why: string | undefined
+  try {
+    res = await dispatch(req, url, env, now, getKeys, { local, devAuth, secure, allowed, cors })
+  } catch (e) {
+    // With the CORS headers, so the app can read the failure instead of seeing a network error.
+    res = json(500, { error: 'server' }, cors)
+    why = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'
+  }
+  // Method, path, status, timing and why it failed: never an email, name, token or cookie.
+  console.log(JSON.stringify({ method: req.method, path: url.pathname, status: res.status, ms: Date.now() - started, ...(why ? { why } : {}) }))
+  return res
+}
+
+async function dispatch(
+  req: Request,
+  url: URL,
+  env: Env,
+  now: number,
+  getKeys: GetKeys,
+  { local, devAuth, secure, allowed, cors }: { local: boolean; devAuth: boolean; secure: boolean; allowed: boolean; cors: Cors },
+): Promise<Response> {
   // Anything that can change state must come from the app: refuse before any database work.
   if (req.method !== 'GET' && !allowed) return json(403, { error: 'forbidden', message: 'This origin may not call the API.' }, cors)
   if (req.method === 'OPTIONS') {
@@ -59,8 +82,9 @@ async function googleSignIn(req: Request, env: Env, now: number, getKeys: GetKey
   let claims: Awaited<ReturnType<typeof verifyGoogleIdToken>>
   try {
     claims = await verifyGoogleIdToken(credential, env.GOOGLE_CLIENT_ID, now, getKeys)
-  } catch {
+  } catch (e) {
     // Google's keys could not be fetched: not the token's fault.
+    console.error('Google key fetch failed:', e instanceof Error ? e.message : 'unknown error')
     return json(503, UNAVAILABLE, cors)
   }
   if (!claims) return json(401, { error: 'bad_token' }, cors)
@@ -88,7 +112,7 @@ async function signIn(
 ): Promise<Response> {
   const user = await admit(env, who, invite, now)
   if (!user) return json(403, INVITE_NEEDED, cors)
-  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?').bind(user.id, now).run()
+  await pruneExpiredSessions(env.DB, user.id, now)
   const token = await startSession(env.DB, user.id, now)
   return json(200, { user: publicUser(user) }, { ...cors, 'Set-Cookie': sessionCookie(token, secure) })
 }
@@ -101,25 +125,46 @@ async function admit(env: Env, who: { googleSub: string; email: string; name: st
   const existing = await findUserByGoogleSub(env.DB, who.googleSub)
   if (existing) return existing
   const owner = env.OWNER_EMAIL?.trim().toLowerCase()
-  if (owner && who.email.toLowerCase() === owner) return createUser(env.DB, who, now)
+  if (owner && who.email.toLowerCase() === owner) return (await createOrFindUser(env.DB, who, now)).user
   if (!invite) return null
   const open = await findOpenInvite(env.DB, invite)
-  if (!open) return null
-  const user = await createUser(env.DB, who, now)
+  // Another sign-in of this account may have spent the invite since the lookup above.
+  if (!open) return findUserByGoogleSub(env.DB, who.googleSub)
+  const { user, created } = await createOrFindUser(env.DB, who, now)
+  if (!created) return user
   if (!(await claimInvite(env.DB, invite, user.id, now))) {
     // Someone else spent it between the two reads.
-    await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run()
+    await deleteUser(env.DB, user.id)
     return null
   }
   await requestFriendship(env.DB, user.id, open.ownerId, now)
   return user
 }
 
+/** Two first sign-ins of one account can both get here: the one that loses signs in to the account the other made. */
+async function createOrFindUser(
+  db: D1Database,
+  who: { googleSub: string; email: string; name: string },
+  now: number,
+): Promise<{ user: User; created: boolean }> {
+  try {
+    return { user: await createUser(db, who, now), created: true }
+  } catch (e) {
+    if (!(e instanceof Error && e.message.includes('UNIQUE constraint failed: users.google_sub'))) throw e
+    const user = await findUserByGoogleSub(db, who.googleSub)
+    if (!user) throw e
+    return { user, created: false }
+  }
+}
+
 async function me(req: Request, env: Env, now: number, secure: boolean, cors: Cors): Promise<Response> {
   const cookieHeader = req.headers.get('Cookie')
   const token = readSessionToken(cookieHeader)
   const user = token ? await readSession(env.DB, cookieHeader, now) : null
-  if (!token || !user) return json(401, { error: 'signed_out' }, cors)
+  if (!token || !user) {
+    // A cookie that no longer maps to a session is cleared, so the browser stops sending it.
+    return json(401, { error: 'signed_out' }, token ? { ...cors, 'Set-Cookie': clearCookie(secure) } : cors)
+  }
   // Send the cookie again so the browser's copy slides along with the database row.
   return json(200, { user: publicUser(user) }, { ...cors, 'Set-Cookie': sessionCookie(token, secure) })
 }
