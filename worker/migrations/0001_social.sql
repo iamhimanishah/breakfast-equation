@@ -35,13 +35,16 @@ CREATE TABLE friendships (
   created_at INTEGER NOT NULL,
   accepted_at INTEGER,
   PRIMARY KEY (user_a, user_b),
-  CHECK (user_a < user_b)
+  CHECK (user_a < user_b),
+  CHECK (requested_by IN (user_a, user_b))
 );
+-- The primary key covers lookups by user_a.
+CREATE INDEX friendships_user_b ON friendships (user_b);
 
 CREATE TABLE recipes (
   id TEXT PRIMARY KEY,
-  sender_id TEXT NOT NULL,
-  recipient_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   payload TEXT NOT NULL,
   created_at INTEGER NOT NULL
@@ -50,7 +53,7 @@ CREATE INDEX recipes_recipient ON recipes (recipient_id, created_at);
 
 CREATE TABLE feed_items (
   id TEXT PRIMARY KEY,
-  sender_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   recipient_count INTEGER NOT NULL,
   created_at INTEGER NOT NULL

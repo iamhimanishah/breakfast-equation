@@ -26,6 +26,30 @@ describe('D1 schema', () => {
     expect(await db.prepare('SELECT * FROM sessions').first()).toBeNull()
   })
 
+  it('refuses a friendship requested by someone outside the pair', async () => {
+    const db = testD1()
+    for (const id of ['a', 'b', 'c']) await addUser(db, id)
+    const insert = db.prepare("INSERT INTO friendships (user_a, user_b, status, requested_by, created_at) VALUES ('a', 'b', 'pending', 'c', 0)")
+    await expect(insert.run()).rejects.toThrow(/CHECK constraint/)
+  })
+
+  it.each(['sender', 'recipient'])('deletes a recipe with its %s', async (who) => {
+    const db = testD1()
+    await addUser(db, 'sender')
+    await addUser(db, 'recipient')
+    await db.prepare("INSERT INTO recipes (id, sender_id, recipient_id, title, payload, created_at) VALUES ('r', 'sender', 'recipient', 'Oats', '{}', 0)").run()
+    await db.prepare('DELETE FROM users WHERE id = ?').bind(who).run()
+    expect(await db.prepare('SELECT * FROM recipes').first()).toBeNull()
+  })
+
+  it('deletes feed items with their sender', async () => {
+    const db = testD1()
+    await addUser(db, 'a')
+    await db.prepare("INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES ('f', 'a', 'Oats', 1, 0)").run()
+    await db.prepare('DELETE FROM users WHERE id = ?').bind('a').run()
+    expect(await db.prepare('SELECT * FROM feed_items').first()).toBeNull()
+  })
+
   const insertUser = 'INSERT INTO users (id, google_sub, email, name, created_at) VALUES (?, ?, ?, ?, 0)'
 
   it('commits a batch and reports each change count', async () => {

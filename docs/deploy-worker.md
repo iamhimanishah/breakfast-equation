@@ -32,21 +32,50 @@ Never paste either key into the repo, a GitHub issue or a chat.
 
 ## 3. Deploy the Worker
 
-First do [Set up the database and file storage](#set-up-the-database-and-file-storage) below. The deploy fails until both exist.
-
 If your site isn't `https://iamhimanishah.github.io`, first set `ALLOWED_ORIGINS` in `worker/wrangler.jsonc` to your site's origin (for example `https://<you>.github.io`, with no path). The Worker refuses calls from any other origin.
 
-From the repo folder:
+The Worker keeps the social app's data in a D1 database and its uploaded files in an R2 bucket. Create both before the first deploy, or the deploy fails.
 
-```sh
-cd worker
-npm ci
-npx wrangler login
-npx wrangler deploy
-```
+1. From the repo folder, install and sign in. `wrangler login` opens your browser to connect Wrangler to your Cloudflare account.
 
-- `wrangler login` opens your browser to connect Wrangler to your Cloudflare account.
-- `wrangler deploy` prints the Worker's address at the end. Copy it; you need it in step 5.
+   ```sh
+   cd worker
+   npm ci
+   npx wrangler login
+   ```
+
+2. Create the database:
+
+   ```sh
+   npx wrangler d1 create breakfast-equation
+   ```
+
+3. It prints a `database_id`. Paste it into `worker/wrangler.jsonc`, in place of the zeros under `d1_databases`. If Wrangler offers to add the database to the file for you, say no, so it isn't listed twice.
+4. Create the tables:
+
+   ```sh
+   npx wrangler d1 migrations apply breakfast-equation --remote
+   ```
+
+   Run this again whenever a new file appears in `worker/migrations`.
+5. Create the file storage bucket:
+
+   ```sh
+   npx wrangler r2 bucket create breakfast-equation-media
+   ```
+
+   If Wrangler says R2 isn't enabled, turn it on in the Cloudflare dashboard under **R2**, then run the command again.
+6. Set the owner's email, which may sign up without an invite. It's a secret, so it stays out of this public repo. Run this and type your Google account email when asked. If Wrangler asks whether to create the Worker, say yes.
+
+   ```sh
+   npx wrangler secret put OWNER_EMAIL
+   ```
+
+7. Deploy. Wrangler prints the Worker's address at the end. Copy it; you need it in step 5.
+
+   ```sh
+   npx wrangler deploy
+   ```
 
 ## 4. Add the keys to Cloudflare
 
@@ -58,12 +87,6 @@ npx wrangler secret put FDC_API_KEY
 ```
 
 Wrangler sends each key straight to Cloudflare as an encrypted secret. They are not saved in any file.
-
-The social app also needs the owner's email, which may sign up without an invite. It's a secret too, so it stays out of this public repo. Run this and type your Google account email when asked:
-
-```sh
-npx wrangler secret put OWNER_EMAIL
-```
 
 ## 5. Point the site at the Worker
 
@@ -91,34 +114,6 @@ juice of half a lemon
   3. The new log line should show `"cache":"HIT"`. Visitors' browsers aren't told; only the logs say whether a reply came from the cache.
 
 If a button says AI help isn't available, run `npx wrangler tail` in the `worker` folder and try again. It shows each request's endpoint, status and, for a failure, why (for example "UpstreamError: OpenAI answered 401" for a wrong key). It never shows the recipe text.
-
-## Set up the database and file storage
-
-The Worker keeps the social app's data in a D1 database and its uploaded files in an R2 bucket. Create both once, before you deploy.
-
-In the `worker` folder, after `npm ci` and `npx wrangler login` (step 3):
-
-1. Create the database:
-
-   ```sh
-   npx wrangler d1 create breakfast-equation
-   ```
-
-2. It prints a `database_id`. Paste it into `worker/wrangler.jsonc`, in place of the zeros under `d1_databases`. If Wrangler offers to add the database to the file for you, say no, so it isn't listed twice.
-3. Create the tables:
-
-   ```sh
-   npx wrangler d1 migrations apply breakfast-equation --remote
-   ```
-
-   Run this again whenever a new file appears in `worker/migrations`.
-4. Create the file storage bucket:
-
-   ```sh
-   npx wrangler r2 bucket create breakfast-equation-media
-   ```
-
-   If Wrangler says R2 isn't enabled, turn it on in the Cloudflare dashboard under **R2**, then run the command again. Cloudflare may ask for a payment method even for free use.
 
 ## Changing things later
 
