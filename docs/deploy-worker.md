@@ -32,6 +32,8 @@ Never paste either key into the repo, a GitHub issue or a chat.
 
 ## 3. Deploy the Worker
 
+First do [Set up the database and file storage](#set-up-the-database-and-file-storage) below. The deploy fails until both exist.
+
 If your site isn't `https://iamhimanishah.github.io`, first set `ALLOWED_ORIGINS` in `worker/wrangler.jsonc` to your site's origin (for example `https://<you>.github.io`, with no path). The Worker refuses calls from any other origin.
 
 From the repo folder:
@@ -83,6 +85,34 @@ juice of half a lemon
   3. The new log line should show `"cache":"HIT"`. Visitors' browsers aren't told; only the logs say whether a reply came from the cache.
 
 If a button says AI help isn't available, run `npx wrangler tail` in the `worker` folder and try again. It shows each request's endpoint, status and, for a failure, why (for example "UpstreamError: OpenAI answered 401" for a wrong key). It never shows the recipe text.
+
+## Set up the database and file storage
+
+The Worker keeps the social app's data in a D1 database and its uploaded files in an R2 bucket. Create both once, before you deploy.
+
+In the `worker` folder, after `npm ci` and `npx wrangler login` (step 3):
+
+1. Create the database:
+
+   ```sh
+   npx wrangler d1 create breakfast-equation
+   ```
+
+2. It prints a `database_id`. Paste it into `worker/wrangler.jsonc`, in place of the zeros under `d1_databases`. If Wrangler offers to add the database to the file for you, say no, so it isn't listed twice.
+3. Create the tables:
+
+   ```sh
+   npx wrangler d1 migrations apply breakfast-equation --remote
+   ```
+
+   Run this again whenever a new file appears in `worker/migrations`.
+4. Create the file storage bucket:
+
+   ```sh
+   npx wrangler r2 bucket create breakfast-equation-media
+   ```
+
+   If Wrangler says R2 isn't enabled, turn it on in the Cloudflare dashboard under **R2**, then run the command again. Cloudflare may ask for a payment method even for free use.
 
 ## Changing things later
 
