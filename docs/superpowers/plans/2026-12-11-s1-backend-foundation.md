@@ -44,7 +44,7 @@
 **Schema (exact):**
 - `users(id TEXT PRIMARY KEY, google_sub TEXT NOT NULL UNIQUE, email TEXT NOT NULL, name TEXT NOT NULL, face_key TEXT, created_at INTEGER NOT NULL)`
 - `sessions(token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL)`
-- `invites(code TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, invitee_name TEXT NOT NULL, invitee_contact TEXT NOT NULL, used_by TEXT REFERENCES users(id) ON DELETE SET NULL, created_at INTEGER NOT NULL)`
+- `invites(code TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, invitee_name TEXT NOT NULL, invitee_contact TEXT NOT NULL, used_by TEXT REFERENCES users(id) ON DELETE SET NULL, used_at INTEGER, created_at INTEGER NOT NULL)` (an invite is spent when `used_at` is set, so deleting the guest never reopens it)
 - `friendships(user_a TEXT NOT NULL, user_b TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending','accepted')), requested_by TEXT NOT NULL, created_at INTEGER NOT NULL, accepted_at INTEGER, PRIMARY KEY (user_a, user_b), CHECK (user_a < user_b))`, both ids referencing `users(id) ON DELETE CASCADE`
 - `recipes(id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL)` with index on `(recipient_id, created_at)`
 - `feed_items(id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, title TEXT NOT NULL, recipient_count INTEGER NOT NULL, created_at INTEGER NOT NULL)` with index on `(sender_id, created_at)`
@@ -70,11 +70,11 @@
   - `findUserByGoogleSub(db, sub: string): Promise<User | null>`
   - `findUserById(db, id: string): Promise<User | null>`
   - `createUser(db, u: { googleSub: string; email: string; name: string }, now: number): Promise<User>`
-  - `findOpenInvite(db, code: string): Promise<{ code: string; ownerId: string } | null>` (unused invites only)
-  - `useInvite(db, code: string, userId: string): Promise<boolean>` (one `UPDATE ... WHERE code = ? AND used_by IS NULL`; true only when a row changed)
+  - `findOpenInvite(db, code: string): Promise<{ code: string; ownerId: string } | null>` (only invites with `used_at IS NULL`)
+  - `useInvite(db, code: string, userId: string, now: number): Promise<boolean>` (one `UPDATE ... WHERE code = ? AND used_at IS NULL`; true only when a row changed)
   - `requestFriendship(db, from: string, to: string, now: number): Promise<void>` (stores the pair sorted, status `pending`, `requested_by = from`; no-op if the pair exists)
 - `Env` gains `DB: D1Database`, `MEDIA: R2Bucket`, `GOOGLE_CLIENT_ID: string`, `OWNER_EMAIL: string`, `APP_ORIGIN: string`, `DEV_AUTH?: string`. `testEnv()` sets `DB: testD1()` lazily only when asked, so existing tests keep `untouchable`.
-- `wrangler.jsonc`: `d1_databases` (`binding: "DB"`, `database_name: "breakfast-equation"`, `migrations_dir: "migrations"`, `database_id` placeholder with a comment), `r2_buckets` (`binding: "MEDIA"`, `bucket_name: "breakfast-equation-media"`), vars `GOOGLE_CLIENT_ID` (placeholder), `OWNER_EMAIL` (placeholder), `APP_ORIGIN` (`https://iamhimanishah.github.io` until the domain exists). `DEV_AUTH` is never set here; only `.dev.vars` (gitignored) may set it.
+- `wrangler.jsonc`: `d1_databases` (`binding: "DB"`, `database_name: "breakfast-equation"`, `migrations_dir: "migrations"`, `database_id` placeholder with a comment), `r2_buckets` (`binding: "MEDIA"`, `bucket_name: "breakfast-equation-media"`), vars `GOOGLE_CLIENT_ID` (placeholder) and `APP_ORIGIN`; `OWNER_EMAIL` is a secret (`wrangler secret put`), never committed, because the repo is public (`https://iamhimanishah.github.io` until the domain exists). `DEV_AUTH` is never set here; only `.dev.vars` (gitignored) may set it.
 
 - [ ] **Step 1: Write failing tests** in `db.test.ts`: create then find by sub and by id; `findOpenInvite` returns null for a used invite; `useInvite` returns true once and false for the second caller on the same code (Review Focus 3); `requestFriendship('b','a')` stores `user_a='a', user_b='b', requested_by='b'` and a second call changes nothing.
 - [ ] **Step 2: Run** `npx vitest run test/db.test.ts`. Expected: FAIL, module missing.
@@ -142,5 +142,5 @@
 - [ ] **Step 2: Run** `npx vitest run test/api.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** `api.ts` and the `index.ts` branch: `if (new URL(req.url).pathname.startsWith('/api/')) return handleApi(req, env)` before the existing CORS check.
 - [ ] **Step 4: Run** `npm test && npm run typecheck` in `worker/`, then `npm run build && npx oxlint` at the root. Expected: all pass.
-- [ ] **Step 5: Update** `docs/deploy-worker.md`: create a Google OAuth client (Web application) in Google Cloud Console, authorized JavaScript origins (the site origin, and `http://localhost:5173` for local work), put its client ID in `GOOGLE_CLIENT_ID` and your Google email in `OWNER_EMAIL`; for local work create `worker/.dev.vars` with `DEV_AUTH=on`. Note that real sign-in across `github.io` and `workers.dev` waits for the custom domain (S7).
+- [ ] **Step 5: Update** `docs/deploy-worker.md`: create a Google OAuth client (Web application) in Google Cloud Console, authorized JavaScript origins (the site origin, and `http://localhost:5173` for local work), put its client ID in `GOOGLE_CLIENT_ID`; for local work create `worker/.dev.vars` with `DEV_AUTH=on` and `OWNER_EMAIL=<your email>`. Note that real sign-in across `github.io` and `workers.dev` waits for the custom domain (S7).
 - [ ] **Step 6: Commit** `feat(worker): /api session routes, invite-only sign-up, dev sign-in (HIM-215)`, open the HIM-215 PR and run `/review-loop`.
