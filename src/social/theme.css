@@ -1,0 +1,267 @@
+/* Blueberi theme for the social app. Every rule is scoped under .social-app, so today's tool
+   keeps its own look. */
+.social-app {
+  --blue-50: #e6f1fb;
+  --blue-100: #b5d4f4;
+  --blue-200: #85b7eb;
+  --blue-400: #378add;
+  --blue-600: #185fa5;
+  --blue-800: #0c447c;
+  --blue-900: #042c53;
+
+  --violet-50: #eeedfe;
+  --violet-100: #cecbf6;
+  --violet-200: #afa9ec;
+  --violet-400: #7f77dd;
+  --violet-600: #534ab7;
+  --violet-800: #3c3489;
+  --violet-900: #26215c;
+
+  --red-50: #fcebeb;
+  --red-100: #f7c1c1;
+  --red-200: #f09595;
+  --red-400: #e24b4a;
+  --red-600: #a32d2d;
+  --red-800: #791f1f;
+  --red-900: #501313;
+
+  --yellow-50: #faeeda;
+  --yellow-100: #fac775;
+  --yellow-200: #ef9f27;
+  --yellow-400: #ba7517;
+  --yellow-600: #854f0b;
+  --yellow-800: #633806;
+  --yellow-900: #412402;
+
+  --neutral-0: #ffffff;
+  --neutral-50: #f7f7fb;
+  --neutral-200: #e6e6eb;
+  --neutral-400: #9a9aa2;
+  --neutral-600: #6c6c70;
+  --neutral-800: #2c2c2a;
+  --neutral-900: #000000;
+
+  --font-heading: 'Baloo 2', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+
+  --radius-tile: 20px;
+  --radius-pill: 999px;
+  --radius-tag: 8px;
+  --tap-min: 44px;
+
+  min-height: 100vh;
+  background: var(--neutral-50);
+  color: var(--neutral-800);
+  font-family: var(--font-body);
+}
+
+/* Undo the old tool's element styles (src/index.css). :where() adds no specificity, so these
+   only tie with the element rules they replace, and every class rule below still wins. */
+:where(.social-app) h1,
+:where(.social-app) h2,
+:where(.social-app) h3 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  color: inherit;
+}
+
+:where(.social-app) button,
+:where(.social-app) button:hover,
+:where(.social-app) button:active,
+:where(.social-app) button:disabled {
+  font-family: var(--font-body);
+  font-weight: inherit;
+  font-size: inherit;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  transform: none;
+}
+
+:where(.social-app) input,
+:where(.social-app) select,
+:where(.social-app) textarea {
+  font-family: var(--font-body);
+}
+
+:where(.social-app) textarea:focus,
+:where(.social-app) button:focus-visible {
+  outline: 3px solid var(--blue-200);
+  outline-offset: 2px;
+}
+
+/* Buttons */
+.social-app .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap-min);
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  border: none;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.social-app .btn:active {
+  transform: scale(0.98);
+}
+
+.social-app .btn:focus-visible,
+.social-app .nav:focus-visible,
+.social-app .icon-btn:focus-visible {
+  outline: 3px solid var(--blue-200);
+  outline-offset: 2px;
+}
+
+.social-app .btn-primary {
+  background: var(--blue-600);
+  color: var(--neutral-0);
+}
+
+.social-app .btn-primary:hover {
+  background: var(--blue-800);
+}
+
+.social-app .btn-primary:disabled {
+  background: var(--neutral-200);
+  color: var(--neutral-600);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.social-app .btn-secondary {
+  background: var(--neutral-0);
+  color: var(--blue-800);
+  box-shadow: inset 0 0 0 1.5px var(--neutral-200);
+}
+
+.social-app .btn-secondary:hover {
+  background: var(--blue-50);
+  box-shadow: inset 0 0 0 1.5px var(--blue-100);
+}
+
+.social-app .btn-quiet {
+  background: transparent;
+  color: var(--blue-600);
+  padding: 0 12px;
+}
+
+.social-app .btn-quiet:hover {
+  background: var(--blue-50);
+}
+
+/* The prototype has 40px here; raised to the 44px tap target. */
+.social-app .btn-sm {
+  min-height: var(--tap-min);
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.social-app .icon-btn {
+  width: var(--tap-min);
+  height: var(--tap-min);
+  flex: none;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--neutral-600);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.social-app .icon-btn:hover {
+  background: var(--neutral-50);
+  color: var(--neutral-800);
+}
+
+/* Cards */
+.social-app .card {
+  background: var(--neutral-0);
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--radius-tile);
+}
+
+/* Navigation */
+.social-app .nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0 14px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--neutral-800);
+  font-weight: 500;
+  font-size: 15px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.social-app .nav:hover {
+  background: var(--neutral-50);
+}
+
+.social-app .nav-on,
+.social-app .nav-on:hover {
+  background: var(--blue-50);
+  color: var(--blue-800);
+  font-weight: 600;
+}
+
+/* Fields */
+.social-app .field {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--tap-min);
+  padding: 10px 14px;
+  border: 1.5px solid var(--neutral-200);
+  border-radius: 12px;
+  background: var(--neutral-0);
+  font-size: 15px;
+  color: var(--neutral-800);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.social-app .field:focus {
+  border-color: var(--blue-400);
+}
+
+.social-app textarea.field {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.social-app .lbl {
+  display: block;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--neutral-800);
+  margin-bottom: 6px;
+}
+
+/* Pills */
+.social-app .pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  font-weight: 500;
+  font-size: 12px;
+  white-space: nowrap;
+}
