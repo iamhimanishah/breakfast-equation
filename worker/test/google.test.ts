@@ -1,21 +1,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { verifyGoogleIdToken } from '../src/social/google.ts'
+import { b64url, googleSigner } from './google-token.ts'
 
 const CLIENT_ID = 'client-123.apps.googleusercontent.com'
 const NOW = 1_800_000_000_000
 const NOW_S = NOW / 1000
-const RSA = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }
 
-let privateKey: CryptoKey
 let keys: JsonWebKey[]
+/** Signs whatever it is given, so a rejection comes from the check under test and not from a bad signature. */
+let signRaw: (header: string, payload: string) => Promise<string>
 
 beforeAll(async () => {
-  const pair = (await crypto.subtle.generateKey(RSA, true, ['sign', 'verify'])) as CryptoKeyPair
-  privateKey = pair.privateKey
-  keys = [{ ...((await crypto.subtle.exportKey('jwk', pair.publicKey)) as JsonWebKey), kid: 'key-1' } as JsonWebKey]
+  ;({ keys, signRaw } = await googleSigner())
 })
-
-const b64url = (bytes: string | ArrayBuffer) => Buffer.from(bytes as ArrayBuffer).toString('base64url')
 
 const HEADER = { alg: 'RS256', kid: 'key-1', typ: 'JWT' }
 const CLAIMS = {
@@ -27,13 +24,6 @@ const CLAIMS = {
   name: 'Maya',
   iat: NOW_S - 10,
   exp: NOW_S + 3600,
-}
-
-/** Signs whatever it is given, so a rejection comes from the check under test and not from a bad signature. */
-async function signRaw(header: string, payload: string): Promise<string> {
-  const data = `${b64url(header)}.${b64url(payload)}`
-  const signature = await crypto.subtle.sign(RSA.name, privateKey, new TextEncoder().encode(data))
-  return `${data}.${b64url(signature)}`
 }
 
 const sign = (claims: object = {}, header: object = {}) =>

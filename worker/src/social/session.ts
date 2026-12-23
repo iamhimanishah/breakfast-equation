@@ -18,9 +18,9 @@ export async function startSession(db: D1Database, userId: string, now: number):
   return token
 }
 
-/** The signed-in user, or null. A session used a day or more after its last renewal is renewed. */
+/** The signed-in user, or null. A session used more than a day after its last renewal is renewed. */
 export async function readSession(db: D1Database, cookieHeader: string | null, now: number): Promise<User | null> {
-  const token = readToken(cookieHeader)
+  const token = readSessionToken(cookieHeader)
   if (!token) return null
   const hash = await sha256(token)
   const session = await db
@@ -35,7 +35,7 @@ export async function readSession(db: D1Database, cookieHeader: string | null, n
 }
 
 export async function endSession(db: D1Database, cookieHeader: string | null): Promise<void> {
-  const token = readToken(cookieHeader)
+  const token = readSessionToken(cookieHeader)
   if (!token) return
   await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run()
 }
@@ -52,7 +52,8 @@ function cookie(value: string, maxAge: number, secure: boolean): string {
   return `${SESSION_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`
 }
 
-function readToken(cookieHeader: string | null): string | null {
+/** The session token from a Cookie header, or null. */
+export function readSessionToken(cookieHeader: string | null): string | null {
   const prefix = `${SESSION_COOKIE}=`
   const pair = cookieHeader?.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix))
   return pair?.slice(prefix.length) || null

@@ -6,6 +6,7 @@ import {
   clearCookie,
   endSession,
   readSession,
+  readSessionToken,
   sessionCookie,
   startSession,
 } from '../src/social/session.ts'
@@ -97,5 +98,12 @@ describe('cookies', () => {
   it('clears the session cookie', () => {
     expect(clearCookie(true)).toBe('be_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure')
     expect(clearCookie(false)).toBe('be_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0')
+  })
+
+  it('reads the token from a Cookie header', () => {
+    expect(readSessionToken('a=1; be_session=tok; b=2')).toBe('tok')
+    expect(readSessionToken('be_session=')).toBeNull()
+    expect(readSessionToken('other=1')).toBeNull()
+    expect(readSessionToken(null)).toBeNull()
   })
 })
