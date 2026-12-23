@@ -89,8 +89,18 @@
 
 :where(.social-app) textarea:focus,
 :where(.social-app) button:focus-visible {
-  outline: 3px solid var(--blue-200);
+  outline: 3px solid var(--blue-600);
   outline-offset: 2px;
+}
+
+/* Links. :where() keeps these below the button and nav classes, so a link styled as one keeps
+   its own color on hover. */
+:where(.social-app) a {
+  color: var(--blue-600);
+}
+
+:where(.social-app) a:hover {
+  color: var(--blue-800);
 }
 
 /* Buttons */
@@ -118,8 +128,9 @@
 
 .social-app .btn:focus-visible,
 .social-app .nav:focus-visible,
-.social-app .icon-btn:focus-visible {
-  outline: 3px solid var(--blue-200);
+.social-app .icon-btn:focus-visible,
+.social-app .field:focus-visible {
+  outline: 3px solid var(--blue-600);
   outline-offset: 2px;
 }
 
@@ -210,6 +221,7 @@
   font-size: 15px;
   cursor: pointer;
   text-align: left;
+  text-decoration: none;
 }
 
 .social-app .nav:hover {
@@ -229,12 +241,11 @@
   box-sizing: border-box;
   min-height: var(--tap-min);
   padding: 10px 14px;
-  border: 1.5px solid var(--neutral-200);
+  border: 1.5px solid var(--neutral-600);
   border-radius: 12px;
   background: var(--neutral-0);
   font-size: 15px;
   color: var(--neutral-800);
-  outline: none;
   transition: border-color 0.15s;
 }
 
