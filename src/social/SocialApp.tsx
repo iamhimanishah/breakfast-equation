@@ -14,7 +14,7 @@ function InviteWelcome() {
   useEffect(() => {
     if (code) rememberInvite(code)
   }, [code])
-  return <Welcome />
+  return <Welcome invited />
 }
 
 /** Everything inside the router, so tests can wrap it in a MemoryRouter with a fake auth value. */

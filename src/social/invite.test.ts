@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest'
-import { rememberInvite, takeInvite } from './invite.ts'
+import { hasInvite, rememberInvite, takeInvite } from './invite.ts'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -12,10 +12,20 @@ test('remembers a code and gives it back once', () => {
   expect(sessionStorage.getItem('breakfast-equation:invite')).toBe('abc')
   expect(takeInvite()).toBe('abc')
   expect(takeInvite()).toBeUndefined()
+  expect(hasInvite()).toBe(false)
+})
+
+test('hasInvite looks without using the code', () => {
+  expect(hasInvite()).toBe(false)
+  rememberInvite('abc')
+  expect(hasInvite()).toBe(true)
+  expect(takeInvite()).toBe('abc')
+  expect(hasInvite()).toBe(false)
 })
 
 test('is undefined when nothing was remembered', () => {
   expect(takeInvite()).toBeUndefined()
+  expect(hasInvite()).toBe(false)
 })
 
 test('ignores storage failures', () => {
@@ -27,4 +37,5 @@ test('ignores storage failures', () => {
   })
   expect(() => rememberInvite('abc')).not.toThrow()
   expect(takeInvite()).toBeUndefined()
+  expect(hasInvite()).toBe(false)
 })

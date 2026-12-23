@@ -89,12 +89,14 @@ test('signed out at /invite/abc stores the code and shows the welcome', () => {
   mount('/invite/abc', fakeAuth({ status: 'signed_out', me: null }))
   expect(screen.getByRole('heading', { level: 1, name: 'Breakfast Equation' })).toBeTruthy()
   expect(screen.queryByRole('navigation')).toBeNull()
+  expect(screen.getByText("You've been invited. Sign in with Google to join.")).toBeTruthy()
   expect(takeInvite()).toBe('abc')
 })
 
 test('signed out on any page shows the welcome', () => {
   mount('/friends', fakeAuth({ status: 'signed_out', me: null }))
   expect(screen.getByRole('heading', { level: 1, name: 'Breakfast Equation' })).toBeTruthy()
+  expect(screen.queryByText("You've been invited. Sign in with Google to join.")).toBeNull()
   expect(takeInvite()).toBeUndefined()
 })
 

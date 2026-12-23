@@ -20,3 +20,12 @@ export function takeInvite(): string | undefined {
     return undefined
   }
 }
+
+/** Whether a code is waiting, without using it. */
+export function hasInvite(): boolean {
+  try {
+    return sessionStorage.getItem(KEY) !== null
+  } catch {
+    return false
+  }
+}
