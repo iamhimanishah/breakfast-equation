@@ -45,7 +45,11 @@ let env: Env
 beforeEach(() => {
   db = testD1()
   env = testEnv({ DB: db })
+  // Every request writes a log line; keep test output quiet. Tests that read the lines spy again.
+  vi.spyOn(console, 'log').mockImplementation(() => {})
 })
+
+afterEach(() => vi.restoreAllMocks())
 
 const call = (method: string, path: string, opts: Call = {}, e: Env = env, getKeys = async () => keys) =>
   handleApi(request(method, path, opts), e, NOW, getKeys)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
-import { useAuth } from './auth.tsx'
+import { useAuth } from './auth-context.ts'
 import Mascot from './Mascot.tsx'
 
 // Icons from the prototype. Decorative: every nav item also has a text label.

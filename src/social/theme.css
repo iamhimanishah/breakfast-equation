@@ -374,6 +374,11 @@
   gap: 10px;
 }
 
+/* Focused by script only, to keep focus near Try again during a retry. Not a control. */
+.social-app .welcome-retry:focus {
+  outline: none;
+}
+
 .social-app .welcome-error {
   margin: 0;
   font-size: 15px;
@@ -519,10 +524,12 @@
   min-width: 0;
 }
 
+/* A 640px text column with 32px on each side, so it never touches the sidebar or the window edge. */
 .social-app .column {
-  max-width: 640px;
+  box-sizing: border-box;
+  max-width: 704px;
   margin: 0 auto;
-  padding: 48px 0 96px;
+  padding: 48px 32px 96px;
 }
 
 /* Page headings and empty states */

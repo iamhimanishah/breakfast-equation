@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, devSignIn, signInWithGoogle, type Me } from './api.ts'
-import { useAuth } from './auth.tsx'
+import { useAuth } from './auth-context.ts'
 import GoogleButton from './google-button.tsx'
 import { hasInvite, rememberInvite, takeInvite } from './invite.ts'
 import Mascot from './Mascot.tsx'

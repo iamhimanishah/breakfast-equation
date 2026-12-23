@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useAuth } from './auth.tsx'
+import { useAuth } from './auth-context.ts'
 
 // Empty states until S3 to S6 fill these pages.
 

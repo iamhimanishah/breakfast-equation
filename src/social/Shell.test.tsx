@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ApiError } from './api.ts'
-import { AuthContext, type Auth } from './auth.tsx'
+import { AuthContext, type Auth } from './auth-context.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
 

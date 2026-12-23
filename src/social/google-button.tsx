@@ -52,6 +52,14 @@ export default function GoogleButton({ onCredential }: { onCredential(credential
   const slot = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const region = useRef<HTMLDivElement>(null)
+  const retryButton = useRef<HTMLButtonElement>(null)
+  // True after the person pressed Try again, so a second failure puts focus on the new button.
+  const retried = useRef(false)
+
+  useEffect(() => {
+    if (failed && retried.current) retryButton.current?.focus()
+  }, [failed])
 
   useEffect(() => {
     onCredentialNow = onCredential
@@ -90,23 +98,31 @@ export default function GoogleButton({ onCredential }: { onCredential(credential
 
   if (!clientId) return <p className="welcome-note">Google sign-in isn't set up for this build.</p>
 
-  if (failed) {
-    return (
-      <div className="welcome-retry">
-        <p className="welcome-note">Google sign-in couldn't load. Check your connection and try again.</p>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => {
-            setFailed(false)
-            setAttempt((n) => n + 1)
-          }}
-        >
-          Try again
-        </button>
+  // One live region that stays mounted, so the note is announced, and so focus has somewhere to
+  // stay (the region itself) while Try again is gone during a retry.
+  return (
+    <>
+      {!failed && <div ref={slot} className="google-slot" />}
+      <div ref={region} className="welcome-retry" aria-live="polite" tabIndex={-1}>
+        {failed && (
+          <>
+            <p className="welcome-note">Google sign-in couldn't load. Check your connection and try again.</p>
+            <button
+              ref={retryButton}
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                retried.current = true
+                region.current?.focus()
+                setFailed(false)
+                setAttempt((n) => n + 1)
+              }}
+            >
+              Try again
+            </button>
+          </>
+        )}
       </div>
-    )
-  }
-
-  return <div ref={slot} className="google-slot" />
+    </>
+  )
 }

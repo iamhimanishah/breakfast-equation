@@ -2,7 +2,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as api from './api.ts'
-import { AuthProvider, useAuth } from './auth.tsx'
+import { useAuth } from './auth-context.ts'
+import { AuthProvider } from './auth.tsx'
 
 vi.mock('./api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),

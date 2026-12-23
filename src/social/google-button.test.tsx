@@ -83,3 +83,26 @@ test('a script that fails to load offers a retry that loads it again', async () 
   await vi.waitFor(() => expect(renderButton).toHaveBeenCalledTimes(1))
   expect(screen.queryByText(/couldn't load/)).toBeNull()
 })
+
+test('keeps focus in the live region across a retry, and on the new Try again if it fails again', async () => {
+  vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'client-123')
+  const GoogleButton = await load()
+  render(<GoogleButton onCredential={vi.fn()} />)
+  gsiScripts()[0].dispatchEvent(new Event('error'))
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  const region = retry.closest('[aria-live="polite"]') as HTMLElement
+  expect(region).not.toBeNull()
+  expect(region.contains(screen.getByText(/couldn't load/))).toBe(true)
+
+  await userEvent.click(retry)
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  // The same region is still mounted and holds focus while the script loads again.
+  expect(region.isConnected).toBe(true)
+  expect(document.activeElement).toBe(region)
+
+  gsiScripts()[0].dispatchEvent(new Event('error'))
+  const again = await screen.findByRole('button', { name: 'Try again' })
+  expect(region.contains(again)).toBe(true)
+  await vi.waitFor(() => expect(document.activeElement).toBe(again))
+  expect(document.activeElement).not.toBe(document.body)
+})

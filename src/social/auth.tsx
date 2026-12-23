@@ -1,26 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
+import { AuthContext } from './auth-context.ts'
 
 type State =
   | { status: 'loading' | 'signed_out'; me: null; error: null }
   | { status: 'signed_in'; me: api.Me; error: null }
   | { status: 'error'; me: null; error: string }
 
-export type Auth = {
-  status: State['status']
-  me: api.Me | null
-  error: string | null
-  retry(): void
-  signedIn(me: api.Me): void
-  /** Rejects with an ApiError, and stays signed in, when the Worker could not end the session. */
-  signOut(): Promise<void>
-}
-
 const LOADING: State = { status: 'loading', me: null, error: null }
 const SIGNED_OUT: State = { status: 'signed_out', me: null, error: null }
-
-/** Exported so component tests can supply a fake value. */
-export const AuthContext = createContext<Auth | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(LOADING)
@@ -47,10 +35,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return <AuthContext value={{ ...state, retry, signedIn, signOut }}>{children}</AuthContext>
-}
-
-export function useAuth(): Auth {
-  const auth = useContext(AuthContext)
-  if (!auth) throw new Error('useAuth needs an AuthProvider')
-  return auth
 }

@@ -38,6 +38,8 @@ export async function handleApi(req: Request, env: Env, now = Date.now(), getKey
   } catch (e) {
     // With the CORS headers, so the app can read the failure instead of seeing a network error.
     res = json(500, { error: 'server' }, cors)
+    // Only D1 or logic errors get here: body and token parse errors are caught where they happen
+    // and answered as 4xx, so no request data reaches the log.
     why = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'
   }
   // Method, path, status, timing and why it failed: never an email, name, token or cookie.

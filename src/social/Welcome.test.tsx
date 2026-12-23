@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ApiError, devSignIn, signInWithGoogle } from './api.ts'
-import { AuthContext, type Auth } from './auth.tsx'
+import { AuthContext, type Auth } from './auth-context.ts'
 import { rememberInvite, takeInvite } from './invite.ts'
 import Welcome from './Welcome.tsx'
 

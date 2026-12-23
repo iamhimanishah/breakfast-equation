@@ -139,3 +139,22 @@ button:focus-visible {
     display: none;
   }
 }
+
+/* Shown by LoadBoundary (src/Root.tsx) when the app's code fails to load. */
+.load-failed {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+  background: #fff;
+  color: var(--ink);
+}
+
+.load-failed p {
+  margin: 0;
+  font-size: 1.05rem;
+}
