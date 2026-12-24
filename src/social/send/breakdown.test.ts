@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ACTIONS } from '../figure/actions'
 import { actionFor, breakDown, EXAMPLE, STEP_ACTIONS } from './breakdown'
 
-const texts = (text: string, names?: string[]) => breakDown(text, names).map((s) => s.text)
+const texts = (text: string, title?: string) => breakDown(text, title).map((s) => s.text)
 const words = (s: string) => s.match(/[a-z0-9]+/gi) ?? []
 
 describe('actionFor', () => {
@@ -70,16 +70,12 @@ describe('breakDown', () => {
     ])
   })
 
-  it('keeps the paragraph when the only other list lines are bare ingredients', () => {
-    expect(texts('- 2 eggs\n- salt\n\nBeat the eggs. Cook them.', ['eggs', 'salt'])).toEqual([
-      'Beat the eggs',
-      'Cook them',
-    ])
+  it('keeps a bare ingredient above a paragraph, since no line is lost', () => {
     expect(texts('- 2 eggs\n- salt\n\nBeat the eggs. Cook them.')).toEqual(['salt', 'Beat the eggs', 'Cook them'])
   })
 
-  it('leaves out rows that match an ingredient name or say to taste', () => {
-    expect(texts('Ingredients\nsourdough\nsalt to taste\nToast it.', ['Sourdough'])).toEqual(['Toast it'])
+  it('leaves out rows with an amount or to taste', () => {
+    expect(texts('Ingredients\nsourdough\nsalt to taste\nToast it.')).toEqual(['sourdough', 'Toast it'])
   })
 
   it('keeps a sentence that starts with an amount', () => {
@@ -198,8 +194,62 @@ describe('breakDown', () => {
 
   it('drops a first line that repeats the title', () => {
     const text = 'Tasty pancakes\nfry them up\n1. Serve'
-    expect(breakDown(text, [], ' tasty Pancakes ').map((s) => s.text)).toEqual(['fry them up', 'Serve'])
+    expect(breakDown(text, ' tasty Pancakes ').map((s) => s.text)).toEqual(['fry them up', 'Serve'])
     expect(words(texts(text).join(' '))).toEqual(words(text).filter((w) => w !== '1'))
+  })
+
+  it.each([
+    ['1. Boil the spaghetti\n2. Toss in butter\n3. Season to taste', 3],
+    ['Step 1: Preheat the oven to 200C.\nStep 2: Roast for 30 minutes.\nStep 3: Season with salt and pepper to taste', 3],
+    ['1. Preheat the oven to 180C\n2. A few minutes later, add the butter\n3. One more minute, then serve', 3],
+    ['Cook the rice\nStir in the butter\nSeason to taste', 3],
+    ['- Cook the rice\n- Stir in the butter\n- Add salt to taste', 3],
+    ['Boil the pasta\nstep 2 a few minutes more\nDrain it', 3],
+    ['· Boil water\n– Drain the pasta\n• Bake', 3],
+    ['1) Boil water\n2) One minute on, drain', 2],
+    ['Start by chopping. Then fry', 2],
+    ['Scrambled eggs\n\nwhisk 2 eggs.\nmelt butter.', 3],
+    ['Method\nMix it\n\nthen rest it', 2],
+  ])('keeps every method line: %j', (text, count) => {
+    expect(texts(text)).toHaveLength(count)
+  })
+
+  it('keeps a title that reads as an instruction', () => {
+    expect(texts('Boil the pasta\nDrain it\nFry the bacon\nBake', 'Boil the pasta')).toEqual([
+      'Boil the pasta',
+      'Drain it',
+      'Fry the bacon',
+      'Bake',
+    ])
+    expect(texts('Avocado toast\nHalve the avocado.', 'Avocado toast')).toEqual(['Halve the avocado'])
+  })
+
+  it.each(['Step 1', 'STEP 2:', 'step 3.', 'Prep: 10 mins', 'Cook: 20 mins', 'Total: 30 min'])(
+    'skips the label "%s"',
+    (line) => {
+      expect(texts(`${line}\nToast the bread.`)).toEqual(['Toast the bread'])
+    },
+  )
+
+  it.each(['Cook the rice', 'Cook for 20 minutes', 'Cook 2 eggs'])('keeps "%s" as method', (line) => {
+    expect(texts(`${line}\nServe`)).toEqual([line, 'Serve'])
+  })
+
+  it('reads a newspaper style recipe', () => {
+    const text =
+      'PREPARATION\nStep 1\nHeat oil in a large pot over medium. Add onion and cook until soft, about 8 minutes.\nStep 2\nSeason with salt and pepper.'
+    expect(texts(text)).toEqual([
+      'Heat oil in a large pot over medium',
+      'Add onion and cook until soft, about 8 minutes',
+      'Season with salt and pepper',
+    ])
+  })
+
+  it('keeps an ingredient line that starts with a cooking verb', () => {
+    expect(texts('Pizza dough\n2 cups flour\n1 tsp salt\n1 packet yeast\nWarm water')).toEqual([
+      'Pizza dough',
+      'Warm water',
+    ])
   })
 
   it('gives nothing for empty text', () => {

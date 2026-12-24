@@ -87,39 +87,50 @@ const COOKING_VERBS = new Set(
     'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
     'sprinkle squeeze steam stir toast top toss transfer wash warm whisk').split(' '),
 )
-// "1.", "2)", "3:", "Step 4" or a bullet. "1.5 cups" is not a marker.
-const MARKER = /^(?:step\s*\d+\s*[.):-]?|\d+[.):]|[-*•])\s+/i
+// "1.", "1)", a bullet or dash, or "Step 4". "1.5 cups" is not a marker.
+const MARKER = /^(?:step\s*\d+\s*[.:]?|\d+[.)]|[-*•·–])\s+/i
+const STEP_LABEL = /^step\s*\d+\s*[.:]?$/i
+const STARTS_WITH_AMOUNT = /^[\d½¼¾⅓⅔⅛]/
 // "20 minutes" at the start of a wrapped line is not an ingredient row.
 const NOT_FOOD = /^(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|degrees?)\b/i
-// Servings, yield and time lines. They aren't instructions.
+// Servings, yield and time lines. They aren't instructions. parse.ts's time pattern isn't used
+// here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
-  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep|cook|total)\s+time\s*(?::|(?:about\s+)?\d))/i
+  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep|cook|total)(?:\s+time\s*(?::|(?:about\s+)?\d)|\s*:\s*(?:about\s+)?\d))/i
 
 function isMetadata(line: string): boolean {
+  if (STEP_LABEL.test(line)) return true
   const bare = line.replace(MARKER, '')
   // A line that goes on to another sentence may hold a step, so keep it.
   return METADATA.test(bare) && !/[.!?]\s+\S/.test(bare)
 }
 
-function isIngredient(line: string, names: Set<string>): boolean {
-  const bare = line.replace(MARKER, '')
-  // A row is short and isn't a sentence, so "2 minutes more and serve." stays in the method.
-  if (/[.!?]$/.test(bare) || /[.!?]\s+[A-Z]/.test(bare)) return false
+const startsWithVerb = (bare: string) => COOKING_VERBS.has(/^[a-z]+/i.exec(bare)?.[0].toLowerCase() ?? '')
+
+/** Whether a line is an ingredient row, which is not a step. In doubt it is not. */
+function isIngredient(line: string): boolean {
+  const marker = MARKER.exec(line)?.[0] ?? ''
+  const bare = line.slice(marker.length)
+  if (/^step/i.test(marker) || startsWithVerb(bare)) return false
+  const numbered = /^\d/.test(marker)
+  if (numbered && !STARTS_WITH_AMOUNT.test(bare)) return false
+  // A sentence isn't a row. A number marker's own period doesn't make one.
+  const sentence = numbered ? bare : line
+  if (/[.!?]$/.test(sentence) || /[.!?]\s+[A-Z]/.test(sentence)) return false
   const { amount, name, notes } = parseLine(bare)
-  if (names.has(name.toLowerCase())) return true
   if (NOT_FOOD.test(name)) return false
   return (amount !== undefined || notes.includes('to taste')) && name.split(' ').length <= 6
 }
 
 function isInstruction(line: string): boolean {
-  const firstWord = /^[a-z]+/i.exec(line.replace(MARKER, ''))?.[0].toLowerCase() ?? ''
-  return /[.!?]["')\]]*$/.test(line) || COOKING_VERBS.has(firstWord)
+  const bare = line.replace(MARKER, '')
+  return /[.!?]["')\]]*$/.test(bare) || /[.!?]\s+\S/.test(bare) || startsWithVerb(bare)
 }
 
 /** Rejoins wrapped lines: a line that starts in lowercase, has no list marker and isn't an
  * ingredient row continues the one before it, unless that one ended its sentence. A null is a
  * gap that nothing joins across. */
-function unwrap(lines: (string | null)[], names: Set<string>): string[] {
+function unwrap(lines: (string | null)[]): string[] {
   const out: string[] = []
   let open = false
   for (const line of lines) {
@@ -127,29 +138,29 @@ function unwrap(lines: (string | null)[], names: Set<string>): string[] {
       open = false
       continue
     }
-    if (open && /^\p{Ll}/u.test(line) && !MARKER.test(line) && !isIngredient(line, names)) out[out.length - 1] += ` ${line}`
+    if (open && /^\p{Ll}/u.test(line) && !MARKER.test(line) && !isIngredient(line)) out[out.length - 1] += ` ${line}`
     else out.push(line)
     open = !/[.!?]["')\]]*$/.test(line)
   }
   return out
 }
 
-/** The lines that make up the method. None means the text has no instructions. */
-function methodLines(lines: string[], names: Set<string>): string[] {
+/** The lines that make up the method. None means the text has no instructions. Blank lines
+ * are gaps. */
+function methodLines(lines: string[]): string[] {
   if (lines.some((l) => METHOD_HEADING.test(l))) {
     // Every method section, each running to the next heading.
     let inMethod = false
     return unwrap(
       lines.flatMap((l) => {
-        if (!HEADING.test(l)) return inMethod ? [l] : []
+        if (!HEADING.test(l)) return inMethod ? [l || null] : []
         inMethod = METHOD_HEADING.test(l)
         return [null]
       }),
-      names,
     )
   }
-  const candidates = lines.map((l) => (HEADING.test(l) || isIngredient(l, names) ? null : l))
-  return candidates.some((l) => l !== null && isInstruction(l)) ? unwrap(candidates, names) : []
+  const candidates = lines.map((l) => (!l || HEADING.test(l) || isIngredient(l) ? null : l))
+  return candidates.some((l) => l !== null && isInstruction(l)) ? unwrap(candidates) : []
 }
 
 /** Splits text over 200 characters at punctuation, else before "and" or "then". A piece with
@@ -178,16 +189,16 @@ function merge(parts: string[]): string[] {
   return out
 }
 
-export function breakDown(text: string, ingredientNames: string[] = [], title?: string): DraftStep[] {
+export function breakDown(text: string, title?: string): DraftStep[] {
   // As in the prototype, the example has hand-written steps.
   if (text === EXAMPLE.text) return EXAMPLE.steps.map((s) => ({ ...s }))
   const whole = text.trim()
   if (!whole) return []
 
-  const lines = whole.split('\n').map((l) => l.trim()).filter(Boolean)
-  if (lines[0].toLowerCase() === title?.trim().toLowerCase()) lines.shift()
-  const names = new Set(ingredientNames.map((n) => n.trim().toLowerCase()))
-  const sentences = methodLines(lines.filter((l) => !isMetadata(l)), names)
+  const lines = whole.split('\n').map((l) => l.trim())
+  // A first line repeating the title isn't a step, unless it reads as one.
+  if (lines[0].toLowerCase() === title?.trim().toLowerCase() && !isInstruction(lines[0])) lines.shift()
+  const sentences = methodLines(lines.filter((l) => !isMetadata(l)))
     .flatMap((line) => line.replace(MARKER, '').split(/(?<=[.!?])\s+/))
     .map((s) => s.replace(/[.!\s]+$/, ''))
     .filter((s) => /[\p{L}\p{N}]/u.test(s))
