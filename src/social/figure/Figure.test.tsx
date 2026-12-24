@@ -124,6 +124,24 @@ test('the still flip holds the pancake in the air, clear of the tilted pan', () 
   expect(draw('flip').querySelector('style')?.textContent).toContain(lifted)
 })
 
+test.each([
+  ['pour', '.stream'],
+  ['sprinkle', '.dot'],
+  ['stir', '.steam'],
+  ['crack', '.yolk'],
+])('the still %s shows %s', (action, selector) => {
+  stubReducedMotion(true)
+  const container = draw(action)
+  // jsdom ignores a <style> inside SVG, so apply the same rules from an HTML one.
+  const sheet = document.createElement('style')
+  sheet.textContent = container.querySelector('svg style')!.textContent
+  document.head.append(sheet)
+  const parts = container.querySelectorAll(selector)
+  expect(parts.length).toBeGreaterThan(0)
+  for (const part of parts) expect(getComputedStyle(part).opacity).toBe('1')
+  sheet.remove()
+})
+
 test('without reduced motion nothing switches the animations off', () => {
   stubReducedMotion(false)
   const container = draw('pour')

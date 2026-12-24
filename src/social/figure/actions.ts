@@ -49,6 +49,8 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
   stir: {
     still: 0,
     r: [-45, -53, -39, -45], l: [24, 24],
+    // Steam at its peak, as at 50% of the keyframes.
+    stillCss: '.steam{opacity:1}',
     held: '<line x1="153.2" y1="138.2" x2="172" y2="161"/><ellipse cx="174.5" cy="163.5" rx="4.5" ry="3"/>',
     props: '<path class="steam" d="M192 140 q-5 -7 0 -13 q5 -6 0 -13" fill="none" stroke="#85B7EB"/><path class="steam s2" d="M205 140 q-5 -7 0 -13 q5 -6 0 -13" fill="none" stroke="#85B7EB"/>' +
       '<rect x="146" y="150" width="72" height="38" rx="8"/><path d="M139 160 L146 160 M218 160 L225 160" fill="none"/>',
@@ -57,6 +59,8 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
   pour: {
     still: 1,
     r: [-95, -78, -78, -95], l: [22, 22], dur: 2,
+    // The stream at full strength.
+    stillCss: '.stream{opacity:1}',
     held: '<rect x="168" y="89" width="22" height="27" rx="5"/><path d="M190 93 L199 89" fill="none"/>',
     props: '<line class="stream" x1="200" y1="117" x2="200" y2="151" stroke="#378ADD" stroke-width="3.5"/><path d="M176 152 Q200 182 224 152 Z"/>',
     css: '.stream{animation:stream 2s linear infinite;opacity:0}@keyframes stream{0%,30%{opacity:0}38%,62%{opacity:1}70%,100%{opacity:0}}'
@@ -78,6 +82,8 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
   crack: {
     still: 0,
     r: [-80, -76, -80], l: [-62, -58, -62], dur: 1.8,
+    // Shell halves open as at 50%, with the yolk on its way to the bowl.
+    stillCss: '.et{transform:translate(-6px,-7px) rotate(-25deg)}.eb{transform:translate(6px,6px) rotate(25deg)}.yolk{opacity:1;transform:translateY(22px)}',
     props: '<path d="M158 153 Q182 182 206 153 Z"/><circle class="yolk" cx="182" cy="116" r="4.5" fill="#EF9F27" stroke="none"/>' +
       '<path class="et" d="M172 112 A10 12 0 0 1 192 112 Z"/><path class="eb" d="M172 112 A10 12 0 0 0 192 112 Z"/>',
     css: '.et,.eb{transform-box:fill-box;transform-origin:center}.et{animation:et 1.8s ease-in-out infinite}.eb{animation:eb 1.8s ease-in-out infinite}' +
@@ -103,6 +109,8 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
   sprinkle: {
     still: 0,
     r: [-100, -95, -100, -95, -100], l: [22, 22], dur: 1.5,
+    // Grains spread along their fall from the hand to the plate.
+    stillCss: '.dot{opacity:1;transform:translateY(10px)}.d2{transform:translateY(24px)}.d3{transform:translateY(38px)}',
     held: '<circle cx="168" cy="100" r="3.5"/>',
     props: '<ellipse cx="176" cy="158" rx="30" ry="6"/><path d="M158 156 Q176 146 194 156 Z" fill="' + FOOD + '"/>' +
       '<circle class="dot" cx="166" cy="106" r="2.4" fill="' + INK + '" stroke="none"/><circle class="dot d2" cx="172" cy="106" r="2.4" fill="' + INK + '" stroke="none"/><circle class="dot d3" cx="178" cy="106" r="2.4" fill="' + INK + '" stroke="none"/>',
