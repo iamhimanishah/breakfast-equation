@@ -111,13 +111,43 @@ describe('breakDown', () => {
     expect(breakDown(`  ${list}\n`)).toEqual([{ text: list, action: 'crack' }])
   })
 
-  it('cuts that one step to 200 characters at a word', () => {
-    const list = Array.from({ length: 30 }, () => '2 cups flour').join('\n')
-    const [step, ...rest] = texts(list)
-    expect(rest).toEqual([])
-    expect(step.length).toBeLessThanOrEqual(200)
-    expect(list.startsWith(step)).toBe(true)
-    expect(list[step.length]).toMatch(/\s/)
+  it('keeps the whole of a long ingredient list in that one step', () => {
+    const list = Array.from({ length: 47 }, () => '2 cups flour').join('\n')
+    expect(list.length).toBeGreaterThan(600)
+    expect(texts(` ${list}\n`)).toEqual([list])
+  })
+
+  it('keeps every sentence when merging passes 200 characters', () => {
+    const sentences = Array.from({ length: 15 }, (_, i) => `Stir pot ${i + 1} ${'very '.repeat(20)}well`)
+    const steps = texts(sentences.map((s, i) => `${i + 1}. ${s}.`).join('\n'))
+    expect(steps).toHaveLength(8)
+    expect(steps.some((s) => s.length > 200)).toBe(true)
+    expect(steps.join('; ')).toBe(sentences.join('; '))
+  })
+
+  it.each([
+    'Serves 4',
+    'serves: 4',
+    'Servings: 2',
+    'Makes 12',
+    'Yield: 1 loaf',
+    'Prep time 10 min',
+    'Cook time: 5 minutes',
+    'TOTAL TIME 15 mins.',
+    '- Prep time: about 10 min',
+  ])('skips the metadata line "%s"', (line) => {
+    expect(texts(`${line}\nToast the bread.`)).toEqual(['Toast the bread'])
+    expect(texts(`Method\n${line}\nToast the bread.`)).toEqual(['Toast the bread'])
+  })
+
+  it.each([
+    'Make a well in the flour',
+    'Serve with 4 lime wedges',
+    'Cook for 5 minutes',
+    'Prep the tin',
+    'Makes 12. Roll them into balls',
+  ])('keeps the step "%s"', (line) => {
+    expect(texts(`${line}.`).join('. ')).toBe(line)
   })
 
   it('gives nothing for empty text', () => {
@@ -125,16 +155,23 @@ describe('breakDown', () => {
     expect(breakDown(' \n\n ')).toEqual([])
   })
 
-  it.each([
-    ['with commas', 'stir the pot slowly, '],
-    ['without punctuation', 'stir the pot slowly '],
-  ])('splits a long sentence %s under 200 without losing words', (_, part) => {
-    const sentence = part.repeat(30).trim()
+  it('splits a long sentence at its clauses without losing words', () => {
+    const sentence = 'stir the pot slowly, '.repeat(30).trim()
     expect(sentence.length).toBeGreaterThan(590)
     const steps = texts(sentence)
     expect(steps.length).toBeGreaterThan(1)
     for (const step of steps) expect(step.length).toBeLessThanOrEqual(200)
     expect(words(steps.join(' '))).toEqual(words(sentence))
+  })
+
+  it('leaves a long sentence with no clause boundary whole', () => {
+    const sentence = 'stir the pot slowly '.repeat(30).trim()
+    expect(texts(sentence)).toEqual([sentence])
+  })
+
+  it('splits at the first boundary past 200 when there is none before', () => {
+    const first = 'very '.repeat(50).trim()
+    expect(texts(`${first}, rest`)).toEqual([first, 'rest'])
   })
 
   it('splits at a clause boundary', () => {

@@ -81,6 +81,15 @@ const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*
 const HEADING = /^(?:ingredients|method|directions|instructions|steps|preparation)\s*:?$/i
 // "1.", "2)", "3:", "Step 4" or a bullet. "1.5 cups" is not a marker.
 const MARKER = /^(?:step\s*\d+\s*[.):-]?|\d+[.):]|[-*•])\s+/i
+// Servings, yield and time lines. They aren't instructions.
+const METADATA =
+  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep|cook|total)\s+time\s*(?::|(?:about\s+)?\d))/i
+
+function isMetadata(line: string): boolean {
+  const bare = line.replace(MARKER, '')
+  // A line that goes on to another sentence may hold a step, so keep it.
+  return METADATA.test(bare) && !/[.!?]\s+\S/.test(bare)
+}
 
 function isIngredient(line: string, names: Set<string>): boolean {
   // A row is short and isn't a sentence, so "2 minutes more and serve." stays in the method.
@@ -91,7 +100,10 @@ function isIngredient(line: string, names: Set<string>): boolean {
 }
 
 function methodLines(text: string, names: Set<string>): string[] {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !isMetadata(l))
   const heading = lines.findIndex((l) => METHOD_HEADING.test(l))
   if (heading >= 0) return lines.slice(heading + 1)
 
@@ -103,14 +115,16 @@ function methodLines(text: string, names: Set<string>): string[] {
   return listed.length > 0 && !loose ? listed : rest
 }
 
-/** Cuts text to pieces of at most 200 characters: at punctuation, else "and" or "then", else a space. */
+/** Splits text over 200 characters at punctuation, else before "and" or "then". A piece with
+ * neither stays long: text is never cut, and the step editor asks the sender to shorten it. */
 function cap(text: string): string[] {
   if (text.length <= MAX_CHARS) return [text]
-  const head = text.slice(0, MAX_CHARS + 1)
-  const lastEnd = (re: RegExp) => [...head.matchAll(re)].at(-1)?.index
-  const at = lastEnd(/(?<=[,;:])\s/g) ?? lastEnd(/\s(?=(?:and|then)\s)/g) ?? lastEnd(/\s/g) ?? MAX_CHARS
-  const first = text.slice(0, at).replace(/[\s,;:]+$/, '')
-  return [first, ...cap(text.slice(at).trim())]
+  const boundaries = [/(?<=[,;:])\s/g, /\s(?=(?:and|then)\s)/g].map((re) => [...text.matchAll(re)].map((m) => m.index))
+  // The last boundary that fits, else the first one there is.
+  const at = boundaries.map((found) => found.findLast((i) => i <= MAX_CHARS)).find((i) => i !== undefined)
+    ?? boundaries.flat().sort((a, b) => a - b)[0]
+  if (at === undefined) return [text]
+  return [text.slice(0, at).replace(/[\s,;:]+$/, ''), ...cap(text.slice(at).trim())]
 }
 
 /** Joins the shortest neighbors until there are 8. A very long method can pass 200 characters
@@ -140,6 +154,6 @@ export function breakDown(text: string, ingredientNames: string[] = []): DraftSt
     .filter((s) => /[\p{L}\p{N}]/u.test(s))
 
   const parts = merge(sentences.flatMap(cap))
-  if (parts.length === 0) parts.push(cap(whole)[0])
+  if (parts.length === 0) parts.push(whole)
   return parts.map((p) => ({ text: p, action: actionFor(p) }))
 }
