@@ -25,6 +25,8 @@ type Section = 'requests' | 'friends' | 'invites'
 type FocusTarget = Section | 'invites-heading'
 
 const isStale = (e: unknown) => e instanceof ApiError && e.code === 'not_found'
+/** For a friend or invite that changed elsewhere (declined, removed, used) since the list loaded. */
+const STALE = 'That changed in the meantime. The list is up to date now.'
 
 function expiresText(expiresAt: number, now: number): string {
   const left = expiresAt - now
@@ -121,7 +123,7 @@ export default function Friends() {
     } catch (e) {
       if (isStale(e)) {
         // The row changed elsewhere and its section may go away: show the list as it is now.
-        setNotice(messageOf(e))
+        setNotice(STALE)
         // Focus is aimed only once the new list is in hand, so it never lands on a section the
         // reload removes. If the reload fails, the always-shown Your friends heading takes it.
         const next = await getFriends().catch(() => null)
@@ -168,7 +170,7 @@ export default function Friends() {
         removed.current = true
         if (dialog.current?.open) dialog.current.close()
         else headings.friends.current?.focus()
-        setNotice(messageOf(e))
+        setNotice(STALE)
         await load()
       } else {
         setDialogError(messageOf(e))
@@ -299,7 +301,7 @@ export default function Friends() {
                 ))}
               </ul>
             ) : (
-              <div className="card empty friends-list">
+              <div className="card empty friends-empty">
                 <p>{list.invites.length > 0 ? 'No friends yet.' : 'Invite a friend to start swapping breakfasts.'}</p>
               </div>
             )}
