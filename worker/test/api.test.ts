@@ -2,11 +2,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import worker from '../src/index.ts'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
-import { createUser, type User } from '../src/social/db.ts'
+import { createUser, requestFriendship, type User } from '../src/social/db.ts'
 import { SESSION_COOKIE, SESSION_DAYS, startSession } from '../src/social/session.ts'
 import { testD1 } from './d1.ts'
 import { googleSigner } from './google-token.ts'
-import { PAGES, post, testEnv } from './helpers.ts'
+import { bytes, fakeR2, PAGES, PNG, post, testEnv, WEBP } from './helpers.ts'
 
 const DAY = 86_400_000
 const NOW = 1_800_000_000_000
@@ -40,11 +40,13 @@ function request(method: string, path: string, { body, origin = PAGES, cookie, b
 }
 
 let db: D1Database
+let media: ReturnType<typeof fakeR2>
 let env: Env
 
 beforeEach(() => {
   db = testD1()
-  env = testEnv({ DB: db })
+  media = fakeR2()
+  env = testEnv({ DB: db, MEDIA: media as unknown as Env['MEDIA'] })
   // Every request writes a log line; keep test output quiet. Tests that read the lines spy again.
   vi.spyOn(console, 'log').mockImplementation(() => {})
 })
@@ -105,13 +107,13 @@ const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite fro
 describe('POST /api/session', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it('creates the owner on first sign-in, whatever the email case, and returns only id, name and faceKey', async () => {
+  it('creates the owner on first sign-in, whatever the email case, and returns only their own public fields', async () => {
     const res = await signIn({ sub: 'g-1', email: 'Owner@Example.COM', name: 'Himani' })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { user: Record<string, unknown> }
     expect(Object.keys(body)).toEqual(['user'])
-    expect(Object.keys(body.user).sort()).toEqual(['faceKey', 'id', 'name'])
-    expect(body.user).toMatchObject({ name: 'Himani', faceKey: null })
+    expect(Object.keys(body.user).sort()).toEqual(['faceKey', 'friendsCount', 'id', 'name', 'onboarded'])
+    expect(body.user).toMatchObject({ name: 'Himani', faceKey: null, onboarded: false, friendsCount: 0 })
     expect(JSON.stringify(body)).not.toMatch(/example|g-1/i)
     const cookie = res.headers.get('Set-Cookie')!
     expect(cookie).toMatch(new RegExp(`^${SESSION_COOKIE}=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}; Secure$`))
@@ -196,7 +198,7 @@ describe('POST /api/session', () => {
     for (const code of ['code-1', 'own-code']) {
       const res = await signIn({ sub: 'g-2', email: 'maya@example.com' }, code)
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ user: { id: maya.id, name: 'Maya', faceKey: null } })
+      expect(await res.json()).toEqual({ user: { id: maya.id, name: 'Maya', faceKey: null, onboarded: false, friendsCount: 0 } })
     }
     expect(await count('friendships')).toBe(0)
     expect(await db.prepare('SELECT COUNT(*) AS n FROM invites WHERE used_at IS NULL').first()).toEqual({ n: 2 })
@@ -304,7 +306,7 @@ describe('GET /api/me', () => {
     const later = NOW + 2 * DAY
     const res = await handleApi(request('GET', '/api/me', { cookie }), env, later, async () => keys)
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ user: { id: user.id, name: 'Himani', faceKey: null } })
+    expect(await res.json()).toEqual({ user: { id: user.id, name: 'Himani', faceKey: null, onboarded: false, friendsCount: 0 } })
     expect(res.headers.get('Set-Cookie')).toBe(`${cookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}; Secure`)
     expect(await db.prepare('SELECT expires_at AS e FROM sessions').first()).toEqual({ e: later + SESSION_DAYS * DAY })
   })
@@ -347,8 +349,13 @@ describe('origins', () => {
     ['POST', '/api/session', null],
     ['DELETE', '/api/session', 'https://evil.example'],
     ['POST', '/api/dev-session', VITE],
+    ['POST', '/api/me/name', 'https://evil.example'],
+    ['POST', '/api/me/onboarded', 'https://evil.example'],
+    ['POST', '/api/me/face', 'https://evil.example'],
+    ['DELETE', '/api/me/face', 'https://evil.example'],
+    ['POST', '/api/me/face', null],
   ])('refuses %s %s from origin %s before touching the database', async (method, path, origin) => {
-    // testEnv's default DB throws if used.
+    // testEnv's default DB and MEDIA throw if used.
     const res = await call(method, path, { origin, body: { credential: 'a.b.c' } }, testEnv({ DEV_AUTH: undefined }))
     expect(res.status).toBe(403)
     expect(await res.json()).toMatchObject({ error: 'forbidden' })
@@ -483,5 +490,348 @@ describe('failures and logs', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     await call('GET', '/api/me', { cookie: `${SESSION_COOKIE}=abc` }, testEnv())
     expect(JSON.parse(log.mock.calls[0]![0] as string)).toMatchObject({ status: 500, why: expect.stringMatching(/^Error: /) })
+  })
+})
+
+const MAX_FACE = 262_144
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+const addUser = (sub: string, name = sub) => createUser(db, { googleSub: sub, email: `${sub}@example.com`, name }, NOW)
+const cookieFor = async (user: User) => `${SESSION_COOKIE}=${await startSession(db, user.id, NOW)}`
+const row = (id: string) =>
+  db.prepare('SELECT name, face_key AS faceKey, onboarded_at AS onboardedAt FROM users WHERE id = ?').bind(id).first<{ name: string; faceKey: string | null; onboardedAt: number | null }>()
+
+async function befriend(a: User, b: User, status: 'pending' | 'accepted') {
+  await requestFriendship(db, a.id, b.id, NOW)
+  await db.prepare('UPDATE friendships SET status = ?').bind(status).run()
+}
+
+/** A raw image upload, as the app sends it. */
+function upload(cookie: string | undefined, data: BodyInit, type = 'image/png', e: Env = env, headers: Record<string, string> = {}) {
+  const init: RequestInit & { duplex?: 'half' } = {
+    method: 'POST',
+    headers: { Origin: PAGES, 'Content-Type': type, ...(cookie ? { Cookie: cookie } : {}), ...headers },
+    body: data,
+    duplex: 'half',
+  }
+  return handleApi(new Request(`${WORKER}/api/me/face`, init), e, NOW)
+}
+
+/** A PNG signature padded with zeros to `size` bytes. */
+function pngOf(size: number): Uint8Array {
+  const data = new Uint8Array(size)
+  data.set(PNG)
+  return data
+}
+
+describe('POST /api/me/name', () => {
+  it('trims and saves a 40-character name and returns the signed-in user', async () => {
+    const me = await addUser('g-1', 'Old')
+    const name = 'M'.repeat(40)
+    const res = await call('POST', '/api/me/name', { cookie: await cookieFor(me), body: { name: `  ${name}  ` } })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ user: { id: me.id, name, faceKey: null, onboarded: false, friendsCount: 0 } })
+    expect((await row(me.id))!.name).toBe(name)
+  })
+
+  it.each([
+    ['41 characters', 'M'.repeat(41)],
+    ['blank', '   '],
+    ['empty', ''],
+    ['not a string', 7],
+    ['missing', undefined],
+  ])('answers 400 bad_name for a name that is %s and keeps the old one', async (_why, name) => {
+    const me = await addUser('g-1', 'Old')
+    const res = await call('POST', '/api/me/name', { cookie: await cookieFor(me), body: { name } })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_name' })
+    expect((await row(me.id))!.name).toBe('Old')
+  })
+
+  it('answers 401 when signed out', async () => {
+    const res = await call('POST', '/api/me/name', { body: { name: 'Maya' } })
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'signed_out' })
+  })
+})
+
+describe('POST /api/me/onboarded', () => {
+  it('saves the name, marks the user onboarded, and /api/me then says so', async () => {
+    const me = await addUser('g-1', 'Google Name')
+    const cookie = await cookieFor(me)
+    const res = await call('POST', '/api/me/onboarded', { cookie, body: { name: ' Maya ' } })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ user: { id: me.id, name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 } })
+    expect(await row(me.id)).toEqual({ name: 'Maya', faceKey: null, onboardedAt: NOW })
+    const after = await call('GET', '/api/me', { cookie })
+    expect(await after.json()).toMatchObject({ user: { name: 'Maya', onboarded: true } })
+  })
+
+  it('answers 400 bad_name and leaves the user not onboarded', async () => {
+    const me = await addUser('g-1')
+    const res = await call('POST', '/api/me/onboarded', { cookie: await cookieFor(me), body: { name: '' } })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_name' })
+    expect((await row(me.id))!.onboardedAt).toBeNull()
+  })
+
+  it('answers 401 when signed out', async () => {
+    expect((await call('POST', '/api/me/onboarded', { body: { name: 'Maya' } })).status).toBe(401)
+  })
+})
+
+describe('GET /api/me counts', () => {
+  it('reports accepted friends only, and whether the user is onboarded', async () => {
+    const me = await addUser('g-1')
+    await befriend(me, await addUser('g-2'), 'accepted')
+    await requestFriendship(db, me.id, (await addUser('g-3')).id, NOW)
+    const res = await call('GET', '/api/me', { cookie: await cookieFor(me) })
+    expect(await res.json()).toEqual({ user: { id: me.id, name: 'g-1', faceKey: null, onboarded: false, friendsCount: 1 } })
+  })
+})
+
+describe('POST /api/me/face', () => {
+  it('saves a PNG under faces/<id>/<uuid> and exposes only the uuid', async () => {
+    const me = await addUser('g-1')
+    const res = await upload(await cookieFor(me), PNG)
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    const { user } = JSON.parse(text) as { user: { faceKey: string } }
+    expect(user.faceKey).toMatch(UUID)
+    const key = `faces/${me.id}/${user.faceKey}`
+    expect([...media.objects.keys()]).toEqual([key])
+    expect(media.objects.get(key)).toEqual({ data: PNG, contentType: 'image/png' })
+    expect((await row(me.id))!.faceKey).toBe(key)
+    expect(text).not.toContain('faces/')
+    expect(text).not.toContain('example.com')
+  })
+
+  it('accepts a WebP and stores its type', async () => {
+    const me = await addUser('g-1')
+    const res = await upload(await cookieFor(me), WEBP, 'image/webp')
+    expect(res.status).toBe(200)
+    expect([...media.objects.values()]).toEqual([{ data: WEBP, contentType: 'image/webp' }])
+  })
+
+  it('accepts exactly 256 KB', async () => {
+    const me = await addUser('g-1')
+    expect((await upload(await cookieFor(me), pngOf(MAX_FACE))).status).toBe(200)
+  })
+
+  it('deletes the old object when a second face replaces it', async () => {
+    const me = await addUser('g-1')
+    const cookie = await cookieFor(me)
+    await upload(cookie, PNG)
+    const res = await upload(cookie, WEBP, 'image/webp')
+    const { user } = (await res.json()) as { user: { faceKey: string } }
+    expect([...media.objects.keys()]).toEqual([`faces/${me.id}/${user.faceKey}`])
+  })
+
+  it.each([
+    ['HTML sent as image/png', bytes('<!DOCTYPE html><script>alert(1)</script>'), 'image/png'],
+    ['an SVG sent as image/png', bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/png'],
+    ['a JPEG sent as image/png', bytes([0xff, 0xd8, 0xff, 0xe0], 'JFIF'), 'image/png'],
+    ['WebP bytes sent as image/png', WEBP, 'image/png'],
+    ['a PNG sent as image/svg+xml', PNG, 'image/svg+xml'],
+    ['a PNG sent as application/json', PNG, 'application/json'],
+    ['an empty body', new Uint8Array(), 'image/png'],
+  ])('answers 415 bad_image for %s and writes nothing', async (_why, data, type) => {
+    const me = await addUser('g-1')
+    const res = await upload(await cookieFor(me), data, type)
+    expect(res.status).toBe(415)
+    expect(await res.json()).toMatchObject({ error: 'bad_image' })
+    expect(media.objects.size).toBe(0)
+    expect((await row(me.id))!.faceKey).toBeNull()
+  })
+
+  it('answers 413 too_large for 262145 bytes with no Content-Length, and writes nothing', async () => {
+    const me = await addUser('g-1')
+    const req = new Request(`${WORKER}/api/me/face`, { method: 'POST', body: pngOf(MAX_FACE + 1) })
+    expect(req.headers.get('Content-Length')).toBeNull()
+    const res = await upload(await cookieFor(me), pngOf(MAX_FACE + 1))
+    expect(res.status).toBe(413)
+    expect(await res.json()).toMatchObject({ error: 'too_large' })
+    expect(media.objects.size).toBe(0)
+  })
+
+  it('answers 413 from a Content-Length over 256 KB without reading the body', async () => {
+    const me = await addUser('g-1')
+    let pulled = false
+    // highWaterMark 0: the stream pulls only when someone reads it.
+    const body = new ReadableStream(
+      {
+        pull() {
+          pulled = true
+          throw new Error('body read')
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const res = await upload(await cookieFor(me), body, 'image/png', env, { 'Content-Length': String(MAX_FACE + 1) })
+    expect(res.status).toBe(413)
+    expect(pulled).toBe(false)
+    expect(media.objects.size).toBe(0)
+  })
+
+  it('stops at 256 KB when Content-Length says less than the body holds', async () => {
+    const me = await addUser('g-1')
+    const big = pngOf(MAX_FACE + 1)
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(big.slice(0, 200_000))
+        controller.enqueue(big.slice(200_000))
+        controller.close()
+      },
+    })
+    const res = await upload(await cookieFor(me), body, 'image/png', env, { 'Content-Length': '100' })
+    expect(res.status).toBe(413)
+    expect(media.objects.size).toBe(0)
+  })
+
+  it("answers 500 and keeps the user's old face when R2 put throws", async () => {
+    const me = await addUser('g-1')
+    const cookie = await cookieFor(me)
+    await upload(cookie, PNG)
+    const before = (await row(me.id))!.faceKey
+    media.failPut = true
+    const res = await upload(cookie, WEBP, 'image/webp')
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'server' })
+    expect((await row(me.id))!.faceKey).toBe(before)
+    expect([...media.objects.keys()]).toEqual([before])
+  })
+
+  it('removes the new object when saving its key fails', async () => {
+    const me = await addUser('g-1')
+    const cookie = await cookieFor(me)
+    await upload(cookie, PNG)
+    const before = (await row(me.id))!.faceKey
+    const failing = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'batch') return async () => Promise.reject(new Error('D1 batch failed'))
+        return Reflect.get(target, prop)
+      },
+    })
+    const res = await upload(cookie, WEBP, 'image/webp', testEnv({ DB: failing, MEDIA: media as unknown as Env['MEDIA'] }))
+    expect(res.status).toBe(500)
+    expect([...media.objects.keys()]).toEqual([before])
+    expect((await row(me.id))!.faceKey).toBe(before)
+  })
+
+  it('still answers 200 when the old object cannot be deleted, and logs only the key prefix', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const me = await addUser('g-1')
+    const cookie = await cookieFor(me)
+    await upload(cookie, PNG)
+    const old = (await row(me.id))!.faceKey!
+    media.failDelete = true
+    const res = await upload(cookie, WEBP, 'image/webp')
+    expect(res.status).toBe(200)
+    expect(error).toHaveBeenCalledOnce()
+    const logged = error.mock.calls[0]!.map(String).join(' ')
+    expect(logged).toContain(`faces/${me.id}`)
+    expect(logged).not.toContain(old)
+    expect(logged).not.toContain('example.com')
+  })
+
+  it('answers 401 when signed out and writes nothing', async () => {
+    const res = await upload(undefined, PNG)
+    expect(res.status).toBe(401)
+    expect(media.objects.size).toBe(0)
+  })
+})
+
+describe('DELETE /api/me/face', () => {
+  it('removes the object and clears faceKey', async () => {
+    const me = await addUser('g-1')
+    const cookie = await cookieFor(me)
+    await upload(cookie, PNG)
+    const res = await call('DELETE', '/api/me/face', { cookie })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ user: { id: me.id, name: 'g-1', faceKey: null, onboarded: false, friendsCount: 0 } })
+    expect(media.objects.size).toBe(0)
+    expect((await row(me.id))!.faceKey).toBeNull()
+  })
+
+  it('answers 200 when there was no face', async () => {
+    const me = await addUser('g-1')
+    expect((await call('DELETE', '/api/me/face', { cookie: await cookieFor(me) })).status).toBe(200)
+  })
+
+  it('answers 401 when signed out', async () => {
+    expect((await call('DELETE', '/api/me/face')).status).toBe(401)
+  })
+})
+
+describe('GET /api/faces/:userId', () => {
+  /** Maya with a PNG face, and the version her face URL carries. */
+  async function mayaWithFace() {
+    const maya = await addUser('g-maya', 'Maya')
+    const res = await upload(await cookieFor(maya), PNG)
+    const { user } = (await res.json()) as { user: { faceKey: string } }
+    return { maya, version: user.faceKey }
+  }
+
+  const getFace = (userId: string, version: string, cookie?: string) => call('GET', `/api/faces/${userId}?v=${version}`, { cookie, origin: null })
+
+  it('serves the owner their face with the stored type and locked-down headers', async () => {
+    const { maya, version } = await mayaWithFace()
+    const res = await call('GET', `/api/faces/${maya.id}?v=${version}`, { cookie: await cookieFor(maya) })
+    expect(res.status).toBe(200)
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG)
+    expect(res.headers.get('Content-Type')).toBe('image/png')
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; sandbox")
+    expect(res.headers.get('Cache-Control')).toBe('private, max-age=31536000, immutable')
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(PAGES)
+    expect(res.headers.get('Access-Control-Allow-Credentials')).toBe('true')
+  })
+
+  it('serves an accepted friend', async () => {
+    const { maya, version } = await mayaWithFace()
+    const leo = await addUser('g-leo')
+    await befriend(leo, maya, 'accepted')
+    const res = await getFace(maya.id, version, await cookieFor(leo))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Type')).toBe('image/png')
+  })
+
+  it('answers 404 to a pending friend', async () => {
+    const { maya, version } = await mayaWithFace()
+    const leo = await addUser('g-leo')
+    await befriend(leo, maya, 'pending')
+    const res = await getFace(maya.id, version, await cookieFor(leo))
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'not_found' })
+  })
+
+  it('answers 404 to a stranger', async () => {
+    const { maya, version } = await mayaWithFace()
+    const res = await getFace(maya.id, version, await cookieFor(await addUser('g-leo')))
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'not_found' })
+  })
+
+  it('answers 404 when signed out', async () => {
+    const { maya, version } = await mayaWithFace()
+    for (const cookie of [undefined, `${SESSION_COOKIE}=stale`]) {
+      const res = await getFace(maya.id, version, cookie)
+      expect(res.status).toBe(404)
+      expect(await res.json()).toEqual({ error: 'not_found' })
+    }
+  })
+
+  it('answers 404 to the owner when they have no face', async () => {
+    const me = await addUser('g-1')
+    const res = await getFace(me.id, 'x', await cookieFor(me))
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'not_found' })
+  })
+
+  it('answers 404 for an unknown user', async () => {
+    const me = await addUser('g-1')
+    const res = await getFace(crypto.randomUUID(), 'x', await cookieFor(me))
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'not_found' })
   })
 })

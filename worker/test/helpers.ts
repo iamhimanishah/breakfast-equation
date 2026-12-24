@@ -41,6 +41,44 @@ export const post = (path: string, body: unknown, origin: string | null = PAGES)
     body: typeof body === 'string' ? body : JSON.stringify(body),
   })
 
+/** Bytes from ASCII strings and byte arrays, in order. */
+export const bytes = (...parts: (string | number[])[]) =>
+  new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)))
+
+/** The first bytes of a real PNG and a real lossless WebP: enough for the magic-byte check. */
+export const PNG = bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], [0, 0, 0, 13], 'IHDR')
+export const WEBP = bytes('RIFF', [0x24, 0, 0, 0], 'WEBPVP8L')
+
+/** An in-memory R2 bucket with the calls the Worker uses. Set failPut or failDelete to make those throw. */
+export function fakeR2() {
+  const objects = new Map<string, { data: Uint8Array; contentType: string | undefined }>()
+  const bucket = {
+    objects,
+    failPut: false,
+    failDelete: false,
+    async put(key: string, value: Uint8Array | ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }) {
+      if (bucket.failPut) throw new Error('R2 put failed')
+      objects.set(key, { data: new Uint8Array(value), contentType: options?.httpMetadata?.contentType })
+      return { key }
+    },
+    async get(key: string) {
+      const found = objects.get(key)
+      if (!found) return null
+      return {
+        key,
+        body: new Blob([found.data]).stream(),
+        arrayBuffer: async () => found.data.slice().buffer,
+        httpMetadata: { contentType: found.contentType },
+      }
+    },
+    async delete(key: string) {
+      if (bucket.failDelete) throw new Error('R2 delete failed')
+      objects.delete(key)
+    },
+  }
+  return bucket
+}
+
 /** An in-memory DurableObjectState with the storage calls the Worker uses. */
 export function memoryState() {
   const data = new Map<string, unknown>()
