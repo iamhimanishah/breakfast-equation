@@ -17,12 +17,12 @@ import {
   listOpenInvites,
   listRequests,
   removeFriendship,
-  requestFriendship,
   setFaceKey,
   setName,
   signUpWithInvite,
 } from '../src/social/db.ts'
 import { testD1 } from './d1.ts'
+import { requestFriendship } from './helpers.ts'
 
 let db: D1Database
 beforeEach(() => {

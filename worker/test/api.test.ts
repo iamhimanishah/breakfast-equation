@@ -2,11 +2,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import worker from '../src/index.ts'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
-import { acceptRequest, createUser, requestFriendship, type User } from '../src/social/db.ts'
+import { acceptRequest, createUser, type User } from '../src/social/db.ts'
 import { SESSION_COOKIE, SESSION_DAYS, startSession } from '../src/social/session.ts'
 import { testD1 } from './d1.ts'
 import { googleSigner } from './google-token.ts'
-import { bytes, fakeR2, PAGES, PNG, post, testEnv, WEBP } from './helpers.ts'
+import { bytes, fakeR2, PAGES, PNG, post, requestFriendship, testEnv, WEBP } from './helpers.ts'
 
 const DAY = 86_400_000
 const NOW = 1_800_000_000_000
@@ -207,20 +207,6 @@ describe('POST /api/session', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(first)
     expect(await count('users')).toBe(1)
-  })
-
-  it('just signs in an existing user who opens an invite, leaving it open and asking nobody', async () => {
-    const inviter = await owner()
-    const maya = await createUser(db, { googleSub: 'g-2', email: 'maya@example.com', name: 'Maya' }, NOW)
-    await addInvite('code-1', inviter.id)
-    await addInvite('own-code', maya.id)
-    for (const code of ['code-1', 'own-code']) {
-      const res = await signIn({ sub: 'g-2', email: 'maya@example.com' }, code)
-      expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ user: { id: maya.id, name: 'Maya', faceKey: null, onboarded: false, friendsCount: 0, requestCount: 0 } })
-    }
-    expect(await count('friendships')).toBe(0)
-    expect(await db.prepare('SELECT COUNT(*) AS n FROM invites WHERE used_at IS NULL').first()).toEqual({ n: 2 })
   })
 
   it("deletes that user's expired sessions and keeps live ones", async () => {
@@ -1118,6 +1104,97 @@ describe('POST /api/friends/:id/accept', () => {
       await expectNotFound(await call('POST', `/api/friends/${id}/accept`, { cookie }))
       await expectNotFound(await call('DELETE', `/api/friends/${id}`, { cookie }))
     }
+  })
+})
+
+describe('POST /api/session with an invite, for an existing account', () => {
+  const MAYA = { sub: 'g-2', email: 'maya@example.com', name: 'Maya' }
+  const maya = () => createUser(db, { googleSub: MAYA.sub, email: MAYA.email, name: 'Maya' }, NOW)
+  const openCount = async () => (await db.prepare('SELECT COUNT(*) AS n FROM invites WHERE used_at IS NULL').first<{ n: number }>())!.n
+  const friendships = () =>
+    db.prepare('SELECT user_a, user_b, status, requested_by FROM friendships').all().then((r) => r.results)
+
+  it('re-friends after a removal: the new link is spent and the inviter sees a request from the invitee', async () => {
+    const inviter = await owner()
+    const inviterCookie = await cookieFor(inviter)
+    const first = await makeInvite(inviterCookie)
+    const joined = await signIn(MAYA, first.code)
+    const { user } = (await joined.json()) as { user: { id: string } }
+    expect((await call('DELETE', `/api/friends/${user.id}`, { cookie: inviterCookie })).status).toBe(204)
+    expect(await count('friendships')).toBe(0)
+
+    const again = await makeInvite(inviterCookie)
+    const res = await signIn(MAYA, again.code)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ user: { id: user.id, requestCount: 0 } })
+    const [a, b] = [inviter.id, user.id].sort()
+    expect(await friendships()).toEqual([{ user_a: a, user_b: b, status: 'pending', requested_by: user.id }])
+    expect(await db.prepare('SELECT used_by, used_at FROM invites WHERE code = ?').bind(again.code).first()).toEqual({ used_by: user.id, used_at: NOW })
+    const list = await call('GET', '/api/friends', { cookie: inviterCookie })
+    expect(await list.json()).toMatchObject({ friends: [], requests: [{ id: user.id, name: 'Maya' }], invites: [] })
+  })
+
+  it.each([
+    ['an accepted friend', 'accepted'],
+    ['a pair with a pending request', 'pending'],
+  ] as const)('just signs in %s and leaves the link open', async (_who, status) => {
+    const inviter = await owner()
+    const me = await maya()
+    await befriend(me, inviter, status)
+    await addInvite('code-1', inviter.id)
+    const res = await signIn(MAYA, 'code-1')
+    expect(res.status).toBe(200)
+    expect(await friendships()).toEqual([expect.objectContaining({ status, requested_by: me.id })])
+    expect(await openCount()).toBe(1)
+  })
+
+  it('just signs in someone who opens their own link and leaves it open', async () => {
+    const me = await maya()
+    await addInvite('own-code', me.id)
+    const res = await signIn(MAYA, 'own-code')
+    expect(res.status).toBe(200)
+    expect(await count('friendships')).toBe(0)
+    expect(await openCount()).toBe(1)
+  })
+
+  it('signs in with an expired link and changes nothing', async () => {
+    const inviter = await owner()
+    await maya()
+    await addInvite('code-1', inviter.id, NOW - 14 * DAY)
+    const res = await signIn(MAYA, 'code-1')
+    expect(res.status).toBe(200)
+    expect(await count('friendships')).toBe(0)
+    expect(await db.prepare('SELECT used_by, used_at FROM invites').first()).toEqual({ used_by: null, used_at: null })
+  })
+
+  it('does not re-friend through the old link it already spent', async () => {
+    const inviter = await owner()
+    const me = await maya()
+    await addInvite('old', inviter.id, NOW - DAY)
+    await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(me.id, NOW - DAY).run()
+    expect((await signIn(MAYA, 'old')).status).toBe(200)
+    expect(await count('friendships')).toBe(0)
+  })
+
+  it('makes one request when the same account signs in twice at once with one link', async () => {
+    const inviter = await owner()
+    const me = await maya()
+    await addInvite('code-1', inviter.id)
+    const both = await Promise.all([signIn(MAYA, 'code-1'), signIn(MAYA, 'code-1')])
+    expect(both.map((res) => res.status)).toEqual([200, 200])
+    expect(await friendships()).toEqual([expect.objectContaining({ status: 'pending', requested_by: me.id })])
+    expect(await openCount()).toBe(0)
+  })
+
+  it('leaves the second link open when one account opens two links from one inviter at once', async () => {
+    const inviter = await owner()
+    await maya()
+    await addInvite('code-1', inviter.id)
+    await addInvite('code-2', inviter.id)
+    const both = await Promise.all([signIn(MAYA, 'code-1'), signIn(MAYA, 'code-2')])
+    expect(both.map((res) => res.status)).toEqual([200, 200])
+    expect(await count('friendships')).toBe(1)
+    expect(await openCount()).toBe(1)
   })
 })
 

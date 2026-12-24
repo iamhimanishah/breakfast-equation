@@ -29,6 +29,7 @@
 | Invite form | Name only; no email or phone is collected or stored |
 | Invite expiry | 14 days; the pending row shows days left and can be cancelled; an expired link says so |
 | Remove a friend | A confirm dialog first, then a quiet removal: no notice to them, and both lists and feeds drop each other |
+| Re-friending | An existing account that opens a new, open invite link from someone it has no friendship row with spends the link and sends that person a friend request, in one batch; a link from an existing friend, a pending pair, or your own link just signs you in and stays open |
 | Feed length | Newest 30, then "Show more" for the next 30 |
 | Feed refresh | Checks every 30 s while the page is visible; new items show a "New items" pill instead of jumping the list |
 | Request badge | Count badge on Friends in the sidebar and phone bar |
@@ -105,7 +106,7 @@ Task 1 adds these rows to the spec's decisions table. It also replaces the spec'
   - `removeFriendship(db, userId: string, otherId: string): Promise<boolean>`: deletes the pair's row in any status.
   - `signUpWithInvite(db, who: { googleSub; email; name }, code: string, now: number): Promise<User | null>`: one `db.batch`. The insert, the claim and the friendship each run only if the invite is open and unexpired (for example `INSERT ... SELECT ... WHERE EXISTS (...)`), so a failed claim inserts nothing. Returns the new user, or null when the code was not open.
   - `cleanName(raw: string): string`: the Google-name rule from Global Constraints.
-- `admit` in `api.ts` uses `signUpWithInvite`. It still keeps today's behavior: an existing account signs in as itself; the owner email needs no invite; and if the same Google account races two first sign-ins, the loser adopts the account the winner made.
+- `admit` in `api.ts` uses `signUpWithInvite`. It keeps: an existing account signs in as itself (and, per the Re-friending decision added in PR #39 review, spends a new link from someone it has no friendship with and sends them a request); the owner email needs no invite; and if the same Google account races two first sign-ins, the loser adopts the account the winner made.
 - An unknown code gives 403 `invite_needed`, as today. Add 403 `invite_expired` ("This invite has expired. Ask your friend for a new link.") for a code that exists but is expired or cancelled. A cancelled invite is deleted, so it answers `invite_needed`; that is accepted.
 
 - [ ] **Step 1: Write the failing tests:**

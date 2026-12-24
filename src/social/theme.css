@@ -739,6 +739,11 @@
   overflow: hidden;
 }
 
+/* The empty "Your friends" card keeps the .empty padding and spaces like a list. */
+.social-app .friends-empty {
+  margin: 0 0 28px;
+}
+
 .social-app .row {
   display: flex;
   flex-wrap: wrap;
@@ -875,7 +880,8 @@
   clip-path: inset(50%);
 }
 
-.social-app .friends-list + .friends-error:not(:empty) {
+.social-app .friends-list + .friends-error:not(:empty),
+.social-app .friends-empty + .friends-error:not(:empty) {
   margin: -20px 0 28px;
 }
 

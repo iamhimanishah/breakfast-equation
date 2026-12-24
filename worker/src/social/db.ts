@@ -142,16 +142,29 @@ export async function signUpWithInvite(
   return results[3]?.results[0] ?? null
 }
 
-/** One row per pair, smaller id first. Does nothing if the pair already has a row. */
-export async function requestFriendship(db: D1Database, from: string, to: string, now: number): Promise<void> {
-  const [a, b] = from < to ? [from, to] : [to, from]
-  await db
-    .prepare(
-      `INSERT INTO friendships (user_a, user_b, status, requested_by, created_at)
-       VALUES (?, ?, 'pending', ?, ?) ON CONFLICT (user_a, user_b) DO NOTHING`,
-    )
-    .bind(a, b, from, now)
-    .run()
+/**
+ * An existing user who opens someone else's open invite spends it and asks its owner to be friends,
+ * in one batch (one transaction), but only while the pair has no friendship row. The claim runs only
+ * then, and the request only for the invite this user spent at `now`, so a code that is not open, the
+ * user's own code, or a pair that already has a row writes nothing and leaves the invite as it was.
+ */
+export async function befriendWithInvite(db: D1Database, userId: string, code: string, now: number): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE invites SET used_by = ?, used_at = ?
+         WHERE code = ? AND used_at IS NULL AND expires_at > ? AND owner_id <> ?
+         AND NOT EXISTS (SELECT 1 FROM friendships WHERE user_a = min(invites.owner_id, ?) AND user_b = max(invites.owner_id, ?))`,
+      )
+      .bind(userId, now, code, now, userId, userId, userId),
+    db
+      .prepare(
+        `INSERT INTO friendships (user_a, user_b, status, requested_by, created_at)
+         SELECT min(owner_id, ?), max(owner_id, ?), 'pending', ?, ? FROM invites WHERE code = ? AND used_by = ? AND used_at = ?
+         ON CONFLICT (user_a, user_b) DO NOTHING`,
+      )
+      .bind(userId, userId, userId, now, code, userId, now),
+  ])
 }
 
 /** Accepted friendships only. False for a === b, which the table cannot hold. */

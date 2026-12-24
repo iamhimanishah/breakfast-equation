@@ -106,7 +106,10 @@ test('an invite with under a day left expires today', async () => {
 test('with no friends and no invites it shows the empty state and no Requests section', async () => {
   await mount(EMPTY)
   expect(screen.getByText('0 friends. Only friends can receive your recipes.')).toBeTruthy()
-  expect(screen.getByText('Invite a friend to start swapping breakfasts.')).toBeTruthy()
+  // Its own card, not a list: the list reset (padding 0) must not reach the empty state's padding.
+  const card = screen.getByText('Invite a friend to start swapping breakfasts.').closest('.card')!
+  expect(card.classList.contains('empty')).toBe(true)
+  expect(card.classList.contains('friends-list')).toBe(false)
   expect(screen.queryByRole('heading', { name: 'Requests' })).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Invites' })).toBeNull()
 })

@@ -157,6 +157,11 @@ describe('profile and face', () => {
     expect(JSON.parse(init.body as string)).toEqual({ name: 'Maya' })
   })
 
+  it('keeps the not_found code but shows the generic sentence, so only the Friends page words it', async () => {
+    reply(404, { error: 'not_found' })
+    await expect(setName('Maya')).rejects.toMatchObject({ code: 'not_found', message: SERVER })
+  })
+
   it('maps bad_name to its sentence', async () => {
     reply(400, { error: 'bad_name' })
     await expect(setName('')).rejects.toMatchObject({ code: 'bad_name', message: 'Use 1 to 40 characters.' })

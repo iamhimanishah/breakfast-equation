@@ -41,8 +41,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   invite_needed: 'You need an invite from a friend to join.',
   invite_expired: 'This invite has expired. Ask your friend for a new link.',
   too_many_invites: 'You have 20 open invites. Cancel one to make another.',
-  // A friend or invite that changed elsewhere (declined, removed, used) since the list loaded.
-  not_found: 'That changed in the meantime. The list is up to date now.',
+  // The Friends page shows its own sentence for this; anywhere else it is a plain server error.
+  not_found: SERVER,
   bad_token: "That sign-in didn't work. Try again.",
   unavailable: 'Sign-in is unavailable right now. Try again in a minute.',
   // Never shown: getMe turns this into null.

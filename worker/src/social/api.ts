@@ -6,6 +6,7 @@ import {
   acceptRequest,
   addFeedItem,
   areFriends,
+  befriendWithInvite,
   cancelInvite,
   countFriends,
   countRequests,
@@ -181,13 +182,17 @@ async function signIn(
 }
 
 /**
- * An existing user is signed in as they are, even from an invite link (the invite stays open).
+ * An existing user is signed in as they are. From someone else's open invite, with no friendship row
+ * for the pair, they also spend it and ask its owner to be friends; otherwise the invite stays open.
  * A new user needs to be the owner or hold an open invite, which they spend and which asks its owner to be friends.
  * The Google name is cleaned before it is stored.
  */
 async function admit(env: Env, who: { googleSub: string; email: string; name: string }, invite: string | undefined, now: number): Promise<User | null> {
   const existing = await findUserByGoogleSub(env.DB, who.googleSub)
-  if (existing) return existing
+  if (existing) {
+    if (invite) await befriendWithInvite(env.DB, existing.id, invite, now)
+    return existing
+  }
   const fresh = { ...who, name: cleanName(who.name) }
   const owner = env.OWNER_EMAIL?.trim().toLowerCase()
   if (owner && who.email.toLowerCase() === owner) return adoptOnRace(env.DB, who.googleSub, () => createUser(env.DB, fresh, now))
