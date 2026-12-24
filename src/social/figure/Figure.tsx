@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { BlueberryHead } from '../Mascot.tsx'
 import { ACTION_DRAWINGS, INK, isAction } from './actions.ts'
 import './figure.css'
@@ -49,9 +49,11 @@ type Props = {
   label?: string
   /** Hold the key pose, as with reduced motion. */
   still?: boolean
+  /** Added to the figure's box, so a parent's CSS can size it. */
+  className?: string
 }
 
-export default function Figure({ action, head, size = 216, label, still: forceStill }: Props) {
+export default function Figure({ action, head, size = 216, label, still: forceStill, className }: Props) {
   const name = isAction(action) ? action : 'wave'
   const { r, l = [20, 20], dur = 1.6, held, props = '', css = '', still, stillCss = '' } = ACTION_DRAWINGS[name]
   const prefersReduced = usePrefersReducedMotion()
@@ -68,8 +70,9 @@ export default function Figure({ action, head, size = 216, label, still: forceSt
 
   return (
     <div
-      className="fig"
-      style={{ width: size, height: size }}
+      className={className ? `fig ${className}` : 'fig'}
+      // A variable, not width and height, so CSS can size the figure without !important.
+      style={{ '--fig-size': `${size}px` } as CSSProperties}
       role={label ? 'img' : undefined}
       aria-label={label || undefined}
       aria-hidden={label ? undefined : true}

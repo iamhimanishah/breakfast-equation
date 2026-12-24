@@ -67,7 +67,7 @@ test('Profile shows the person name', () => {
   mount('/profile')
   expect(screen.getByRole('heading', { level: 1, name: 'Profile' })).toBeTruthy()
   expect(screen.getAllByText('Maya').length).toBeGreaterThan(0)
-  expect(screen.getByText("Your chef shows up here once you've taken your face photo.")).toBeTruthy()
+  expect(screen.getByRole('img', { name: 'Maya waving' })).toBeTruthy()
 })
 
 test('the Inbox badge is hidden while the count is 0', () => {

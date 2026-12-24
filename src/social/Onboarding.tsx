@@ -1,16 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { ApiError, faceUrl, finishOnboarding, uploadFace } from './api.ts'
+import { faceUrl, finishOnboarding, messageOf, uploadFace } from './api.ts'
 import { useAuth } from './auth-context.ts'
 import FaceStep from './face/FaceStep.tsx'
 import Figure from './figure/Figure.tsx'
-
-const MAX_NAME = 40
-const FALLBACK = 'Something went wrong on our side. Try again.'
-const BAD_NAME = 'Use 1 to 40 characters.'
+import { checkName, MAX_NAME } from './name.ts'
 
 type Step = 'face' | 'saving' | 'name'
-
-const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : FALLBACK)
 
 /** First sign-in: the face (or skip), then the name, then the Feed. Shown at /setup. */
 export default function Onboarding() {
@@ -43,10 +38,7 @@ export default function Onboarding() {
 
   // The head on the waving figure: the face just taken, else the stored one, else the blueberry.
   const head = face?.url ?? (me.faceKey ? faceUrl(me.id, me.faceKey) : null)
-  const trimmed = name.trim()
-  // Counted as the server counts: String.length after trimming.
-  const valid = trimmed.length >= 1 && trimmed.length <= MAX_NAME
-  const nameMessage = valid || name === '' ? '' : BAD_NAME
+  const { trimmed, valid, message: nameMessage } = checkName(name)
 
   async function save(blob: Blob) {
     setStep('saving')
@@ -102,7 +94,7 @@ export default function Onboarding() {
             Looking good?
           </h1>
           <div className="card onboard-figure">
-            <Figure action="wave" head={head} size={380} label="You, waving" />
+            <Figure action="wave" head={head} size={380} label="You, waving" className="fig-fit" />
           </div>
           {busy && (
             <p className="onboard-status" role="status">

@@ -208,7 +208,15 @@ test('an unlabelled figure is hidden from assistive tech', () => {
 })
 
 test('size defaults to 216', () => {
-  expect((draw('wave').firstElementChild as HTMLElement).style.width).toBe('216px')
-  const small = render(<Figure action="wave" head={null} size={96} />).container
-  expect((small.firstElementChild as HTMLElement).style.height).toBe('96px')
+  const size = (el: Element) => (el as HTMLElement).style.getPropertyValue('--fig-size')
+  expect(size(draw('wave').firstElementChild!)).toBe('216px')
+  expect(size(render(<Figure action="wave" head={null} size={96} />).container.firstElementChild!)).toBe('96px')
+})
+
+test('the size stays overridable from CSS, through className', () => {
+  const figure = render(<Figure action="wave" head={null} className="fig-fit" />).container
+    .firstElementChild as HTMLElement
+  expect(figure.className).toBe('fig fig-fit')
+  expect(figure.style.width).toBe('')
+  expect(figure.style.height).toBe('')
 })

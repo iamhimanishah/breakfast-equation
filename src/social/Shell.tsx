@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
+import { faceUrl } from './api.ts'
 import { useAuth } from './auth-context.ts'
+import Head from './Head.tsx'
 import Mascot from './Mascot.tsx'
 
 // Icons from the prototype. Decorative: every nav item also has a text label.
@@ -23,7 +25,8 @@ function Icon({ children }: { children: ReactNode }) {
   )
 }
 
-type Item = { to: string; label: string; short?: string; icon: ReactNode }
+/** No icon means the person's own head. */
+type Item = { to: string; label: string; short?: string; icon?: ReactNode }
 
 const ITEMS: Item[] = [
   {
@@ -68,7 +71,7 @@ const ITEMS: Item[] = [
       </Icon>
     ),
   },
-  { to: '/profile', label: 'Profile', icon: <Mascot size={22} /> },
+  { to: '/profile', label: 'Profile' },
 ]
 
 /** The sidebar (a top bar and bottom tab bar under 760 px) around the current page. */
@@ -79,6 +82,8 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
   const { pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)
   const shownPath = useRef(pathname)
+  // A new face has a new faceKey, so a new URL, and shows at once.
+  const head = me?.faceKey ? faceUrl(me.id, me.faceKey) : null
 
   // Put the tab title back when the shell goes away (sign out).
   useEffect(() => {
@@ -125,7 +130,7 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
               end={item.to === '/'}
               className={({ isActive }) => (isActive ? 'nav nav-on' : 'nav')}
             >
-              <span className="nav-icon">{item.icon}</span>
+              <span className="nav-icon">{item.icon ?? <Head src={head} size={22} />}</span>
               {item.short ? (
                 <>
                   <span className="nav-label-full">{item.label}</span>
@@ -146,7 +151,7 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
         </nav>
         <div className="shell-account">
           <div className="shell-me">
-            <Mascot size={36} />
+            <Head src={head} size={36} />
             <span className="shell-me-name">{me?.name}</span>
           </div>
           <button type="button" className="btn btn-quiet btn-sm" onClick={onSignOut} disabled={signingOut}>

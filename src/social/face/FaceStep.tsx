@@ -121,7 +121,7 @@ export default function FaceStep({ onDone, skippable, doneLabel }: Props) {
       {view.kind === 'preview' && (
         <>
           <div className="card onboard-figure">
-            <Figure action="wave" head={view.url} size={380} label="You, waving" />
+            <Figure action="wave" head={view.url} size={380} label="You, waving" className="fig-fit" />
           </div>
           <div className="onboard-actions">
             <button type="button" className="btn btn-secondary btn-wide" onClick={() => setView({ kind: 'camera' })}>

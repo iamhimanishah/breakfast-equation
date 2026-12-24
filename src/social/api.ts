@@ -39,6 +39,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The sentence to show for anything a call threw. */
+export const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : SERVER)
+
 type Method = 'GET' | 'POST' | 'DELETE'
 
 /** The parsed reply, or undefined for a 204. A body is sent as JSON. */

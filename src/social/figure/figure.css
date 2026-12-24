@@ -1,6 +1,8 @@
 .social-app .fig {
   position: relative;
   flex: none;
+  width: var(--fig-size);
+  height: var(--fig-size);
 }
 
 .social-app .fig-body {
