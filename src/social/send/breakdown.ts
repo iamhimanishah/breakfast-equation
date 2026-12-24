@@ -78,59 +78,88 @@ export const EXAMPLE = {
 }
 
 const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*:?$/i
-const HEADING = /^(?:ingredients|method|directions|instructions|steps|preparation)\s*:?$/i
-// A line starting with one of these is an instruction. Separate from the action keywords, which
-// include food words.
+const INGREDIENTS_HEADING = /^ingredients\s*:?$/i
+// A line opening with one of these is an instruction. Separate from the action keywords, which
+// include food words. "meanwhile" is no verb, but it opens a method line all the same.
 const COOKING_VERBS = new Set(
   ('add assemble bake beat blend boil brush chill chop combine cook cool cover crack cut dice drain drizzle flip ' +
     'fold fry garnish grate grill halve heat knead layer leave let mash melt microwave mix peel place poach pour ' +
     'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
-    'sprinkle squeeze steam stir toast top toss transfer wash warm whisk').split(' '),
+    'sprinkle squeeze steam stir toast top toss transfer wash warm whisk ' +
+    'bring discard divide dust fill finish grease line marinate meanwhile press reduce refrigerate return sear ' +
+    'shake sift spray strain sweeten thicken turn wrap').split(' '),
 )
-// "1.", "1)", a bullet or dash, or "Step 4". "1.5 cups" is not a marker.
-const MARKER = /^(?:step\s*\d+\s*[.:]?|\d+[.)]|[-*•·–])\s+/i
-const STEP_LABEL = /^step\s*\d+\s*[.:]?$/i
+// List markers: "1." "2)" "3:" (also right before a letter, "1.Boil"), "4 - " (but "1 - 2 cups" is
+// a range), "Step 5" alone or with any of those, or a bullet: - * • · or an en or em dash.
+// "1.5 cups" is not a marker.
+const MARKER =
+  /^(?:\d+(?:[.):](?:\s+|(?=\p{L}))|\s+[-\u2013\u2014]\s+(?=[^\s\d]))|step\s*\d+(?:\s*[-\u2013\u2014.):](?:\s+|(?=\p{L}))|\s+)|[-*•·\u2013\u2014]\s+)/iu
+// "Step 2" alone on a line is the marker of the next line.
+const STEP_LABEL = /^step\s*\d+\s*[-\u2013\u2014.):]?$/i
 const STARTS_WITH_AMOUNT = /^[\d½¼¾⅓⅔⅛]/
-// "20 minutes" at the start of a wrapped line is not an ingredient row.
-const NOT_FOOD = /^(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|degrees?)\b/i
+// A line naming a time unit (or degrees) anywhere is never a row: "2 more minutes on low heat".
+const NEVER_ROW = /(?<![a-z])(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|overnight|degrees?)\b/i
+// A period after these ("1 Tbsp. oil", "approx. 2 cups") does not end a sentence.
+const ABBREVIATION = /\b(tbsps?|tsps?|tbs|oz|lbs?|c|pt|qt|pkg|approx|fl|st|dr|mrs?|ms|no)\./gi
 // Servings, yield and time lines. They aren't instructions. parse.ts's time pattern isn't used
 // here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
-  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep|cook|total)(?:\s+time\s*(?::|(?:about\s+)?\d)|\s*:\s*(?:about\s+)?\d))/i
+  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d)/i
 
-function isMetadata(line: string): boolean {
-  if (STEP_LABEL.test(line)) return true
-  const bare = line.replace(MARKER, '')
+function isMetadata(content: string): boolean {
   // A line that goes on to another sentence may hold a step, so keep it.
-  return METADATA.test(bare) && !/[.!?]\s+\S/.test(bare)
+  return METADATA.test(content) && !/[.!?]\s+\S/.test(content)
 }
 
-const startsWithVerb = (bare: string) => COOKING_VERBS.has(/^[a-z]+/i.exec(bare)?.[0].toLowerCase() ?? '')
+const isVerb = (word?: string) => COOKING_VERBS.has(word?.toLowerCase() ?? '')
 
-/** Whether a line is an ingredient row, which is not a step. In doubt it is not. */
-function isIngredient(line: string): boolean {
-  const marker = MARKER.exec(line)?.[0] ?? ''
-  const bare = line.slice(marker.length)
-  if (/^step/i.test(marker) || startsWithVerb(bare)) return false
-  const numbered = /^\d/.test(marker)
-  if (numbered && !STARTS_WITH_AMOUNT.test(bare)) return false
-  // A sentence isn't a row. A number marker's own period doesn't make one.
-  const sentence = numbered ? bare : line
-  if (/[.!?]$/.test(sentence) || /[.!?]\s+[A-Z]/.test(sentence)) return false
-  const { amount, name, notes } = parseLine(bare)
-  if (NOT_FOOD.test(name)) return false
+/** Opens with a cooking verb, also right after a number ("2 Bring the water to a boil"), unless
+ * parse.ts reads that word as a unit ("1 slice bread"). */
+function opensWithVerb(content: string): boolean {
+  if (isVerb(/^[a-z]+/i.exec(content)?.[0])) return true
+  return isVerb(/^[\d½¼¾⅓⅔⅛]\S*\s+([a-z]+)/i.exec(content)?.[1]) && parseLine(content).unit === ''
+}
+
+/** Ends or holds a sentence, as "Boil it." or "Boil it. Drain" do. "1 Tbsp. oil" does neither. */
+function hasSentence(content: string): boolean {
+  const text = content.replace(ABBREVIATION, '$1')
+  return /[.!?]["')\]]*$/.test(text) || /[.!?]\s+\S/.test(text)
+}
+
+/** parse.ts finds an amount or "to taste" and a short name. After a number marker the amount
+ * comes first: "1. 2 eggs" is a row, "3. sea salt" is not. */
+function isAmountRow(marker: string, content: string): boolean {
+  if (/^\d/.test(marker) && !STARTS_WITH_AMOUNT.test(content)) return false
+  const { amount, name, notes } = parseLine(content)
   return (amount !== undefined || notes.includes('to taste')) && name.split(' ').length <= 6
 }
 
-function isInstruction(line: string): boolean {
-  const bare = line.replace(MARKER, '')
-  return /[.!?]["')\]]*$/.test(bare) || /[.!?]\s+\S/.test(bare) || startsWithVerb(bare)
+type Line = {
+  /** The text without its list marker. */
+  content: string
+  /** Has a list marker or a "Step N" line above, so it never continues the line before it. */
+  marked: boolean
+  /** A "Step N" marker, an opening cooking verb, or a sentence. */
+  instruction: boolean
+  /** Neither an instruction nor naming a time: under an Ingredients heading, a row. */
+  mayBeRow: boolean
+  /** Also reads as an amount row, so it is a row anywhere before the method starts. */
+  row: boolean
+}
+
+function readLine(text: string, stepAbove: boolean): Line {
+  const marker = MARKER.exec(text)?.[0] ?? ''
+  const content = text.slice(marker.length)
+  const instruction = stepAbove || /^step/i.test(marker) || opensWithVerb(content) || hasSentence(content)
+  const mayBeRow = !instruction && !NEVER_ROW.test(content)
+  const row = mayBeRow && isAmountRow(marker, content)
+  return { content, marked: stepAbove || marker !== '', instruction, mayBeRow, row }
 }
 
 /** Rejoins wrapped lines: a line that starts in lowercase, has no list marker and isn't an
  * ingredient row continues the one before it, unless that one ended its sentence. A null is a
  * gap that nothing joins across. */
-function unwrap(lines: (string | null)[]): string[] {
+function unwrap(lines: (Line | null)[]): string[] {
   const out: string[] = []
   let open = false
   for (const line of lines) {
@@ -138,29 +167,55 @@ function unwrap(lines: (string | null)[]): string[] {
       open = false
       continue
     }
-    if (open && /^\p{Ll}/u.test(line) && !MARKER.test(line) && !isIngredient(line)) out[out.length - 1] += ` ${line}`
-    else out.push(line)
-    open = !/[.!?]["')\]]*$/.test(line)
+    if (open && /^\p{Ll}/u.test(line.content) && !line.marked && !line.row) out[out.length - 1] += ` ${line.content}`
+    else out.push(line.content)
+    open = !/[.!?]["')\]]*$/.test(line.content)
   }
   return out
 }
 
-/** The lines that make up the method. None means the text has no instructions. Blank lines
- * are gaps. */
-function methodLines(lines: string[]): string[] {
-  if (lines.some((l) => METHOD_HEADING.test(l))) {
-    // Every method section, each running to the next heading.
-    let inMethod = false
-    return unwrap(
-      lines.flatMap((l) => {
-        if (!HEADING.test(l)) return inMethod ? [l || null] : []
-        inMethod = METHOD_HEADING.test(l)
-        return [null]
-      }),
-    )
+/** The method lines in order, with null for a gap. With a method heading, the lines under every
+ * method heading. Without one, every line that isn't an ingredient row, and none at all if no
+ * line reads as an instruction. Metadata, "Step N" lines and a title line that isn't an
+ * instruction are left out. */
+function methodLines(lines: string[], title?: string): (Line | null)[] {
+  const titled = title?.trim().toLowerCase()
+  const titleAt = titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
+  const headed = lines.some((l) => METHOD_HEADING.test(l))
+  // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
+  // rows are left out. method: every line counts.
+  let section: 'intro' | 'ingredients' | 'free' | 'method' = headed ? 'intro' : 'free'
+  let stepAbove = false
+  let hasMethod = headed
+  const out: (Line | null)[] = []
+  for (const [i, text] of lines.entries()) {
+    if (!text || METHOD_HEADING.test(text) || INGREDIENTS_HEADING.test(text)) {
+      if (text) section = METHOD_HEADING.test(text) ? 'method' : 'ingredients'
+      // Without a method heading, a blank line ends an Ingredients block.
+      else if (!headed && section === 'ingredients') section = 'free'
+      out.push(null)
+      continue
+    }
+    if (STEP_LABEL.test(text)) {
+      stepAbove = true
+      continue
+    }
+    const line = readLine(text, stepAbove)
+    stepAbove = false
+    const isTitle = i === titleAt
+    if (isMetadata(line.content) || (isTitle && !line.instruction)) continue
+    // That block also ends at the first line that can't be a row.
+    if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
+    const kept = section === 'method' || (section === 'free' && !line.row)
+    out.push(kept ? line : null)
+    // The first instruction starts the method, and no line after it is a row. A title alone
+    // doesn't make a method.
+    if (kept && section === 'free' && line.instruction && !isTitle) {
+      section = 'method'
+      hasMethod = true
+    }
   }
-  const candidates = lines.map((l) => (!l || HEADING.test(l) || isIngredient(l) ? null : l))
-  return candidates.some((l) => l !== null && isInstruction(l)) ? unwrap(candidates) : []
+  return hasMethod ? out : []
 }
 
 /** Splits text over 200 characters at punctuation, else before "and" or "then". A piece with
@@ -196,10 +251,8 @@ export function breakDown(text: string, title?: string): DraftStep[] {
   if (!whole) return []
 
   const lines = whole.split('\n').map((l) => l.trim())
-  // A first line repeating the title isn't a step, unless it reads as one.
-  if (lines[0].toLowerCase() === title?.trim().toLowerCase() && !isInstruction(lines[0])) lines.shift()
-  const sentences = methodLines(lines.filter((l) => !isMetadata(l)))
-    .flatMap((line) => line.replace(MARKER, '').split(/(?<=[.!?])\s+/))
+  const sentences = unwrap(methodLines(lines, title))
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
     .map((s) => s.replace(/[.!\s]+$/, ''))
     .filter((s) => /[\p{L}\p{N}]/u.test(s))
 

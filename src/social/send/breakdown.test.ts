@@ -74,8 +74,8 @@ describe('breakDown', () => {
     expect(texts('- 2 eggs\n- salt\n\nBeat the eggs. Cook them.')).toEqual(['salt', 'Beat the eggs', 'Cook them'])
   })
 
-  it('leaves out rows with an amount or to taste', () => {
-    expect(texts('Ingredients\nsourdough\nsalt to taste\nToast it.')).toEqual(['sourdough', 'Toast it'])
+  it('leaves out every line under an Ingredients heading until the method starts', () => {
+    expect(texts('Ingredients\nsourdough\nsalt to taste\nToast it.')).toEqual(['Toast it'])
   })
 
   it('keeps a sentence that starts with an amount', () => {
@@ -132,6 +132,10 @@ describe('breakDown', () => {
     'Cook time: 5 minutes',
     'TOTAL TIME 15 mins.',
     '- Prep time: about 10 min',
+    'Cooking time: 20 min',
+    'Preparation time: 15 minutes',
+    'Prep time',
+    'Ready in 30 minutes',
   ])('skips the metadata line "%s"', (line) => {
     expect(texts(`${line}\nToast the bread.`)).toEqual(['Toast the bread'])
     expect(texts(`Method\n${line}\nToast the bread.`)).toEqual(['Toast the bread'])
@@ -285,5 +289,243 @@ describe('breakDown', () => {
   it('adds no filler', () => {
     const text = 'Toast the bread.'
     expect(breakDown(text)).toEqual([{ text: 'Toast the bread', action: 'toast' }])
+  })
+})
+
+describe('breakDown keeps method text', () => {
+  it.each([
+    ['1: Boil the water\n2: Add the rice.\n3: Simmer 15 min', ['Boil the water', 'Add the rice', 'Simmer 15 min']],
+    ['Boil the pasta.\n3:  drain\nServe it.', ['Boil the pasta', 'drain', 'Serve it']],
+    ['2 - Melt the butter\n3 - Pour in the eggs', ['Melt the butter', 'Pour in the eggs']],
+    ['1.Boil the pasta\n2.Drain\n3.Serve', ['Boil the pasta', 'Drain', 'Serve']],
+    [
+      '1. Boil the pasta\n2. 5 more minutes then drain\n3. 180C for 20 minutes',
+      ['Boil the pasta', '5 more minutes then drain', '180C for 20 minutes'],
+    ],
+    ['Step 1 - Boil the pasta\nStep 2 - Drain it\nStep 3 - Serve', ['Boil the pasta', 'Drain it', 'Serve']],
+    ['Step 1) Boil the pasta\nstep 2. Drain it\nSTEP 3 Serve', ['Boil the pasta', 'Drain it', 'Serve']],
+    ['1 \u2013 Melt the butter\n2 \u2014 Pour in the eggs', ['Melt the butter', 'Pour in the eggs']],
+    ['\u2014 Boil water\n\u2014 Drain the pasta', ['Boil water', 'Drain the pasta']],
+  ])('reads the markers in %j', (text, expected) => {
+    expect(texts(text)).toEqual(expected)
+  })
+
+  it.each(['A few minutes later flip it', '2 more minutes on low heat', '5 more minutes, then serve', '375F for 12 minutes'])(
+    'keeps the timing line "%s"',
+    (line) => {
+      expect(texts(`Boil the pasta.\n${line}\nServe it.`)).toEqual(['Boil the pasta', line, 'Serve it'])
+    },
+  )
+
+  it('makes a lone "Step N" line the marker of the next line', () => {
+    expect(texts('Method\nStep 1\nHeat the pan.\nStep 2\n2 more minutes, stirring')).toEqual([
+      'Heat the pan',
+      '2 more minutes, stirring',
+    ])
+    expect(texts('Step 1)\n\nHeat the pan and\nStep 2:\nadd the oil')).toEqual(['Heat the pan and', 'add the oil'])
+  })
+
+  it('reads no row after the first instruction', () => {
+    expect(texts('Whisk the eggs.\nOne at a time, add the yolks\n2 tbsp of the sauce over each')).toEqual([
+      'Whisk the eggs',
+      'One at a time, add the yolks',
+      '2 tbsp of the sauce over each',
+    ])
+  })
+
+  it('finds a method line that starts with a bare number', () => {
+    expect(texts('Rice\n1 cup rice\n1 tsp. Salt\n1 Rinse the rice\n2 Bring the water to a boil')).toEqual([
+      'Rice',
+      '1 Rinse the rice',
+      '2 Bring the water to a boil',
+    ])
+  })
+
+  it('ends an Ingredients block at a blank line', () => {
+    expect(texts('Ingredients\n2 eggs\n1 cup milk\n\nWhisk the eggs and milk.\nFry in butter.')).toEqual([
+      'Whisk the eggs and milk',
+      'Fry in butter',
+    ])
+  })
+
+  it('treats "Meanwhile" and the added verbs as method openers', () => {
+    expect(texts('Rice\n1 cup rice\nMeanwhile, boil the water\nStrain the rice')).toEqual([
+      'Rice',
+      'Meanwhile, boil the water',
+      'Strain the rice',
+    ])
+  })
+
+  it('skips cooking and preparation time lines', () => {
+    expect(texts('Pancakes\nCooking time: 20 min\nPreparation time: 15 minutes\nMix the batter.\nFry.')).toEqual([
+      'Pancakes',
+      'Mix the batter',
+      'Fry',
+    ])
+  })
+
+  it.each([
+    '1 Tbsp. Olive Oil\n2 Cups Flour\n1 Tsp. Salt',
+    '1 - 2 cups flour\n1 tsp salt',
+    '2 eggs\n1 slice bread\n1 scoop protein powder',
+    'Overnight oats\n1/2 cup oats\n1/2 cup milk',
+    '1 lb. potatoes\n2 oz. butter\napprox. 1 c. milk',
+  ])('keeps the ingredient-only paste %j whole', (paste) => {
+    expect(texts(` ${paste}\n`)).toEqual([paste])
+  })
+
+  it('keeps an ingredient paste whole when its title line reads as an instruction', () => {
+    const paste = 'Roast chicken\n1 whole chicken\n2 tbsp oil\nsalt to taste'
+    expect(texts(` ${paste}\n`, 'Roast chicken')).toEqual([paste])
+  })
+
+  it('drops the first line equal to the title, wherever it is', () => {
+    expect(texts('Serves 2\nPancakes\n2 eggs\nFry them.', 'pancakes')).toEqual(['Fry them'])
+  })
+})
+
+describe('breakDown on generated pastes', () => {
+  // mulberry32: a small seeded PRNG, so a failing paste replays exactly.
+  const SEED = 20261224
+  function seeded(seed: number) {
+    let s = seed
+    const rand = () => {
+      s = (s + 0x6d2b79f5) | 0
+      let t = Math.imul(s ^ (s >>> 15), 1 | s)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    return {
+      pick: <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)],
+      chance: (p: number) => rand() < p,
+      count: (min: number, max: number) => min + Math.floor(rand() * (max - min + 1)),
+    }
+  }
+  type Gen = ReturnType<typeof seeded>
+
+  const lower = (s: string) => words(s.toLowerCase())
+  const hasRun = (hay: string[], run: string[]) => hay.some((_, i) => run.every((w, j) => hay[i + j] === w))
+
+  // "Slice" and "Scoop" are left out: parse.ts reads them as units after a bare number.
+  const VERBS = [
+    'Boil', 'Whisk', 'Bring', 'Stir', 'Fry', 'Bake', 'Add', 'Drain', 'Season', 'Pour', 'Fold', 'Simmer', 'Toast',
+    'Spread', 'Chop', 'Mash', 'Flip', 'Heat', 'Melt', 'Rinse', 'Cover', 'Strain', 'Sear', 'Return', 'Reduce',
+    'Grease', 'Press', 'Turn', 'Serve', 'Sift', 'Dust', 'Divide', 'Wrap', 'Finish', 'Line', 'Fill', 'Shake', 'Spray',
+    'Marinate', 'Refrigerate', 'Discard', 'Sweeten', 'Thicken', 'Meanwhile, stir',
+  ]
+  const OBJECTS = ['the pasta', 'the eggs', 'the water', 'the rice', 'the butter', 'the batter', 'the sauce', 'it', 'a tray']
+  const TAILS = ['', ' until golden', ' for 5 minutes', ' over medium heat', ' with 2 tbsp of oil', ', then rest it', ' and set aside']
+  const TIMINGS = [
+    '2 more minutes on low heat', '5 more minutes, then serve', '375F for 12 minutes', '180C for 20 minutes',
+    'A few minutes later flip it', 'After 30 seconds, stir it', '1 hour later, check it', 'Overnight in the fridge',
+    '10 mins more', 'Another 2 hrs on low', '45 secs on high',
+  ]
+  const NUMBER_MARKERS = ['. ', ') ', ': ', ' - ', ' \u2013 ', ' \u2014 ', '.', ')', ':', ':  ']
+  const BULLETS = ['-', '*', '•', '·', '\u2013', '\u2014']
+  const STEP_MARKERS = [': ', '. ', ' - ', ') ', ' ', ':']
+  const STEP_WORDS = ['Step', 'step', 'STEP']
+  const METHOD_HEADINGS = ['Method', 'Directions:', 'Instructions', 'STEPS', 'Preparation', 'method:']
+  const TITLES = ['Pancakes', 'Oat bowl', 'Overnight oats', 'Berry smoothie', 'Banana bread', 'Fried rice']
+  const METADATA_LINES = [
+    'Serves 4', 'Prep time: 10 min', 'Cooking time: 20 min', 'Ready in 30 minutes', 'Makes 12', 'Yield: 2 bowls',
+    'Total time 25 mins', 'Preparation time: 15 minutes',
+  ]
+  const AMOUNTS = ['1', '2', '3', '1/2', '½', '1 1/2', '1 ½', '250', '1-2', '1 - 2', '0.5']
+  const UNITS = [
+    'cup', 'cups', 'tbsp', 'Tbsp.', 'tsp', 'tsp.', 'g', 'oz', 'oz.', 'lb', 'lbs.', 'ml', 'pinch', 'slice', 'slices',
+    'clove', 'handful', 'scoop', 'packet', 'pkg.', 'fl. oz.', 'c.', 'qt.', 'pt.',
+  ]
+  const FOODS = [
+    'flour', 'milk', 'sugar', 'rolled oats', 'butter', 'olive oil', 'salt', 'honey', 'Greek yogurt', 'blueberries',
+    'baking powder', 'cinnamon', 'peanut butter', 'chia seeds', 'protein powder', 'garlic', 'bread', 'maple syrup',
+  ]
+  const OTHER_ROWS = ['salt to taste', 'pepper, to taste', '2 eggs', '1 banana', '3 apples']
+
+  function ingredientRow(g: Gen): string {
+    const row = g.chance(0.85) ? `${g.pick(AMOUNTS)} ${g.pick(UNITS)} ${g.pick(FOODS)}` : g.pick(OTHER_ROWS)
+    return g.chance(0.2) ? row.replace(/\b[a-z]/g, (c) => c.toUpperCase()) : row
+  }
+
+  function methodLine(g: Gen): string {
+    let line = g.chance(0.7) ? `${g.pick(VERBS)} ${g.pick(OBJECTS)}${g.pick(TAILS)}` : g.pick(TIMINGS)
+    if (g.chance(0.15)) line = line[0].toLowerCase() + line.slice(1)
+    return g.chance(0.5) ? `${line}.` : line
+  }
+
+  function methodBlock(g: Gen, method: string[]): string[] {
+    const style = g.pick(['numbered', 'bulleted', 'step', 'label', 'bare', 'lines', 'prose'])
+    if (style === 'numbered') return method.map((m, i) => `${i + 1}${g.pick(NUMBER_MARKERS)}${m}`)
+    if (style === 'bulleted') return method.map((m) => `${g.pick(BULLETS)} ${m}`)
+    if (style === 'step') return method.map((m, i) => `${g.pick(STEP_WORDS)} ${i + 1}${g.pick(STEP_MARKERS)}${m}`)
+    if (style === 'label') {
+      return method.flatMap((m, i) => [
+        `${g.pick(STEP_WORDS)} ${i + 1}${g.pick(['', ':', '.', ')'])}`,
+        ...(g.chance(0.3) ? [''] : []),
+        m,
+      ])
+    }
+    if (style === 'bare') return method.map((m, i) => `${i + 1} ${m}`)
+    if (style === 'lines') return method
+    return [method.map((m) => (m.endsWith('.') ? m : `${m}.`)).join(' ')]
+  }
+
+  function recipe(g: Gen) {
+    const method = Array.from({ length: g.count(1, 15) }, () => methodLine(g))
+    const rows = Array.from({ length: g.count(0, 6) }, () => ingredientRow(g))
+    const top = g.chance(0.5) ? [g.pick(TITLES)] : []
+    const title = top.length && g.chance(0.5) ? top[0] : undefined
+    if (g.chance(0.3)) top.push(g.pick(METADATA_LINES))
+    const gap = g.chance(0.5) ? [''] : []
+    const before = g.pick([
+      [],
+      [...rows, ...gap],
+      ['Ingredients', ...rows, ...gap],
+      ['Ingredients', ...rows, '', g.pick(METHOD_HEADINGS)],
+    ])
+    return { text: [...top, ...before, ...methodBlock(g, method)].join('\n'), title, method }
+  }
+
+  function ingredientPaste(g: Gen) {
+    const titleLine = g.pick([undefined, undefined, g.pick(TITLES), 'Roast chicken', 'Toast with jam'])
+    const heading = g.chance(0.4) ? [g.pick(['Ingredients', 'Ingredients:', 'INGREDIENTS'])] : []
+    const rows = Array.from({ length: g.count(1, 12) }, (_, i) => g.pick(['', '', '- ', '• ', `${i + 1}. `, `${i + 1}) `]) + ingredientRow(g))
+    const lines = [...(titleLine ? [titleLine] : []), ...heading, ...rows]
+      .flatMap((l) => (g.chance(0.1) ? ['', l] : [l]))
+      .map((l) => (g.chance(0.1) ? `  ${l}` : l))
+    const paste = g.pick(['', ' ', '\n']) + lines.join(g.chance(0.1) ? '\r\n' : '\n') + g.pick(['', '\n', '  \n'])
+    // A title line that reads as an instruction stays out of the method only when the title is passed.
+    const title = titleLine && (!TITLES.includes(titleLine) || g.chance(0.5)) ? titleLine : undefined
+    return { paste, title }
+  }
+
+  it('never loses a method line, adds a word or gives more than 8 steps (500 recipes)', () => {
+    const g = seeded(SEED)
+    const failures: string[] = []
+    for (let i = 0; i < 500; i++) {
+      const { text, title, method } = recipe(g)
+      const steps = texts(text, title)
+      const out = lower(steps.join(' '))
+      const known = new Set(lower(text))
+      const problems = [
+        ...(steps.length < 1 || steps.length > 8 ? [`${steps.length} steps`] : []),
+        ...out.filter((w) => !known.has(w)).map((w) => `made up "${w}"`),
+        ...method.filter((m) => !hasRun(out, lower(m))).map((m) => `lost "${m}"`),
+      ]
+      if (problems.length) failures.push(`${JSON.stringify(text)} title=${title}: ${problems.join('; ')}`)
+    }
+    expect(failures).toEqual([])
+  })
+
+  it('keeps every ingredient-only paste as one step equal to it (200 pastes)', () => {
+    const g = seeded(SEED + 1)
+    const failures: string[] = []
+    for (let i = 0; i < 200; i++) {
+      const { paste, title } = ingredientPaste(g)
+      const steps = texts(paste, title)
+      if (steps.length !== 1 || steps[0] !== paste.trim()) {
+        failures.push(`${JSON.stringify(paste)} title=${title}: ${JSON.stringify(steps)}`)
+      }
+    }
+    expect(failures).toEqual([])
   })
 })
