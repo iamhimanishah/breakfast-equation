@@ -72,6 +72,8 @@ beforeEach(() => {
     this.open = true
   }
   HTMLDialogElement.prototype.close = function () {
+    // As in a browser, closing a closed dialog fires no close event.
+    if (!this.open) return
     this.open = false
     this.dispatchEvent(new Event('close'))
   }
@@ -233,4 +235,119 @@ test('a head that failed to load is replaced by the new face after Retake', asyn
   await userEvent.click(button('Use this face'))
   expect(figureHead()?.getAttribute('src')).toBe(src('k2'))
   expect(shellHeads().map((img) => img.getAttribute('src'))).toEqual([src('k2'), src('k2')])
+})
+
+/** A promise the test settles by hand. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {}
+  let reject: (reason: unknown) => void = () => {}
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+test('Escape twice while removing: a failure reopens the dialog with the error', async () => {
+  const removal = deferred<api.Me>()
+  vi.mocked(api.removeFace).mockReturnValue(removal.promise)
+  mount(FACED)
+  await userEvent.click(button('Use the blueberry head'))
+  await userEvent.click(button('Confirm'))
+  // A browser closes the dialog on a repeat Escape even though cancel was prevented.
+  const dialog = document.querySelector('dialog')!
+  dialog.close()
+  expect(dialog.open).toBe(false)
+  removal.reject(new api.ApiError('server'))
+  await vi.waitFor(() => expect(dialog.open).toBe(true))
+  expect(within(screen.getByRole('dialog')).getByText('Something went wrong on our side. Try again.')).toBeTruthy()
+  expect(figureHead()).not.toBeNull()
+})
+
+test('Escape twice while removing: success still moves focus to Retake my face', async () => {
+  const removal = deferred<api.Me>()
+  vi.mocked(api.removeFace).mockReturnValue(removal.promise)
+  mount(FACED)
+  await userEvent.click(button('Use the blueberry head'))
+  await userEvent.click(button('Confirm'))
+  document.querySelector('dialog')!.close()
+  removal.resolve(PLAIN)
+  await vi.waitFor(() => expect(figureHead()).toBeNull())
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(button('Retake my face'))
+})
+
+test('busy Confirm keeps focus, and a second Confirm or a Cancel does nothing', async () => {
+  vi.mocked(api.removeFace).mockReturnValue(new Promise(() => {}))
+  mount(FACED)
+  await userEvent.click(button('Use the blueberry head'))
+  const confirm = button('Confirm')
+  await userEvent.click(confirm)
+  expect(confirm.getAttribute('aria-disabled')).toBe('true')
+  expect(confirm.hasAttribute('disabled')).toBe(false)
+  expect(document.activeElement).toBe(confirm)
+  await userEvent.click(confirm)
+  expect(api.removeFace).toHaveBeenCalledTimes(1)
+  const cancel = within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' })
+  expect(cancel.getAttribute('aria-disabled')).toBe('true')
+  await userEvent.click(cancel)
+  expect(screen.getByRole('dialog')).toBeTruthy()
+})
+
+test('busy Save keeps focus, and a second Save or a Cancel does nothing', async () => {
+  vi.mocked(api.setName).mockReturnValue(new Promise(() => {}))
+  mount()
+  await userEvent.click(button('Edit name'))
+  const save = button('Save')
+  await userEvent.click(save)
+  expect(save.getAttribute('aria-disabled')).toBe('true')
+  expect(save.hasAttribute('disabled')).toBe(false)
+  expect(document.activeElement).toBe(save)
+  await userEvent.click(save)
+  expect(api.setName).toHaveBeenCalledTimes(1)
+  const cancel = button('Cancel')
+  expect(cancel.getAttribute('aria-disabled')).toBe('true')
+  await userEvent.click(cancel)
+  expect(screen.getByLabelText('Your name')).toBeTruthy()
+})
+
+test('busy Try again in Retake keeps focus and ignores a second press', async () => {
+  vi.mocked(api.uploadFace).mockRejectedValueOnce(new api.ApiError('network')).mockReturnValueOnce(new Promise(() => {}))
+  mount()
+  await userEvent.click(button('Retake my face'))
+  await userEvent.click(button('Use this face'))
+  const again = await screen.findByRole('button', { name: 'Try again' })
+  await userEvent.click(again)
+  expect(again.isConnected).toBe(true)
+  expect(again.getAttribute('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(again)
+  await userEvent.click(again)
+  expect(api.uploadFace).toHaveBeenCalledTimes(2)
+})
+
+test('Retake from the upload error goes back to the face step and frees the old preview', async () => {
+  vi.mocked(api.uploadFace).mockRejectedValue(new api.ApiError('network'))
+  URL.createObjectURL = vi.fn().mockReturnValueOnce('blob:one').mockReturnValueOnce('blob:two')
+  mount()
+  await userEvent.click(button('Retake my face'))
+  await userEvent.click(button('Use this face'))
+  await screen.findByRole('button', { name: 'Try again' })
+  await userEvent.click(button('Retake'))
+  expect(screen.getByRole('heading', { level: 1, name: 'Fit your head in the circle' })).toBeTruthy()
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:one')
+  // A second face replaces the first; leaving frees it too.
+  await userEvent.click(button('Use this face'))
+  await screen.findByRole('button', { name: 'Try again' })
+  expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:two')
+  await userEvent.click(button('Cancel'))
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:two')
+})
+
+test('a saved retake frees its preview URL when the Profile comes back', async () => {
+  vi.mocked(api.uploadFace).mockResolvedValue(FACED)
+  mount()
+  await userEvent.click(button('Retake my face'))
+  await userEvent.click(button('Use this face'))
+  expect(screen.getByRole('heading', { level: 1, name: 'Profile' })).toBeTruthy()
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:face')
 })

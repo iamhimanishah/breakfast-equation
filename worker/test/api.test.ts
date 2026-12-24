@@ -834,4 +834,27 @@ describe('GET /api/faces/:userId', () => {
     expect(res.status).toBe(404)
     expect(await res.json()).toEqual({ error: 'not_found' })
   })
+
+  it('after a retake, the old version answers 404 and the new one 200', async () => {
+    const { maya, version: old } = await mayaWithFace()
+    const cookie = await cookieFor(maya)
+    const res = await upload(cookie, WEBP, 'image/webp')
+    const { user } = (await res.json()) as { user: { faceKey: string } }
+    const stale = await getFace(maya.id, old, cookie)
+    expect(stale.status).toBe(404)
+    expect(await stale.json()).toEqual({ error: 'not_found' })
+    const fresh = await getFace(maya.id, user.faceKey, cookie)
+    expect(fresh.status).toBe(200)
+    expect(fresh.headers.get('Content-Type')).toBe('image/webp')
+  })
+
+  it('a wrong version answers 404, and no version still serves the face', async () => {
+    const { maya } = await mayaWithFace()
+    const cookie = await cookieFor(maya)
+    const wrong = await getFace(maya.id, crypto.randomUUID(), cookie)
+    expect(wrong.status).toBe(404)
+    expect(await wrong.json()).toEqual({ error: 'not_found' })
+    const plain = await call('GET', `/api/faces/${maya.id}`, { cookie, origin: null })
+    expect(plain.status).toBe(200)
+  })
 })

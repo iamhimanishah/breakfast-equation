@@ -6,6 +6,7 @@ import { decodePhoto, encodeHead, locateHead } from './encode.ts'
 import UploadCrop from './UploadCrop.tsx'
 
 const BAD_PHOTO = "That file isn't a photo we can use. Try a JPEG or PNG photo."
+const SNAP_FAILED = 'Something went wrong taking the photo. Try again.'
 
 type View =
   | { kind: 'camera' }
@@ -42,12 +43,12 @@ export default function FaceStep({ onDone, skippable, doneLabel }: Props) {
     }
   }, [previewUrl])
 
-  async function toPreview(src: HTMLCanvasElement, crop: Crop) {
+  async function toPreview(src: HTMLCanvasElement, crop: Crop, failure: string) {
     try {
       const blob = await encodeHead(src, clampCrop(crop, src.width, src.height))
       setView({ kind: 'preview', blob, url: URL.createObjectURL(blob) })
     } catch {
-      setError(BAD_PHOTO)
+      setError(failure)
       setView({ kind: 'camera' })
     }
   }
@@ -55,7 +56,7 @@ export default function FaceStep({ onDone, skippable, doneLabel }: Props) {
   async function onSnap(frame: HTMLCanvasElement) {
     setError('')
     setView({ kind: 'working' })
-    await toPreview(frame, await locateHead(frame, defaultVideoCrop(frame.width, frame.height)))
+    await toPreview(frame, await locateHead(frame, defaultVideoCrop(frame.width, frame.height)), SNAP_FAILED)
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -113,7 +114,7 @@ export default function FaceStep({ onDone, skippable, doneLabel }: Props) {
           initial={view.crop}
           onDone={(crop) => {
             setView({ kind: 'working' })
-            void toPreview(view.photo, crop)
+            void toPreview(view.photo, crop, BAD_PHOTO)
           }}
           onCancel={() => setView({ kind: 'camera' })}
         />

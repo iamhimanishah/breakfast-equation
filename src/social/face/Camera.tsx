@@ -2,12 +2,18 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 const BLOCKED = 'Camera access was blocked.'
 const MISSING = 'No camera was found.'
+const IN_USE = 'Your camera is being used by another app.'
 const CONSTRAINTS: MediaStreamConstraints = {
   video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
   audio: false,
 }
 // Errors that mean there is no usable camera, rather than a refusal.
-const NO_DEVICE = new Set(['NotFoundError', 'OverconstrainedError', 'NotReadableError'])
+const NO_DEVICE = new Set(['NotFoundError', 'OverconstrainedError'])
+
+function messageFor(name: unknown): string {
+  if (name === 'NotReadableError') return IN_USE
+  return typeof name === 'string' && NO_DEVICE.has(name) ? MISSING : BLOCKED
+}
 
 const stopAll = (stream: MediaStream) => stream.getTracks().forEach((t) => t.stop())
 
@@ -35,12 +41,12 @@ export default function Camera({ onSnap, upload }: Props) {
       (s) => {
         if (!mounted) return stopAll(s)
         stream.current = s
+        // Snap waits for loadedmetadata, when the video has a frame and a size.
         if (video.current) video.current.srcObject = s
-        setLive(true)
       },
       (e: { name?: unknown } | null) => {
         // A DOMException, which is not always an Error subclass.
-        if (mounted) setError(typeof e?.name === 'string' && NO_DEVICE.has(e.name) ? MISSING : BLOCKED)
+        if (mounted) setError(messageFor(e?.name))
       },
     )
     return () => {
@@ -69,8 +75,16 @@ export default function Camera({ onSnap, upload }: Props) {
   return (
     <>
       <div className="cam-stage">
-        <video ref={video} className="cam-video" autoPlay muted playsInline aria-hidden="true" />
-        <div className="cam-oval" role="img" aria-label="Camera preview" />
+        <video
+          ref={video}
+          className="cam-video"
+          autoPlay
+          muted
+          playsInline
+          aria-hidden="true"
+          onLoadedMetadata={() => setLive(true)}
+        />
+        <div className="cam-oval" role="img" aria-label="Camera preview" aria-hidden={error ? true : undefined} />
         {!error && !live && (
           <p className="cam-status" role="status">
             Starting your camera

@@ -2,11 +2,20 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import Camera from './Camera.tsx'
+import { decodePhoto, encodeHead } from './encode.ts'
 import FaceStep from './FaceStep.tsx'
 import UploadCrop from './UploadCrop.tsx'
 
+// The real helpers by default; a test can make one fail or hand back a decoded photo.
+vi.mock('./encode.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./encode.ts')>()
+  return { ...real, decodePhoto: vi.fn(real.decodePhoto), encodeHead: vi.fn(real.encodeHead) }
+})
+
 const BLOCKED = 'Camera access was blocked.'
 const MISSING = 'No camera was found.'
+const IN_USE = 'Your camera is being used by another app.'
 
 function fakeStream() {
   const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }]
@@ -15,6 +24,20 @@ function fakeStream() {
 
 function setMediaDevices(value: unknown) {
   Object.defineProperty(navigator, 'mediaDevices', { value, configurable: true })
+}
+
+/** The video starts sending frames: its size is known and loadedmetadata fires. */
+function videoReady(container: HTMLElement) {
+  const video = container.querySelector('video')!
+  Object.defineProperty(video, 'videoWidth', { value: 640, configurable: true })
+  Object.defineProperty(video, 'videoHeight', { value: 480, configurable: true })
+  fireEvent.loadedMetadata(video)
+}
+
+/** Just enough of a 2D context for Snap to draw the mirrored frame. */
+function stubSnapCanvas() {
+  const ctx = { translate: vi.fn(), scale: vi.fn(), drawImage: vi.fn() }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
 }
 
 function mount(props: { skippable?: boolean } = {}) {
@@ -45,12 +68,29 @@ describe('camera fallback', () => {
     expect(screen.queryByRole('button', { name: 'Snap' })).toBeNull()
   })
 
-  test.each(['NotFoundError', 'OverconstrainedError', 'NotReadableError'])('%s says no camera was found', async (name) => {
+  test.each(['NotFoundError', 'OverconstrainedError'])('%s says no camera was found', async (name) => {
     setMediaDevices({ getUserMedia: vi.fn().mockRejectedValue(new DOMException('no', name)) })
     mount()
     expect(await screen.findByText(MISSING)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Upload a photo instead' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Skip for now' })).toBeTruthy()
+  })
+
+  test('NotReadableError says another app is using the camera', async () => {
+    setMediaDevices({ getUserMedia: vi.fn().mockRejectedValue(new DOMException('no', 'NotReadableError')) })
+    mount()
+    expect(await screen.findByText(IN_USE)).toBeTruthy()
+    expect(screen.queryByText(MISSING)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Upload a photo instead' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeTruthy()
+  })
+
+  test('the camera preview is hidden from screen readers while it shows an error', async () => {
+    setMediaDevices({ getUserMedia: vi.fn().mockRejectedValue(new DOMException('no', 'NotAllowedError')) })
+    const { container } = mount()
+    await screen.findByText(BLOCKED)
+    expect(screen.queryByRole('img', { name: 'Camera preview' })).toBeNull()
+    expect(container.querySelector('.cam-oval')?.getAttribute('aria-hidden')).toBe('true')
   })
 
   test('no mediaDevices at all shows the same fallback', () => {
@@ -73,22 +113,27 @@ describe('camera', () => {
     })
   })
 
-  test('the oval is named "Camera preview" and Snap is a real button, enabled once live', async () => {
+  test('the oval is named "Camera preview" and Snap is a real button, enabled once the video has a frame', async () => {
     const { stream } = fakeStream()
-    setMediaDevices({ getUserMedia: vi.fn().mockResolvedValue(stream) })
-    mount()
+    const getUserMedia = vi.fn().mockResolvedValue(stream)
+    setMediaDevices({ getUserMedia })
+    const { container } = mount()
     expect(screen.getByRole('img', { name: 'Camera preview' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1, name: 'Fit your head in the circle' })).toBeTruthy()
     const snap = screen.getByRole('button', { name: 'Snap' })
     expect(snap.tagName).toBe('BUTTON')
-    await vi.waitFor(() => expect(snap.hasAttribute('disabled')).toBe(false))
+    // The stream alone is not enough: the video has no frame yet.
+    await vi.waitFor(() => expect(container.querySelector('video')!.srcObject).toBe(stream))
+    expect(snap.hasAttribute('disabled')).toBe(true)
+    videoReady(container)
+    expect(snap.hasAttribute('disabled')).toBe(false)
   })
 
   test('leaving the step stops every track of the stream', async () => {
     const { stream, tracks } = fakeStream()
     setMediaDevices({ getUserMedia: vi.fn().mockResolvedValue(stream) })
-    const { unmount } = mount()
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Snap' }).hasAttribute('disabled')).toBe(false))
+    const { unmount, container } = mount()
+    await vi.waitFor(() => expect(container.querySelector('video')!.srcObject).toBe(stream))
     unmount()
     for (const t of tracks) expect(t.stop).toHaveBeenCalled()
   })
@@ -109,11 +154,55 @@ describe('camera', () => {
     const { stream, tracks } = fakeStream()
     setMediaDevices({ getUserMedia: vi.fn().mockResolvedValue(stream) })
     const { container } = mount()
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Snap' }).hasAttribute('disabled')).toBe(false))
+    await vi.waitFor(() => expect(container.querySelector('video')!.srcObject).toBe(stream))
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')
     expect(input?.accept).toBe('image/*')
     await userEvent.upload(input as HTMLInputElement, new File(['x'], 'me.jpg', { type: 'image/jpeg' }))
     for (const t of tracks) expect(t.stop).toHaveBeenCalled()
+  })
+})
+
+describe('snap', () => {
+  test('Snap stops every camera track and hands over the mirrored frame', async () => {
+    const { stream, tracks } = fakeStream()
+    setMediaDevices({ getUserMedia: vi.fn().mockResolvedValue(stream) })
+    const onSnap = vi.fn()
+    const { container } = render(<Camera onSnap={onSnap} upload={null} />)
+    await vi.waitFor(() => expect(container.querySelector('video')!.srcObject).toBe(stream))
+    videoReady(container)
+    stubSnapCanvas()
+    await userEvent.click(screen.getByRole('button', { name: 'Snap' }))
+    for (const t of tracks) expect(t.stop).toHaveBeenCalled()
+    expect(onSnap).toHaveBeenCalledTimes(1)
+    const frame = onSnap.mock.calls[0][0] as HTMLCanvasElement
+    expect([frame.width, frame.height]).toEqual([640, 480])
+  })
+
+  test('a photo that fails to encode after Snap asks to try again, not for another file', async () => {
+    const { stream } = fakeStream()
+    setMediaDevices({ getUserMedia: vi.fn().mockResolvedValue(stream) })
+    vi.mocked(encodeHead).mockRejectedValueOnce(new Error('Could not encode'))
+    const { container } = mount()
+    await vi.waitFor(() => expect(container.querySelector('video')!.srcObject).toBe(stream))
+    videoReady(container)
+    stubSnapCanvas()
+    await userEvent.click(screen.getByRole('button', { name: 'Snap' }))
+    expect(await screen.findByText('Something went wrong taking the photo. Try again.')).toBeTruthy()
+    expect(screen.queryByText(/That file isn't a photo/)).toBeNull()
+  })
+
+  test('an uploaded photo that fails to encode says the file is not usable', async () => {
+    setMediaDevices(undefined)
+    const photo = document.createElement('canvas')
+    photo.width = 800
+    photo.height = 600
+    vi.mocked(decodePhoto).mockResolvedValueOnce(photo)
+    vi.mocked(encodeHead).mockRejectedValueOnce(new Error('Could not encode'))
+    const { container } = mount()
+    await userEvent.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, new File(['x'], 'me.jpg', { type: 'image/jpeg' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Use this photo' }))
+    expect(await screen.findByText("That file isn't a photo we can use. Try a JPEG or PNG photo.")).toBeTruthy()
+    expect(screen.queryByText(/Something went wrong taking the photo/)).toBeNull()
   })
 })
 
@@ -150,7 +239,7 @@ describe('UploadCrop', () => {
 
   test('shows the hint, and arrow keys move the photo without dragging', async () => {
     const onDone = mountCrop()
-    expect(screen.getByText('Drag to move, use the slider to zoom')).toBeTruthy()
+    expect(screen.getByText('Drag or use the arrow keys to move, use the slider to zoom')).toBeTruthy()
     const area = screen.getByRole('group', { name: 'Photo position' })
     area.focus()
     await userEvent.keyboard('{ArrowRight}{ArrowDown}')

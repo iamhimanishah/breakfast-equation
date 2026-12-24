@@ -11,6 +11,7 @@ vi.mock('./api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   getMe: vi.fn(),
   uploadFace: vi.fn(),
+  removeFace: vi.fn(),
   finishOnboarding: vi.fn(),
 }))
 
@@ -57,6 +58,7 @@ const where = () => screen.getByTestId('where').textContent
 beforeEach(() => {
   vi.mocked(api.uploadFace).mockReset()
   vi.mocked(api.finishOnboarding).mockReset()
+  vi.mocked(api.removeFace).mockReset()
   URL.createObjectURL = vi.fn(() => 'blob:face')
   URL.revokeObjectURL = vi.fn()
 })
@@ -88,6 +90,54 @@ test('the prefilled name is cut to 40 characters', async () => {
   await mount('/', { ...NEW, name: 'b'.repeat(50) })
   await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
   expect((screen.getByLabelText('What should friends call you?') as HTMLInputElement).value).toBe('b'.repeat(40))
+})
+
+test('a prefilled name cut at 40 does not end in half an emoji', async () => {
+  await mount('/', { ...NEW, name: `${'b'.repeat(39)}\u{1F600}c` })
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  expect((screen.getByLabelText('What should friends call you?') as HTMLInputElement).value).toBe('b'.repeat(39))
+})
+
+test('skipping after a face was saved earlier removes it, for the blueberry head', async () => {
+  vi.mocked(api.removeFace).mockResolvedValue(NEW)
+  await mount('/', { ...NEW, faceKey: 'k1' })
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  expect(api.removeFace).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(screen.getByRole('img', { name: 'You, waving' }).querySelector('img')).toBeNull())
+  expect(screen.getByLabelText('What should friends call you?')).toBeTruthy()
+})
+
+test('skipping with no face saved does not call removeFace', async () => {
+  await mount('/', NEW)
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  expect(api.removeFace).not.toHaveBeenCalled()
+})
+
+test('a busy Continue keeps focus and ignores a second press', async () => {
+  vi.mocked(api.finishOnboarding).mockReturnValue(new Promise(() => {}))
+  await mount('/', NEW)
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  const next = screen.getByRole('button', { name: 'Continue' })
+  await userEvent.click(next)
+  expect(next.getAttribute('aria-disabled')).toBe('true')
+  expect(next.hasAttribute('disabled')).toBe(false)
+  expect(document.activeElement).toBe(next)
+  await userEvent.click(next)
+  await userEvent.keyboard('{Enter}')
+  expect(api.finishOnboarding).toHaveBeenCalledTimes(1)
+})
+
+test('a busy Try again keeps focus and ignores a second press', async () => {
+  vi.mocked(api.uploadFace).mockRejectedValueOnce(new api.ApiError('network')).mockReturnValueOnce(new Promise(() => {}))
+  await mount('/', NEW)
+  await userEvent.click(screen.getByRole('button', { name: 'Looks good' }))
+  const again = await screen.findByRole('button', { name: 'Try again' })
+  await userEvent.click(again)
+  expect(again.isConnected).toBe(true)
+  expect(again.getAttribute('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(again)
+  await userEvent.click(again)
+  expect(api.uploadFace).toHaveBeenCalledTimes(2)
 })
 
 test('a valid name finishes onboarding and shows the Feed', async () => {

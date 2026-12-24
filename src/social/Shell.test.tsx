@@ -161,7 +161,7 @@ test('the gallery toggle holds every figure still', async () => {
   mount('/dev/figures')
   await screen.findAllByRole('img')
   expect(document.querySelectorAll('animateTransform').length).toBeGreaterThan(0)
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Reduced motion' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Still poses' }))
   expect(document.querySelector('animateTransform')).toBeNull()
   expect(document.querySelectorAll('svg.fig-still')).toHaveLength(24)
 })

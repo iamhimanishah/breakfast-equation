@@ -54,7 +54,7 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
     held: '<line x1="153.2" y1="138.2" x2="172" y2="161"/><ellipse cx="174.5" cy="163.5" rx="4.5" ry="3"/>',
     props: '<path class="steam" d="M192 140 q-5 -7 0 -13 q5 -6 0 -13" fill="none" stroke="#85B7EB"/><path class="steam s2" d="M205 140 q-5 -7 0 -13 q5 -6 0 -13" fill="none" stroke="#85B7EB"/>' +
       '<rect x="146" y="150" width="72" height="38" rx="8"/><path d="M139 160 L146 160 M218 160 L225 160" fill="none"/>',
-    css: '.steam{animation:steam 1.6s ease-in-out infinite;opacity:0}.s2{animation-delay:.8s}@keyframes steam{0%{opacity:0;transform:translateY(4px)}50%{opacity:1}100%{opacity:0;transform:translateY(-6px)}}'
+    css: '.steam{animation:fig-steam 1.6s ease-in-out infinite;opacity:0}.s2{animation-delay:.8s}@keyframes fig-steam{0%{opacity:0;transform:translateY(4px)}50%{opacity:1}100%{opacity:0;transform:translateY(-6px)}}'
   },
   pour: {
     still: 1,
@@ -63,21 +63,21 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
     stillCss: '.stream{opacity:1}',
     held: '<rect x="168" y="89" width="22" height="27" rx="5"/><path d="M190 93 L199 89" fill="none"/>',
     props: '<line class="stream" x1="200" y1="117" x2="200" y2="151" stroke="#378ADD" stroke-width="3.5"/><path d="M176 152 Q200 182 224 152 Z"/>',
-    css: '.stream{animation:stream 2s linear infinite;opacity:0}@keyframes stream{0%,30%{opacity:0}38%,62%{opacity:1}70%,100%{opacity:0}}'
+    css: '.stream{animation:fig-stream 2s linear infinite;opacity:0}@keyframes fig-stream{0%,30%{opacity:0}38%,62%{opacity:1}70%,100%{opacity:0}}'
   },
   toast: {
     still: 1,
     r: [-38, -46, -38], l: [20, 44, 20],
     props: '<rect class="pop" x="160" y="134" width="17" height="22" rx="4" fill="' + FOOD + '"/><rect class="pop p2" x="184" y="134" width="17" height="22" rx="4" fill="' + FOOD + '"/>' +
       '<rect x="150" y="148" width="62" height="40" rx="10"/><path d="M160 148 L179 148 M182 148 L203 148" stroke-width="4" fill="none"/><path d="M212 162 L220 162" fill="none"/>',
-    css: '.pop{animation:pop 1.6s ease-in-out infinite}.p2{animation-delay:.12s}@keyframes pop{0%,30%{transform:translateY(0)}50%{transform:translateY(-20px)}70%,100%{transform:translateY(0)}}'
+    css: '.pop{animation:fig-pop 1.6s ease-in-out infinite}.p2{animation-delay:.12s}@keyframes fig-pop{0%,30%{transform:translateY(0)}50%{transform:translateY(-20px)}70%,100%{transform:translateY(0)}}'
   },
   spread: {
     still: 0,
     r: [-55, -62, -55], l: [24, 24],
     held: '<line x1="158.5" y1="132" x2="165" y2="141" stroke-width="6"/><path d="M164 140 L197 145.5 Q198 149 194 149 L163 145 Z"/>',
     props: '<rect x="150" y="150" width="68" height="13" rx="5" fill="' + FOOD + '"/><rect class="smear" x="153" y="146.5" width="62" height="4.5" rx="2.25" fill="' + LEAF + '" stroke="none"/>',
-    css: '.smear{transform-box:fill-box;transform-origin:left center;animation:smear 1.6s ease-in-out infinite}@keyframes smear{0%{transform:scaleX(.2)}60%,88%{transform:scaleX(1)}100%{transform:scaleX(.2)}}'
+    css: '.smear{transform-box:fill-box;transform-origin:left center;animation:fig-smear 1.6s ease-in-out infinite}@keyframes fig-smear{0%{transform:scaleX(.2)}60%,88%{transform:scaleX(1)}100%{transform:scaleX(.2)}}'
   },
   crack: {
     still: 0,
@@ -86,10 +86,10 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
     stillCss: '.et{transform:translate(-6px,-7px) rotate(-25deg)}.eb{transform:translate(6px,6px) rotate(25deg)}.yolk{opacity:1;transform:translateY(22px)}',
     props: '<path d="M158 153 Q182 182 206 153 Z"/><circle class="yolk" cx="182" cy="116" r="4.5" fill="#EF9F27" stroke="none"/>' +
       '<path class="et" d="M172 112 A10 12 0 0 1 192 112 Z"/><path class="eb" d="M172 112 A10 12 0 0 0 192 112 Z"/>',
-    css: '.et,.eb{transform-box:fill-box;transform-origin:center}.et{animation:et 1.8s ease-in-out infinite}.eb{animation:eb 1.8s ease-in-out infinite}' +
-      '@keyframes et{0%,25%{transform:none}50%,85%{transform:translate(-6px,-7px) rotate(-25deg)}100%{transform:none}}' +
-      '@keyframes eb{0%,25%{transform:none}50%,85%{transform:translate(6px,6px) rotate(25deg)}100%{transform:none}}' +
-      '.yolk{animation:yolk 1.8s ease-in infinite;opacity:0}@keyframes yolk{0%,40%{transform:translateY(0);opacity:0}48%{opacity:1;transform:translateY(2px)}78%{opacity:1;transform:translateY(34px)}88%,100%{opacity:0;transform:translateY(34px)}}'
+    css: '.et,.eb{transform-box:fill-box;transform-origin:center}.et{animation:fig-et 1.8s ease-in-out infinite}.eb{animation:fig-eb 1.8s ease-in-out infinite}' +
+      '@keyframes fig-et{0%,25%{transform:none}50%,85%{transform:translate(-6px,-7px) rotate(-25deg)}100%{transform:none}}' +
+      '@keyframes fig-eb{0%,25%{transform:none}50%,85%{transform:translate(6px,6px) rotate(25deg)}100%{transform:none}}' +
+      '.yolk{animation:fig-yolk 1.8s ease-in infinite;opacity:0}@keyframes fig-yolk{0%,40%{transform:translateY(0);opacity:0}48%{opacity:1;transform:translateY(2px)}78%{opacity:1;transform:translateY(34px)}88%,100%{opacity:0;transform:translateY(34px)}}'
   },
   whisk: {
     still: 0,
@@ -104,7 +104,7 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
     stillCss: '.cake{transform:translateY(-34px) rotate(180deg)}',
     held: '<line x1="160.7" y1="128.5" x2="177" y2="128.5" stroke-width="4"/><path d="M176 126 L214 126 Q212 135 205 135 L185 135 Q178 135 176 126 Z"/>',
     props: '<ellipse class="cake" cx="195" cy="122.5" rx="13" ry="3.5" fill="' + FOOD + '"/>',
-    css: '.cake{transform-box:fill-box;transform-origin:center;animation:cake 1.8s ease-in-out infinite}@keyframes cake{0%,30%{transform:translateY(0) rotate(0deg)}60%{transform:translateY(-34px) rotate(180deg)}85%,100%{transform:translateY(0) rotate(360deg)}}'
+    css: '.cake{transform-box:fill-box;transform-origin:center;animation:fig-cake 1.8s ease-in-out infinite}@keyframes fig-cake{0%,30%{transform:translateY(0) rotate(0deg)}60%{transform:translateY(-34px) rotate(180deg)}85%,100%{transform:translateY(0) rotate(360deg)}}'
   },
   sprinkle: {
     still: 0,
@@ -114,13 +114,13 @@ export const ACTION_DRAWINGS: Record<Action, Drawing> = {
     held: '<circle cx="168" cy="100" r="3.5"/>',
     props: '<ellipse cx="176" cy="158" rx="30" ry="6"/><path d="M158 156 Q176 146 194 156 Z" fill="' + FOOD + '"/>' +
       '<circle class="dot" cx="166" cy="106" r="2.4" fill="' + INK + '" stroke="none"/><circle class="dot d2" cx="172" cy="106" r="2.4" fill="' + INK + '" stroke="none"/><circle class="dot d3" cx="178" cy="106" r="2.4" fill="' + INK + '" stroke="none"/>',
-    css: '.dot{animation:dot 1.5s ease-in infinite;opacity:0}.d2{animation-delay:.5s}.d3{animation-delay:1s}@keyframes dot{0%{transform:translateY(0);opacity:1}100%{transform:translateY(44px);opacity:0}}'
+    css: '.dot{animation:fig-dot 1.5s ease-in infinite;opacity:0}.d2{animation-delay:.5s}.d3{animation-delay:1s}@keyframes fig-dot{0%{transform:translateY(0);opacity:1}100%{transform:translateY(44px);opacity:0}}'
   },
   serve: {
     still: 1,
     r: [-130, -124, -130], l: [150, 126, 150], dur: 1.8,
     held: '<path d="M154 66 Q170 46 186 66 Z" fill="' + FOOD + '"/><ellipse cx="170" cy="68" rx="24" ry="5"/>',
     props: '<g transform="translate(206 44)"><path class="sp" d="' + STAR + '" fill="#EF9F27" stroke="none"/></g><g transform="translate(214 80)"><path class="sp s2" d="' + STAR + '" fill="#EF9F27" stroke="none"/></g><g transform="translate(186 26)"><path class="sp s3" d="' + STAR + '" fill="#EF9F27" stroke="none"/></g>',
-    css: '.sp{transform-box:fill-box;transform-origin:center;animation:sp 1.8s ease-in-out infinite}.s2{animation-delay:.6s}.s3{animation-delay:1.2s}@keyframes sp{0%,100%{transform:scale(.3);opacity:.25}50%{transform:scale(1.15);opacity:1}}'
+    css: '.sp{transform-box:fill-box;transform-origin:center;animation:fig-sp 1.8s ease-in-out infinite}.s2{animation-delay:.6s}.s3{animation-delay:1.2s}@keyframes fig-sp{0%,100%{transform:scale(.3);opacity:.25}50%{transform:scale(1.15);opacity:1}}'
   }
 }

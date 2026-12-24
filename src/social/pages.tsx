@@ -173,11 +173,19 @@ function ProfileName({ me }: { me: Me }) {
       <p id={messageId} className="onboard-error" aria-live="polite">
         {message || error}
       </p>
+      {/* aria-disabled while saving, so focus stays on the pressed button; the handlers ignore presses. */}
       <div className="onboard-actions">
-        <button type="button" className="btn btn-secondary btn-wide" onClick={() => setDraft(null)} disabled={busy}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-wide"
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) setDraft(null)
+          }}
+        >
           Cancel
         </button>
-        <button type="submit" className="btn btn-primary btn-wide" disabled={!valid || busy}>
+        <button type="submit" className="btn btn-primary btn-wide" disabled={!valid} aria-disabled={busy || undefined}>
           Save
         </button>
       </div>
@@ -191,6 +199,8 @@ function Retake({ onClose }: { onClose(): void }) {
   const [face, setFace] = useState<{ blob: Blob; url: string } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Set after a failed upload, so Retake and Try again stay put (and keep focus) while it retries.
+  const [failed, setFailed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const faceUrlNow = face?.url ?? null
   const picked = face !== null
@@ -207,6 +217,7 @@ function Retake({ onClose }: { onClose(): void }) {
   }, [faceUrlNow])
 
   async function save(blob: Blob) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -214,6 +225,7 @@ function Retake({ onClose }: { onClose(): void }) {
       onClose()
     } catch (e) {
       setError(messageOf(e))
+      setFailed(true)
       setBusy(false)
     }
   }
@@ -243,12 +255,26 @@ function Retake({ onClose }: { onClose(): void }) {
           <p className="onboard-error" role="alert">
             {error}
           </p>
-          {!busy && (
+          {failed && (
             <div className="onboard-actions">
-              <button type="button" className="btn btn-secondary btn-wide" onClick={() => setFace(null)}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-wide"
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (busy) return
+                  setFailed(false)
+                  setFace(null)
+                }}
+              >
                 Retake
               </button>
-              <button type="button" className="btn btn-primary btn-wide" onClick={() => void save(face.blob)}>
+              <button
+                type="button"
+                className="btn btn-primary btn-wide"
+                aria-disabled={busy || undefined}
+                onClick={() => void save(face.blob)}
+              >
                 Try again
               </button>
             </div>
@@ -277,15 +303,20 @@ function BlueberryChoice({ hasFace, fallbackFocus }: { hasFace: boolean; fallbac
   const titleId = useId()
 
   async function confirm() {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
       const next = await removeFace()
       removed.current = true
-      dialog.current?.close()
+      // A repeat Escape can close the dialog while this runs; then no close event moves focus.
+      if (dialog.current?.open) dialog.current.close()
+      else fallbackFocus.current?.focus()
       setMe(next)
     } catch (e) {
       setError(messageOf(e))
+      // Reopen a dialog closed meanwhile, so the error is seen.
+      if (dialog.current && !dialog.current.open) dialog.current.showModal()
     } finally {
       setBusy(false)
     }
@@ -323,11 +354,19 @@ function BlueberryChoice({ hasFace, fallbackFocus }: { hasFace: boolean; fallbac
         <p className="onboard-error" role="alert">
           {error}
         </p>
+        {/* aria-disabled while removing, so focus stays in the dialog; the handlers ignore presses. */}
         <div className="onboard-actions">
-          <button type="button" className="btn btn-secondary btn-wide" onClick={() => dialog.current?.close()} disabled={busy}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-wide"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) dialog.current?.close()
+            }}
+          >
             Cancel
           </button>
-          <button type="button" className="btn btn-primary btn-wide" onClick={() => void confirm()} disabled={busy}>
+          <button type="button" className="btn btn-primary btn-wide" aria-disabled={busy || undefined} onClick={() => void confirm()}>
             Confirm
           </button>
         </div>

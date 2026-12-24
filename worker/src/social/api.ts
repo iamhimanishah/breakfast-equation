@@ -263,7 +263,10 @@ async function serveFace(req: Request, env: Env, now: number, userId: string, co
   if (!viewer) return json(404, NOT_FOUND, cors)
   if (viewer.id !== userId && !(await areFriends(env.DB, viewer.id, userId))) return json(404, NOT_FOUND, cors)
   const owner = viewer.id === userId ? viewer : await findUserById(env.DB, userId)
-  const object = owner?.faceKey ? await env.MEDIA.get(owner.faceKey) : null
+  // The URL carries the version: an old one must not keep serving the current face.
+  const v = new URL(req.url).searchParams.get('v')
+  if (!owner?.faceKey || (v !== null && v !== faceVersion(owner.faceKey))) return json(404, NOT_FOUND, cors)
+  const object = await env.MEDIA.get(owner.faceKey)
   if (!object) return json(404, NOT_FOUND, cors)
   return new Response(object.body, {
     status: 200,

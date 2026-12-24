@@ -1,11 +1,17 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { faceUrl, finishOnboarding, messageOf, uploadFace } from './api.ts'
+import { faceUrl, finishOnboarding, messageOf, removeFace, uploadFace } from './api.ts'
 import { useAuth } from './auth-context.ts'
 import FaceStep from './face/FaceStep.tsx'
 import Figure from './figure/Figure.tsx'
 import { checkName, MAX_NAME } from './name.ts'
 
 type Step = 'face' | 'saving' | 'name'
+
+/** The name cut to 40, without a lone high surrogate (half an emoji) at the end. */
+function cutName(name: string): string {
+  const cut = name.trim().slice(0, MAX_NAME)
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
 
 /** First sign-in: the face (or skip), then the name, then the Feed. Shown at /setup. */
 export default function Onboarding() {
@@ -14,7 +20,9 @@ export default function Onboarding() {
   const [face, setFace] = useState<{ blob: Blob; url: string } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [name, setName] = useState(() => (me?.name ?? '').trim().slice(0, MAX_NAME))
+  // Set after a failed upload, so Retake and Try again stay put (and keep focus) while it retries.
+  const [failed, setFailed] = useState(false)
+  const [name, setName] = useState(() => cutName(me?.name ?? ''))
   const heading = useRef<HTMLHeadingElement>(null)
   const nameId = useId()
   const nameHintId = useId()
@@ -41,12 +49,30 @@ export default function Onboarding() {
   const { trimmed, valid, message: nameMessage } = checkName(name)
 
   async function save(blob: Blob) {
+    if (busy) return
     setStep('saving')
     setError('')
     setBusy(true)
     try {
       setMe(await uploadFace(blob))
+      setFailed(false)
       setStep('name')
+    } catch (e) {
+      setError(messageOf(e))
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Skip means the blueberry head, so a face saved before a reload is removed.
+  async function skip() {
+    setFace(null)
+    setStep('name')
+    if (!me?.faceKey) return
+    setBusy(true)
+    try {
+      setMe(await removeFace())
     } catch (e) {
       setError(messageOf(e))
     } finally {
@@ -56,8 +82,7 @@ export default function Onboarding() {
 
   function onFace(blob: Blob | null) {
     if (!blob) {
-      setFace(null)
-      setStep('name')
+      void skip()
       return
     }
     setFace({ blob, url: URL.createObjectURL(blob) })
@@ -104,12 +129,26 @@ export default function Onboarding() {
           <p className="onboard-error" role="alert">
             {error}
           </p>
-          {!busy && error && (
+          {failed && (
             <div className="onboard-actions">
-              <button type="button" className="btn btn-secondary btn-wide" onClick={() => setStep('face')}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-wide"
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (busy) return
+                  setFailed(false)
+                  setStep('face')
+                }}
+              >
                 Retake
               </button>
-              <button type="button" className="btn btn-primary btn-wide" onClick={() => face && void save(face.blob)}>
+              <button
+                type="button"
+                className="btn btn-primary btn-wide"
+                aria-disabled={busy || undefined}
+                onClick={() => face && void save(face.blob)}
+              >
                 Try again
               </button>
             </div>
@@ -143,7 +182,8 @@ export default function Onboarding() {
             {nameMessage || error}
           </p>
         </div>
-        <button type="submit" className="btn btn-primary onboard-continue" disabled={!valid || busy}>
+        {/* aria-disabled while busy, so focus stays on the button; onSubmit ignores the press. */}
+        <button type="submit" className="btn btn-primary onboard-continue" disabled={!valid} aria-disabled={busy || undefined}>
           Continue
         </button>
       </form>

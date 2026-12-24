@@ -30,7 +30,6 @@ export default function UploadCrop({ image, width, height, initial, onDone, onCa
   const canvas = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const hintId = useId()
-  const keysId = useId()
   const zoomId = useId()
   const short = Math.min(width, height)
   const maxZoom = Math.max(1, Math.min(MAX_ZOOM, short / 64))
@@ -82,7 +81,7 @@ export default function UploadCrop({ image, width, height, initial, onDone, onCa
         className="crop-area"
         role="group"
         aria-label="Photo position"
-        aria-describedby={`${hintId} ${keysId}`}
+        aria-describedby={hintId}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
@@ -94,11 +93,7 @@ export default function UploadCrop({ image, width, height, initial, onDone, onCa
         <div className="crop-ring" aria-hidden="true" />
       </div>
       <p id={hintId} className="crop-hint">
-        Drag to move, use the slider to zoom
-      </p>
-      {/* Read out with the hint; aria-describedby can point at hidden text. */}
-      <p id={keysId} hidden>
-        Arrow keys move the photo.
+        Drag or use the arrow keys to move, use the slider to zoom
       </p>
       <div className="crop-zoom">
         <label className="lbl" htmlFor={zoomId}>
