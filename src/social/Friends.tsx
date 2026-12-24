@@ -122,8 +122,15 @@ export default function Friends() {
       if (isStale(e)) {
         // The row changed elsewhere and its section may go away: show the list as it is now.
         setNotice(messageOf(e))
-        focusAfter.current = where === 'invites' ? 'invites-heading' : where
-        await load()
+        // Focus is aimed only once the new list is in hand, so it never lands on a section the
+        // reload removes. If the reload fails, the always-shown Your friends heading takes it.
+        const next = await getFriends().catch(() => null)
+        if (next) {
+          focusAfter.current = where === 'invites' ? 'invites-heading' : where
+          show(next)
+        } else {
+          headings.friends.current?.focus()
+        }
       } else {
         setError({ where, message: messageOf(e) })
       }

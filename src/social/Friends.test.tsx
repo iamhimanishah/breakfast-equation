@@ -258,10 +258,14 @@ test('a busy Accept keeps focus and ignores a second press', async () => {
 
 const STALE = 'That changed in the meantime. The list is up to date now.'
 
+/** The next list arrives after a real delay, as over a network, not in a microtask. */
+const slowReload = (list: api.FriendsList) =>
+  vi.mocked(api.getFriends).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(list), 30)))
+
 test('Accept on a request that went away keeps the message and puts focus on a heading', async () => {
   vi.mocked(api.acceptFriend).mockRejectedValue(new api.ApiError('not_found'))
   await mount()
-  vi.mocked(api.getFriends).mockResolvedValue({ ...LIST, requests: [] })
+  slowReload({ ...LIST, requests: [] })
   await userEvent.click(button('Accept Bo'))
   await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Requests' })).toBeNull())
   const message = screen.getByText(STALE)
@@ -272,7 +276,7 @@ test('Accept on a request that went away keeps the message and puts focus on a h
 test('Cancel on the last invite after it went away keeps the message and puts focus on a heading', async () => {
   vi.mocked(api.cancelInvite).mockRejectedValue(new api.ApiError('not_found'))
   await mount()
-  vi.mocked(api.getFriends).mockResolvedValue({ ...LIST, invites: [] })
+  slowReload({ ...LIST, invites: [] })
   await userEvent.click(button('Cancel invite for Cy'))
   await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Invites' })).toBeNull())
   const message = screen.getByText(STALE)
@@ -291,4 +295,14 @@ test('Remove on someone who is no longer a friend closes the dialog, focuses You
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Your friends' }))
   expect(screen.getByText(STALE).closest('[aria-live="polite"]')).not.toBeNull()
   expect(api.removeFriend).toHaveBeenCalledTimes(1)
+})
+
+test('Decline on a request that went away keeps the message and puts focus on a heading', async () => {
+  vi.mocked(api.removeFriend).mockRejectedValue(new api.ApiError('not_found'))
+  await mount()
+  slowReload({ ...LIST, requests: [] })
+  await userEvent.click(button('Decline Bo'))
+  await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Requests' })).toBeNull())
+  expect(screen.getByText(STALE).closest('[aria-live="polite"]')).not.toBeNull()
+  expect(document.activeElement?.tagName).toMatch(/^H[12]$/)
 })
