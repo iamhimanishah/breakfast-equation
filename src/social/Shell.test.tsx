@@ -8,7 +8,7 @@ import { AuthContext, type Auth } from './auth-context.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
 
 function fakeAuth(over: Partial<Auth> = {}): Auth {
   return {
@@ -17,6 +17,7 @@ function fakeAuth(over: Partial<Auth> = {}): Auth {
     error: null,
     retry: vi.fn(),
     signedIn: vi.fn(),
+    setMe: vi.fn(),
     signOut: vi.fn().mockResolvedValue(undefined),
     ...over,
   }

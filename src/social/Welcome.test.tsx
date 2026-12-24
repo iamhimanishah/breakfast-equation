@@ -21,7 +21,7 @@ vi.mock('./api.ts', async (importOriginal) => ({
   devSignIn: vi.fn(),
 }))
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
 
 function mount(props: { invited?: boolean } = {}) {
   const auth: Auth = {
@@ -30,6 +30,7 @@ function mount(props: { invited?: boolean } = {}) {
     error: null,
     retry: vi.fn(),
     signedIn: vi.fn(),
+    setMe: vi.fn(),
     signOut: vi.fn(),
   }
   render(
@@ -121,4 +122,30 @@ test('outside dev mode there is no dev form', () => {
   mount()
   expect(screen.queryByRole('button', { name: 'Dev sign-in' })).toBeNull()
   expect(screen.queryByLabelText('Email')).toBeNull()
+})
+
+test('while sign-in is in flight, the buttons are disabled and "Signing you in" is announced politely', async () => {
+  vi.stubEnv('DEV', true)
+  let finish: (me: typeof USER) => void = () => {}
+  vi.mocked(signInWithGoogle).mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+  const auth = mount()
+  const google = screen.getByRole('button', { name: 'fake credential' })
+  await userEvent.click(google)
+  const status = screen.getByText('Signing you in')
+  expect(status.closest('[aria-live="polite"]')).not.toBeNull()
+  expect(google.closest('[inert]')).not.toBeNull()
+  expect(screen.getByRole('button', { name: 'Dev sign-in' }).hasAttribute('disabled')).toBe(true)
+  google.click()
+  expect(signInWithGoogle).toHaveBeenCalledTimes(1)
+  finish(USER)
+  await vi.waitFor(() => expect(auth.signedIn).toHaveBeenCalledWith(USER))
+})
+
+test('after a failed sign-in the Google button works again and the pending note is gone', async () => {
+  vi.mocked(signInWithGoogle).mockRejectedValue(new ApiError('bad_token'))
+  mount()
+  await userEvent.click(screen.getByRole('button', { name: 'fake credential' }))
+  await screen.findByText("That sign-in didn't work. Try again.")
+  expect(screen.queryByText('Signing you in')).toBeNull()
+  expect(screen.getByRole('button', { name: 'fake credential' }).closest('[inert]')).toBeNull()
 })

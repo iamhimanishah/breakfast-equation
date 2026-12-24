@@ -34,5 +34,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState(SIGNED_OUT)
   }, [])
 
-  return <AuthContext value={{ ...state, retry, signedIn, signOut }}>{children}</AuthContext>
+  return <AuthContext value={{ ...state, retry, signedIn, setMe: signedIn, signOut }}>{children}</AuthContext>
 }

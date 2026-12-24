@@ -65,7 +65,13 @@ export default function Welcome({ invited = false }: { invited?: boolean }) {
           <p className="welcome-invite">You've been invited. Sign in with Google to join.</p>
         )}
         <div className="welcome-signin">
-          <GoogleButton onCredential={onCredential} />
+          {/* Google's button sits in its own iframe, so inert is what stops a second press. */}
+          <div className="welcome-google" inert={pending}>
+            <GoogleButton onCredential={onCredential} />
+          </div>
+          <p className="welcome-note welcome-pending" aria-live="polite">
+            {pending ? 'Signing you in' : ''}
+          </p>
           <p className="welcome-error" aria-live="polite">
             {error}
           </p>

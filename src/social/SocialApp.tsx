@@ -5,6 +5,7 @@ import './theme.css'
 import { useAuth } from './auth-context.ts'
 import { AuthProvider } from './auth.tsx'
 import { rememberInvite } from './invite.ts'
+import Onboarding from './Onboarding.tsx'
 import { Feed, Friends, Inbox, Profile, Send } from './pages.tsx'
 import Shell from './Shell.tsx'
 import Welcome from './Welcome.tsx'
@@ -63,6 +64,17 @@ export function AppRoutes() {
     )
   }
 
+  // Every path leads to setup until the face and name steps are done, deep links included.
+  if (!auth.me?.onboarded) {
+    return (
+      <Routes>
+        <Route path="/setup" element={<Onboarding />} />
+        <Route path="*" element={<Navigate to="/setup" replace />} />
+      </Routes>
+    )
+  }
+
+  // Once onboarded, /setup falls through to the catch-all and goes to the Feed.
   return (
     <Routes>
       <Route element={<Shell />}>

@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, devSignIn, getMe, signInWithGoogle, signOut } from './api.ts'
+import {
+  ApiError,
+  devSignIn,
+  faceUrl,
+  finishOnboarding,
+  getMe,
+  removeFace,
+  setName,
+  signInWithGoogle,
+  signOut,
+  uploadFace,
+} from './api.ts'
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
 const INVITE_NEEDED = 'You need an invite from a friend to join.'
 const BAD_TOKEN = "That sign-in didn't work. Try again."
 const UNAVAILABLE = 'Sign-in is unavailable right now. Try again in a minute.'
@@ -129,5 +140,55 @@ describe('signing in and out', () => {
   it('throws when the sign-out is refused', async () => {
     reply(500, { error: 'server' })
     await expect(signOut()).rejects.toMatchObject({ code: 'server' })
+  })
+})
+
+describe('profile and face', () => {
+  it.each([
+    ['setName', setName, '/api/me/name'],
+    ['finishOnboarding', finishOnboarding, '/api/me/onboarded'],
+  ] as const)('%s posts the name and returns the user', async (_what, send, path) => {
+    expect(await send('Maya')).toEqual(USER)
+    const [url, init] = sent()
+    expect(url).toBe(`https://worker.example${path}`)
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(JSON.parse(init.body as string)).toEqual({ name: 'Maya' })
+  })
+
+  it('maps bad_name to its sentence', async () => {
+    reply(400, { error: 'bad_name' })
+    await expect(setName('')).rejects.toMatchObject({ code: 'bad_name', message: 'Use 1 to 40 characters.' })
+  })
+
+  it('uploads the image as the raw body with its own type', async () => {
+    const blob = new Blob(['RIFF'], { type: 'image/webp' })
+    expect(await uploadFace(blob)).toEqual(USER)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/me/face')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(init.headers).toEqual({ 'Content-Type': 'image/webp' })
+    expect(init.body).toBe(blob)
+  })
+
+  it.each([
+    [413, 'too_large', 'That photo is too big. Try another one.'],
+    [415, 'bad_image', "That file isn't a photo we can use. Try a JPEG or PNG photo."],
+  ])('maps a %i %s to its sentence', async (status, code, message) => {
+    reply(status, { error: code })
+    await expect(uploadFace(new Blob(['x'], { type: 'image/png' }))).rejects.toMatchObject({ code, message })
+  })
+
+  it('removes the face', async () => {
+    expect(await removeFace()).toEqual(USER)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/me/face')
+    expect(init.method).toBe('DELETE')
+    expect(init.credentials).toBe('include')
+  })
+
+  it('builds the face address with the version', () => {
+    expect(faceUrl('u 1', 'k/2')).toBe('https://worker.example/api/faces/u%201?v=k%2F2')
   })
 })
