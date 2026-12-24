@@ -540,6 +540,9 @@ describe('POST /api/me/name', () => {
     ['empty', ''],
     ['not a string', 7],
     ['missing', undefined],
+    ['with a newline', 'Ma\nya'],
+    ['with a right-to-left override', 'Maya\u202Egnp.exe'],
+    ['with a bidi isolate', '\u2066Maya\u2069'],
   ])('answers 400 bad_name for a name that is %s and keeps the old one', async (_why, name) => {
     const me = await addUser('g-1', 'Old')
     const res = await call('POST', '/api/me/name', { cookie: await cookieFor(me), body: { name } })
@@ -848,13 +851,14 @@ describe('GET /api/faces/:userId', () => {
     expect(fresh.headers.get('Content-Type')).toBe('image/webp')
   })
 
-  it('a wrong version answers 404, and no version still serves the face', async () => {
+  it('a wrong or missing version answers 404, so an immutable URL always names one image', async () => {
     const { maya } = await mayaWithFace()
     const cookie = await cookieFor(maya)
     const wrong = await getFace(maya.id, crypto.randomUUID(), cookie)
     expect(wrong.status).toBe(404)
     expect(await wrong.json()).toEqual({ error: 'not_found' })
     const plain = await call('GET', `/api/faces/${maya.id}`, { cookie, origin: null })
-    expect(plain.status).toBe(200)
+    expect(plain.status).toBe(404)
+    expect(await plain.json()).toEqual({ error: 'not_found' })
   })
 })

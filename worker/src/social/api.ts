@@ -254,7 +254,7 @@ async function removeFace(req: Request, env: Env, now: number, cors: Cors): Prom
 /**
  * GET /api/faces/:userId?v=<faceKey>. Only the owner and accepted friends get the image; everyone else
  * gets the same 404 as for a user who does not exist, so the answer never confirms that someone is there.
- * `v` only makes each version its own URL, which is what lets the image be cached as immutable.
+ * `v` is required and must be the current version, so each immutable URL names exactly one image.
  * The app and the API are same-site (localhost in dev, the custom domain from S7), so a plain
  * <img src> sends the SameSite=Lax session cookie and needs no CORS preflight.
  */
@@ -265,7 +265,7 @@ async function serveFace(req: Request, env: Env, now: number, userId: string, co
   const owner = viewer.id === userId ? viewer : await findUserById(env.DB, userId)
   // The URL carries the version: an old one must not keep serving the current face.
   const v = new URL(req.url).searchParams.get('v')
-  if (!owner?.faceKey || (v !== null && v !== faceVersion(owner.faceKey))) return json(404, NOT_FOUND, cors)
+  if (!owner?.faceKey || v !== faceVersion(owner.faceKey)) return json(404, NOT_FOUND, cors)
   const object = await env.MEDIA.get(owner.faceKey)
   if (!object) return json(404, NOT_FOUND, cors)
   return new Response(object.body, {
@@ -341,11 +341,14 @@ function text(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : null
 }
 
-/** A name the user typed: trimmed, 1 to MAX_CHOSEN_NAME characters, or null. */
+/** Control characters break one-line layouts; bidi overrides and isolates can make a name display as other text. */
+const HIDDEN_CHARS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u
+
+/** A name the user typed: trimmed, 1 to MAX_CHOSEN_NAME characters, no hidden characters, or null. */
 function chosenName(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const name = value.trim()
-  return name !== '' && name.length <= MAX_CHOSEN_NAME ? name : null
+  return name !== '' && name.length <= MAX_CHOSEN_NAME && !HIDDEN_CHARS.test(name) ? name : null
 }
 
 /** undefined when absent, false when present but not acceptable. */
