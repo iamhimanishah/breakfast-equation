@@ -7,7 +7,11 @@ describe('cleanName', () => {
     ['an empty name', '', 'Friend'],
     ['a blank name', '   ', 'Friend'],
     ['a bidi override inside a name', 'Ma\u202Eya', 'Maya'],
-    ['zero-width and control characters', '\uFEFFMa\u200Dy\u0007a\u2060', 'Maya'],
+    ['control characters, keeping inner joiners', '\uFEFFMa\u200Dy\u0007a', 'Ma\u200Dya'],
+    ['direction marks', '\u200EMa\u061Cya\u200F', 'Maya'],
+    ['a Persian name with a zero-width non-joiner', '\u0639\u0644\u06CC\u200C\u0631\u0636\u0627', '\u0639\u0644\u06CC\u200C\u0631\u0636\u0627'],
+    ['an emoji joined with a ZWJ', 'Maya \u{1F469}\u200D\u{1F373}', 'Maya \u{1F469}\u200D\u{1F373}'],
+    ['a name of only zero-width characters and spaces', '\u200D \u2060', 'Friend'],
     ['spaces around a name', '  Maya R  ', 'Maya R'],
     ['a plain name', 'Maya', 'Maya'],
   ])('cleans %s', (_name, raw, clean) => {

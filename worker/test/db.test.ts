@@ -7,7 +7,6 @@ import {
   countRequests,
   createInvite,
   createUser,
-  findOpenInvite,
   findUserByGoogleSub,
   findUserById,
   finishOnboarding,
@@ -101,7 +100,7 @@ describe('profile', () => {
 describe('invites', () => {
   it('creates an invite with a 22-character base64url code that expires in 14 days', async () => {
     const owner = await addUser('owner')
-    const invite = await createInvite(db, owner.id, 'Leo', 5000)
+    const invite = (await createInvite(db, owner.id, 'Leo', 5000))!
     expect(invite).toEqual({ code: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), inviteeName: 'Leo', createdAt: 5000, expiresAt: 5000 + FOURTEEN_DAYS })
     expect(await rows('invites')).toEqual([
       { code: invite.code, owner_id: owner.id, invitee_name: 'Leo', used_by: null, used_at: null, created_at: 5000, expires_at: 5000 + FOURTEEN_DAYS },
@@ -111,7 +110,10 @@ describe('invites', () => {
   it('never repeats a code in 1000 invites', async () => {
     const owner = await addUser('owner')
     const codes = new Set<string>()
-    for (let i = 0; i < 1000; i++) codes.add((await createInvite(db, owner.id, 'Leo', 5000)).code)
+    for (let i = 0; i < 1000; i++) {
+      codes.add((await createInvite(db, owner.id, 'Leo', 5000))!.code)
+      await db.prepare('DELETE FROM invites').run() // stay under the cap of open invites
+    }
     expect(codes.size).toBe(1000)
   })
 
@@ -145,18 +147,6 @@ describe('invites', () => {
     expect((await rows('invites')).map((r) => r.code)).toEqual(['open', 'used'])
     expect(await cancelInvite(db, owner.id, 'open')).toBe(true)
     expect((await rows('invites')).map((r) => r.code)).toEqual(['used'])
-  })
-
-  it('finds an open invite until it is used or expires', async () => {
-    const owner = await addUser('owner')
-    const guest = await addUser('guest')
-    await addInvite('abc', owner.id, 1000)
-    await addInvite('spent', owner.id, 1000)
-    await spend('spent', guest.id, 2000)
-    expect(await findOpenInvite(db, 'abc', 1000 + FOURTEEN_DAYS - 1)).toEqual({ code: 'abc', ownerId: owner.id })
-    expect(await findOpenInvite(db, 'abc', 1000 + FOURTEEN_DAYS)).toBeNull()
-    expect(await findOpenInvite(db, 'spent', 2000)).toBeNull()
-    expect(await findOpenInvite(db, 'nope', 2000)).toBeNull()
   })
 
   it('calls only an unused code past its expiry expired', async () => {

@@ -113,8 +113,8 @@ describe('POST /api/session', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as { user: Record<string, unknown> }
     expect(Object.keys(body)).toEqual(['user'])
-    expect(Object.keys(body.user).sort()).toEqual(['faceKey', 'friendsCount', 'id', 'name', 'onboarded'])
-    expect(body.user).toMatchObject({ name: 'Himani', faceKey: null, onboarded: false, friendsCount: 0 })
+    expect(Object.keys(body.user).sort()).toEqual(['faceKey', 'friendsCount', 'id', 'name', 'onboarded', 'requestCount'])
+    expect(body.user).toMatchObject({ name: 'Himani', faceKey: null, onboarded: false, friendsCount: 0, requestCount: 0 })
     expect(JSON.stringify(body)).not.toMatch(/example|g-1/i)
     const cookie = res.headers.get('Set-Cookie')!
     expect(cookie).toMatch(new RegExp(`^${SESSION_COOKIE}=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}; Secure$`))
@@ -186,6 +186,7 @@ describe('POST /api/session', () => {
       signIn({ sub: 'g-3', email: 'leo@example.com' }, 'code-1'),
     ])
     expect(both.map((res) => res.status).sort()).toEqual([200, 403])
+    expect(await both.find((res) => res.status === 403)!.json()).toEqual(INVITE_NEEDED)
     expect(await count('users')).toBe(2)
     expect(await count('friendships')).toBe(1)
   })
@@ -216,7 +217,7 @@ describe('POST /api/session', () => {
     for (const code of ['code-1', 'own-code']) {
       const res = await signIn({ sub: 'g-2', email: 'maya@example.com' }, code)
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ user: { id: maya.id, name: 'Maya', faceKey: null, onboarded: false, friendsCount: 0 } })
+      expect(await res.json()).toEqual({ user: { id: maya.id, name: 'Maya', faceKey: null, onboarded: false, friendsCount: 0, requestCount: 0 } })
     }
     expect(await count('friendships')).toBe(0)
     expect(await db.prepare('SELECT COUNT(*) AS n FROM invites WHERE used_at IS NULL').first()).toEqual({ n: 2 })
@@ -339,7 +340,7 @@ describe('GET /api/me', () => {
     const later = NOW + 2 * DAY
     const res = await handleApi(request('GET', '/api/me', { cookie }), env, later, async () => keys)
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ user: { id: user.id, name: 'Himani', faceKey: null, onboarded: false, friendsCount: 0 } })
+    expect(await res.json()).toEqual({ user: { id: user.id, name: 'Himani', faceKey: null, onboarded: false, friendsCount: 0, requestCount: 0 } })
     expect(res.headers.get('Set-Cookie')).toBe(`${cookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}; Secure`)
     expect(await db.prepare('SELECT expires_at AS e FROM sessions').first()).toEqual({ e: later + SESSION_DAYS * DAY })
   })
@@ -387,6 +388,10 @@ describe('origins', () => {
     ['POST', '/api/me/face', 'https://evil.example'],
     ['DELETE', '/api/me/face', 'https://evil.example'],
     ['POST', '/api/me/face', null],
+    ['POST', '/api/invites', 'https://evil.example'],
+    ['DELETE', `/api/invites/${'c'.repeat(22)}`, 'https://evil.example'],
+    ['POST', '/api/friends/00000000-0000-0000-0000-000000000000/accept', 'https://evil.example'],
+    ['DELETE', '/api/friends/00000000-0000-0000-0000-000000000000', null],
   ])('refuses %s %s from origin %s before touching the database', async (method, path, origin) => {
     // testEnv's default DB and MEDIA throw if used.
     const res = await call(method, path, { origin, body: { credential: 'a.b.c' } }, testEnv({ DEV_AUTH: undefined }))
@@ -563,7 +568,7 @@ describe('POST /api/me/name', () => {
     const name = 'M'.repeat(40)
     const res = await call('POST', '/api/me/name', { cookie: await cookieFor(me), body: { name: `  ${name}  ` } })
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ user: { id: me.id, name, faceKey: null, onboarded: false, friendsCount: 0 } })
+    expect(await res.json()).toEqual({ user: { id: me.id, name, faceKey: null, onboarded: false, friendsCount: 0, requestCount: 0 } })
     expect((await row(me.id))!.name).toBe(name)
   })
 
@@ -576,6 +581,11 @@ describe('POST /api/me/name', () => {
     ['with a newline', 'Ma\nya'],
     ['with a right-to-left override', 'Maya\u202Egnp.exe'],
     ['with a bidi isolate', '\u2066Maya\u2069'],
+    ['with a left-to-right mark', 'Maya\u200E'],
+    ['with a right-to-left mark', '\u200FMaya'],
+    ['with an Arabic letter mark', 'Ma\u061Cya'],
+    ['only zero-width spaces', '\u200B\u200B'],
+    ['only zero-width characters and a space', '\u200D \u2060'],
   ])('answers 400 bad_name for a name that is %s and keeps the old one', async (_why, name) => {
     const me = await addUser('g-1', 'Old')
     const res = await call('POST', '/api/me/name', { cookie: await cookieFor(me), body: { name } })
@@ -592,12 +602,28 @@ describe('POST /api/me/name', () => {
 })
 
 describe('POST /api/me/onboarded', () => {
+  it('answers 400 bad_name for a name with nothing visible', async () => {
+    const me = await addUser('g-1')
+    const res = await call('POST', '/api/me/onboarded', { cookie: await cookieFor(me), body: { name: '\u200B\u200B' } })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_name' })
+    expect((await row(me.id))!.onboardedAt).toBeNull()
+  })
+
+  it('accepts a name with an inner zero-width non-joiner unchanged', async () => {
+    const me = await addUser('g-1')
+    const name = '\u0639\u0644\u06CC\u200C\u0631\u0636\u0627'
+    const res = await call('POST', '/api/me/onboarded', { cookie: await cookieFor(me), body: { name } })
+    expect(res.status).toBe(200)
+    expect((await row(me.id))!.name).toBe(name)
+  })
+
   it('saves the name, marks the user onboarded, and /api/me then says so', async () => {
     const me = await addUser('g-1', 'Google Name')
     const cookie = await cookieFor(me)
     const res = await call('POST', '/api/me/onboarded', { cookie, body: { name: ' Maya ' } })
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ user: { id: me.id, name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 } })
+    expect(await res.json()).toEqual({ user: { id: me.id, name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 } })
     expect(await row(me.id)).toEqual({ name: 'Maya', faceKey: null, onboardedAt: NOW })
     const after = await call('GET', '/api/me', { cookie })
     expect(await after.json()).toMatchObject({ user: { name: 'Maya', onboarded: true } })
@@ -622,7 +648,7 @@ describe('GET /api/me counts', () => {
     await befriend(me, await addUser('g-2'), 'accepted')
     await requestFriendship(db, me.id, (await addUser('g-3')).id, NOW)
     const res = await call('GET', '/api/me', { cookie: await cookieFor(me) })
-    expect(await res.json()).toEqual({ user: { id: me.id, name: 'g-1', faceKey: null, onboarded: false, friendsCount: 1 } })
+    expect(await res.json()).toEqual({ user: { id: me.id, name: 'g-1', faceKey: null, onboarded: false, friendsCount: 1, requestCount: 0 } })
   })
 })
 
@@ -784,7 +810,7 @@ describe('DELETE /api/me/face', () => {
     await upload(cookie, PNG)
     const res = await call('DELETE', '/api/me/face', { cookie })
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ user: { id: me.id, name: 'g-1', faceKey: null, onboarded: false, friendsCount: 0 } })
+    expect(await res.json()).toEqual({ user: { id: me.id, name: 'g-1', faceKey: null, onboarded: false, friendsCount: 0, requestCount: 0 } })
     expect(media.objects.size).toBe(0)
     expect((await row(me.id))!.faceKey).toBeNull()
   })
@@ -893,5 +919,241 @@ describe('GET /api/faces/:userId', () => {
     const plain = await call('GET', `/api/faces/${maya.id}`, { cookie, origin: null })
     expect(plain.status).toBe(404)
     expect(await plain.json()).toEqual({ error: 'not_found' })
+  })
+})
+
+const UNKNOWN_ID = '00000000-0000-0000-0000-000000000000'
+
+/** `from` asks `to` to be friends, at NOW. */
+const ask = (from: User, to: User) => requestFriendship(db, from.id, to.id, NOW)
+
+type InviteBody = { code: string; name: string; createdAt: number; expiresAt: number }
+
+async function makeInvite(cookie: string, name = 'Maya'): Promise<InviteBody> {
+  const res = await call('POST', '/api/invites', { cookie, body: { name } })
+  expect(res.status).toBe(201)
+  return ((await res.json()) as { invite: InviteBody }).invite
+}
+
+async function expectNotFound(res: Response) {
+  expect(res.status).toBe(404)
+  expect(await res.json()).toEqual({ error: 'not_found' })
+}
+
+describe('signed out', () => {
+  it.each([
+    ['GET', '/api/friends'],
+    ['POST', '/api/invites'],
+    ['DELETE', `/api/invites/${'c'.repeat(22)}`],
+    ['POST', `/api/friends/${UNKNOWN_ID}/accept`],
+    ['DELETE', `/api/friends/${UNKNOWN_ID}`],
+  ])('answers 401 signed_out to %s %s', async (method, path) => {
+    const res = await call(method, path, { body: method === 'POST' ? { name: 'Maya' } : undefined })
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'signed_out' })
+    expect(await count('invites')).toBe(0)
+  })
+})
+
+describe('GET /api/friends', () => {
+  it('lists friends, incoming requests and open invites, and nothing private about anyone', async () => {
+    const me = await addUser('sub-me', 'Me')
+    const friend = await addUser('sub-friend', 'Fay')
+    const asker = await addUser('sub-asker', 'Ash')
+    const asked = await addUser('sub-asked', 'Dee')
+    const stranger = await addUser('sub-stranger', 'Sam')
+    const faceKey = `faces/${friend.id}/11111111-1111-1111-1111-111111111111`
+    await db.prepare('UPDATE users SET face_key = ? WHERE id = ?').bind(faceKey, friend.id).run()
+    await ask(me, friend)
+    await db.prepare("UPDATE friendships SET status = 'accepted'").run()
+    await ask(asker, me)
+    await ask(me, asked)
+    await addInvite('mine', me.id)
+    await addInvite('old', me.id, NOW - 14 * DAY)
+    await addInvite('theirs', stranger.id)
+
+    const res = await call('GET', '/api/friends', { cookie: await cookieFor(me) })
+    expect(res.status).toBe(200)
+    const body = await res.text()
+    expect(JSON.parse(body)).toEqual({
+      friends: [{ id: friend.id, name: 'Fay', faceKey: '11111111-1111-1111-1111-111111111111' }],
+      requests: [{ id: asker.id, name: 'Ash', faceKey: null }],
+      invites: [{ code: 'mine', name: 'Friend', createdAt: NOW, expiresAt: NOW + 14 * DAY }],
+    })
+    expect(body).not.toMatch(/@|example\.com|sub-|faces\/|theirs/)
+  })
+})
+
+describe('POST /api/invites', () => {
+  it('makes an invite with a trimmed name that the list then shows', async () => {
+    const cookie = await cookieFor(await owner())
+    const invite = await makeInvite(cookie, '  Maya  ')
+    expect(invite).toEqual({ code: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), name: 'Maya', createdAt: NOW, expiresAt: NOW + 14 * DAY })
+    const list = await call('GET', '/api/friends', { cookie })
+    expect(await list.json()).toMatchObject({ invites: [invite] })
+  })
+
+  it.each([
+    ['blank', '  '],
+    ['41 characters', 'M'.repeat(41)],
+    ['only zero-width spaces', '\u200B\u200B'],
+    ['with a right-to-left mark', 'Maya\u200F'],
+    ['not a string', 7],
+  ])('answers 400 bad_name for a name that is %s', async (_why, name) => {
+    const res = await call('POST', '/api/invites', { cookie: await cookieFor(await owner()), body: { name } })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_name' })
+    expect(await count('invites')).toBe(0)
+  })
+
+  it('answers 400 bad_request for a body that is not an object', async () => {
+    const res = await call('POST', '/api/invites', { cookie: await cookieFor(await owner()), body: 'nope' })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_request' })
+  })
+
+  const TOO_MANY = { error: 'too_many_invites', message: 'You have 20 open invites. Cancel one to make another.' }
+
+  it('refuses the 21st open invite, counting neither expired ones nor anyone else\u2019s', async () => {
+    const me = await owner()
+    const other = await addUser('g-2')
+    await addInvite('expired', me.id, NOW - 14 * DAY)
+    await addInvite('theirs', other.id)
+    const cookie = await cookieFor(me)
+    for (let i = 0; i < 20; i++) await makeInvite(cookie)
+    const res = await call('POST', '/api/invites', { cookie, body: { name: 'Maya' } })
+    expect(res.status).toBe(429)
+    expect(await res.json()).toEqual(TOO_MANY)
+    expect(await count('invites')).toBe(22)
+  })
+
+  it('holds the cap of 20 when many requests arrive at once', async () => {
+    const cookie = await cookieFor(await owner())
+    const all = await Promise.all(Array.from({ length: 25 }, () => call('POST', '/api/invites', { cookie, body: { name: 'Maya' } })))
+    expect(all.filter((res) => res.status === 201)).toHaveLength(20)
+    expect(all.filter((res) => res.status === 429)).toHaveLength(5)
+    expect(await count('invites')).toBe(20)
+  })
+})
+
+describe('DELETE /api/invites/:code', () => {
+  it("cancels the caller's open invite once", async () => {
+    const cookie = await cookieFor(await owner())
+    const { code } = await makeInvite(cookie)
+    const res = await call('DELETE', `/api/invites/${code}`, { cookie })
+    expect(res.status).toBe(204)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(PAGES)
+    expect(await count('invites')).toBe(0)
+    await expectNotFound(await call('DELETE', `/api/invites/${code}`, { cookie }))
+  })
+
+  it("answers 404 for another person's code and keeps it", async () => {
+    const { code } = await makeInvite(await cookieFor(await owner()))
+    const other = await cookieFor(await addUser('g-2'))
+    await expectNotFound(await call('DELETE', `/api/invites/${code}`, { cookie: other }))
+    expect(await count('invites')).toBe(1)
+  })
+
+  it.each([
+    ['used', NOW, NOW],
+    ['expired', NOW - 14 * DAY, null],
+  ])("answers 404 for the caller's %s invite and keeps it", async (_why, createdAt, usedAt) => {
+    const me = await owner()
+    const code = 'c'.repeat(22)
+    await addInvite(code, me.id, createdAt)
+    await db.prepare('UPDATE invites SET used_at = ?').bind(usedAt).run()
+    await expectNotFound(await call('DELETE', `/api/invites/${code}`, { cookie: await cookieFor(me) }))
+    expect(await count('invites')).toBe(1)
+  })
+
+  it.each(['c'.repeat(21), 'c'.repeat(23), `${'c'.repeat(21)}!`])('answers 404 for the malformed code %s', async (code) => {
+    await expectNotFound(await call('DELETE', `/api/invites/${code}`, { cookie: await cookieFor(await owner()) }))
+  })
+
+  it('never writes a code to the log, whatever the answer', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const cookie = await cookieFor(await owner())
+    const { code } = await makeInvite(cookie)
+    log.mockClear()
+    await call('DELETE', `/api/invites/${code}`, { cookie })
+    await call('DELETE', `/api/invites/${code}`, { cookie })
+    await call('DELETE', `/api/invites/${code}`)
+    await call('DELETE', `/api/invites/${code}`, { cookie, origin: 'https://evil.example' })
+    await call('GET', `/api/invites/${code}`, { cookie })
+    await call('DELETE', `/api/invites/${code}/`, { cookie })
+    const lines = log.mock.calls.map(([line]) => line as string)
+    expect(lines).toHaveLength(6)
+    for (const line of lines) {
+      expect(line).not.toContain(code)
+      expect(JSON.parse(line)).toMatchObject({ path: '/api/invites/<redacted>' })
+    }
+  })
+})
+
+describe('POST /api/friends/:id/accept', () => {
+  it('lets the person asked accept, and returns the new friend', async () => {
+    const me = await addUser('g-1', 'Me')
+    const asker = await addUser('g-2', 'Ash')
+    await ask(asker, me)
+    const res = await call('POST', `/api/friends/${asker.id}/accept`, { cookie: await cookieFor(me) })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ friend: { id: asker.id, name: 'Ash', faceKey: null } })
+    expect(await db.prepare('SELECT status, accepted_at AS acceptedAt FROM friendships').first()).toEqual({ status: 'accepted', acceptedAt: NOW })
+  })
+
+  it('answers 404 to the requester and to a stranger, and stays pending', async () => {
+    const me = await addUser('g-1')
+    const asker = await addUser('g-2')
+    const stranger = await addUser('g-3')
+    await ask(asker, me)
+    await expectNotFound(await call('POST', `/api/friends/${me.id}/accept`, { cookie: await cookieFor(asker) }))
+    const cookie = await cookieFor(stranger)
+    for (const id of [me.id, asker.id, stranger.id, UNKNOWN_ID]) await expectNotFound(await call('POST', `/api/friends/${id}/accept`, { cookie }))
+    expect(await db.prepare('SELECT status FROM friendships').first()).toEqual({ status: 'pending' })
+  })
+
+  it('answers 404 for an id that is not a lowercase UUID', async () => {
+    const cookie = await cookieFor(await owner())
+    for (const id of ['nope', 'ABCDEF00-0000-0000-0000-000000000000', '-'.repeat(36)]) {
+      await expectNotFound(await call('POST', `/api/friends/${id}/accept`, { cookie }))
+      await expectNotFound(await call('DELETE', `/api/friends/${id}`, { cookie }))
+    }
+  })
+})
+
+describe('DELETE /api/friends/:id', () => {
+  it.each([
+    ['the person asked declines', 'pending', 'b'],
+    ['the requester withdraws', 'pending', 'a'],
+    ['one friend removes', 'accepted', 'a'],
+    ['the other friend removes', 'accepted', 'b'],
+  ] as const)('answers 204 when %s', async (_why, status, who) => {
+    const a = await addUser('g-1')
+    const b = await addUser('g-2')
+    await befriend(a, b, status)
+    const [me, other] = who === 'a' ? [a, b] : [b, a]
+    const res = await call('DELETE', `/api/friends/${other.id}`, { cookie: await cookieFor(me) })
+    expect(res.status).toBe(204)
+    expect(await count('friendships')).toBe(0)
+  })
+
+  it('answers 404 to a stranger and keeps the friendship', async () => {
+    const a = await addUser('g-1')
+    const b = await addUser('g-2')
+    await befriend(a, b, 'accepted')
+    const cookie = await cookieFor(await addUser('g-3'))
+    for (const id of [a.id, b.id, UNKNOWN_ID]) await expectNotFound(await call('DELETE', `/api/friends/${id}`, { cookie }))
+    expect(await count('friendships')).toBe(1)
+  })
+})
+
+describe('requestCount', () => {
+  it('counts only the requests waiting for the signed-in person', async () => {
+    const me = await addUser('g-1')
+    await ask(await addUser('g-2'), me)
+    await ask(await addUser('g-3'), me)
+    await ask(me, await addUser('g-4'))
+    const res = await call('GET', '/api/me', { cookie: await cookieFor(me) })
+    expect(await res.json()).toMatchObject({ user: { requestCount: 2 } })
   })
 })

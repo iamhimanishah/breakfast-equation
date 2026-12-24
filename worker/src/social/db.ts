@@ -53,6 +53,8 @@ export async function setFaceKey(db: D1Database, userId: string, key: string | n
 /** How long an invite link works. */
 export const INVITE_DAYS = 14
 const INVITE_MS = INVITE_DAYS * 86_400_000
+/** The most unused, unexpired invites one person can have. */
+export const MAX_OPEN_INVITES = 20
 
 export type Invite = { code: string; inviteeName: string; createdAt: number; expiresAt: number }
 
@@ -67,13 +69,17 @@ function inviteCode(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export async function createInvite(db: D1Database, ownerId: string, inviteeName: string, now: number): Promise<Invite> {
+/** Null, and nothing written, when the owner already has MAX_OPEN_INVITES. One statement, so parallel calls cannot pass the cap. */
+export async function createInvite(db: D1Database, ownerId: string, inviteeName: string, now: number): Promise<Invite | null> {
   const invite: Invite = { code: inviteCode(), inviteeName, createdAt: now, expiresAt: now + INVITE_MS }
-  await db
-    .prepare('INSERT INTO invites (code, owner_id, invitee_name, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(invite.code, ownerId, inviteeName, now, invite.expiresAt)
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO invites (code, owner_id, invitee_name, created_at, expires_at) SELECT ?, ?, ?, ?, ?
+       WHERE (SELECT COUNT(*) FROM invites WHERE owner_id = ? AND used_at IS NULL AND expires_at > ?) < ?`,
+    )
+    .bind(invite.code, ownerId, inviteeName, now, invite.expiresAt, ownerId, now, MAX_OPEN_INVITES)
     .run()
-  return invite
+  return meta.changes > 0 ? invite : null
 }
 
 /** The owner's unused, unexpired invites, newest first. */
@@ -92,14 +98,6 @@ export async function listOpenInvites(db: D1Database, ownerId: string, now: numb
 export async function cancelInvite(db: D1Database, ownerId: string, code: string): Promise<boolean> {
   const { meta } = await db.prepare('DELETE FROM invites WHERE code = ? AND owner_id = ? AND used_at IS NULL').bind(code, ownerId).run()
   return meta.changes > 0
-}
-
-/** An invite nobody has used yet that has not expired. */
-export function findOpenInvite(db: D1Database, code: string, now: number): Promise<{ code: string; ownerId: string } | null> {
-  return db
-    .prepare('SELECT code, owner_id AS ownerId FROM invites WHERE code = ? AND used_at IS NULL AND expires_at > ?')
-    .bind(code, now)
-    .first<{ code: string; ownerId: string }>()
 }
 
 /** True only for an unused code past its expiry. Unknown, used and cancelled (deleted) codes are false. */
