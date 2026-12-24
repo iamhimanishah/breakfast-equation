@@ -161,10 +161,16 @@ describe('breakDown', () => {
   it.each([
     ['1. Mix the flour\n2. Fry in batches\nuntil golden', ['Mix the flour', 'Fry in batches until golden']],
     ['Halve the avocado and\nscoop it out.', ['Halve the avocado and scoop it out']],
-    ['Method\nBake for\n20 minutes.', ['Bake for 20 minutes']],
-    ['1. Bake for\n20 minutes\n2. Serve', ['Bake for 20 minutes', 'Serve']],
     ['Pancakes\n1. Mix it\nwell\n\nEnjoy', ['Mix it well', 'Enjoy']],
   ])('joins wrapped lines: %j', (text, expected) => {
+    expect(texts(text)).toEqual(expected)
+  })
+
+  it.each([
+    ['Chop the onion\nFry it\nServe', ['Chop the onion', 'Fry it', 'Serve']],
+    ['Pancakes\nMix the flour and eggs.', ['Pancakes', 'Mix the flour and eggs']],
+    ['1. Bake for\n20 minutes\n2. Serve', ['Bake for', '20 minutes', 'Serve']],
+  ])('keeps a line that does not start in lowercase on its own: %j', (text, expected) => {
     expect(texts(text)).toEqual(expected)
   })
 

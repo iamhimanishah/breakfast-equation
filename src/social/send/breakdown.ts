@@ -110,8 +110,9 @@ function looksLikeStep(line: string): boolean {
   return NUMBERED.test(line) || /[.!?](?:\s|$)/.test(line) || KEYWORDS.slice(0, -1).some(([re]) => re.test(line))
 }
 
-/** The kept lines, with wrapped ones rejoined: an unmarked line that isn't an ingredient row
- * continues the line right above it unless that one ended its sentence. */
+/** The kept lines, with wrapped ones rejoined: an unmarked line that isn't an ingredient row and
+ * that starts in lowercase continues the line right above it, unless that one ended its
+ * sentence. */
 function unwrap(lines: string[], keep: (line: string) => boolean, names: Set<string>): string[] {
   const out: string[] = []
   let open = false
@@ -120,7 +121,7 @@ function unwrap(lines: string[], keep: (line: string) => boolean, names: Set<str
       open = false
       continue
     }
-    if (open && !MARKER.test(line) && !isIngredient(line, names)) out[out.length - 1] += ` ${line}`
+    if (open && /^\p{Ll}/u.test(line) && !MARKER.test(line) && !isIngredient(line, names)) out[out.length - 1] += ` ${line}`
     else out.push(line)
     open = !/[.!?]["')\]]*$/.test(line)
   }
