@@ -147,9 +147,10 @@ export async function signUpWithInvite(
  * in one batch (one transaction), but only while the pair has no friendship row. The claim runs only
  * then, and the request only for the invite this user spent at `now`, so a code that is not open, the
  * user's own code, or a pair that already has a row writes nothing and leaves the invite as it was.
+ * True when it wrote the request.
  */
-export async function befriendWithInvite(db: D1Database, userId: string, code: string, now: number): Promise<void> {
-  await db.batch([
+export async function befriendWithInvite(db: D1Database, userId: string, code: string, now: number): Promise<boolean> {
+  const [, request] = await db.batch([
     db
       .prepare(
         `UPDATE invites SET used_by = ?, used_at = ?
@@ -165,6 +166,22 @@ export async function befriendWithInvite(db: D1Database, userId: string, code: s
       )
       .bind(userId, userId, userId, now, code, userId, now),
   ])
+  return (request?.meta.changes ?? 0) > 0
+}
+
+/** An invite's owner and state, for telling apart why a link did nothing. Null for an unknown or cancelled code. */
+export function findInvite(
+  db: D1Database,
+  code: string,
+): Promise<{ ownerId: string; usedBy: string | null; usedAt: number | null; expiresAt: number } | null> {
+  return db.prepare('SELECT owner_id AS ownerId, used_by AS usedBy, used_at AS usedAt, expires_at AS expiresAt FROM invites WHERE code = ?').bind(code).first()
+}
+
+/** The pair's friendship status, or null when they have no row. */
+export async function friendshipStatus(db: D1Database, a: string, b: string): Promise<'pending' | 'accepted' | null> {
+  const [low, high] = a < b ? [a, b] : [b, a]
+  const row = await db.prepare('SELECT status FROM friendships WHERE user_a = ? AND user_b = ?').bind(low, high).first<{ status: 'pending' | 'accepted' }>()
+  return row?.status ?? null
 }
 
 /** Accepted friendships only. False for a === b, which the table cannot hold. */
@@ -209,6 +226,18 @@ export async function listRequests(db: D1Database, userId: string): Promise<Pers
   return results
 }
 
+/** Pending requests this user made, newest first. */
+export async function listSent(db: D1Database, userId: string): Promise<Person[]> {
+  const { results } = await db
+    .prepare(
+      `${PERSON} ON ${OTHER} WHERE (f.user_a = ? OR f.user_b = ?) AND f.status = 'pending' AND f.requested_by = ?
+       ORDER BY f.created_at DESC, u.id`,
+    )
+    .bind(userId, userId, userId, userId)
+    .all<Person>()
+  return results
+}
+
 export async function countRequests(db: D1Database, userId: string): Promise<number> {
   const row = await db
     .prepare("SELECT COUNT(*) AS n FROM friendships WHERE (user_a = ? OR user_b = ?) AND status = 'pending' AND requested_by <> ?")
@@ -232,4 +261,46 @@ export async function removeFriendship(db: D1Database, userId: string, otherId: 
   const [a, b] = userId < otherId ? [userId, otherId] : [otherId, userId]
   const { meta } = await db.prepare('DELETE FROM friendships WHERE user_a = ? AND user_b = ?').bind(a, b).run()
   return meta.changes > 0
+}
+
+export type FeedRow = { id: string; sender: Person; title: string; recipientCount: number; createdAt: number }
+
+export async function addFeedItem(db: D1Database, senderId: string, title: string, recipientCount: number, now: number): Promise<void> {
+  await db
+    .prepare('INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), senderId, title, recipientCount, now)
+    .run()
+}
+
+const ITEM = 'SELECT fi.id, fi.sender_id, fi.title, fi.recipient_count, fi.created_at'
+
+/**
+ * The viewer's own items, plus each accepted friend's items made at or after the friendship was
+ * accepted. Newest first; `before` is the last item already seen. Two branches, so that both reach
+ * feed_items through its (sender_id, created_at) index instead of scanning everyone's items.
+ */
+export async function listFeed(
+  db: D1Database,
+  viewerId: string,
+  { before, limit }: { before?: { createdAt: number; id: string }; limit: number },
+): Promise<FeedRow[]> {
+  const older = before ? 'WHERE (i.created_at < ?) OR (i.created_at = ? AND i.id < ?)' : ''
+  const cursor = before ? [before.createdAt, before.createdAt, before.id] : []
+  const { results } = await db
+    .prepare(
+      `SELECT i.id, i.sender_id AS senderId, u.name, u.face_key AS faceKey, i.title,
+         i.recipient_count AS recipientCount, i.created_at AS createdAt
+       FROM (
+         ${ITEM} FROM feed_items fi WHERE fi.sender_id = ?
+         UNION ALL
+         ${ITEM} FROM friendships f JOIN feed_items fi
+           ON fi.sender_id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END AND fi.created_at >= f.accepted_at
+           WHERE (f.user_a = ? OR f.user_b = ?) AND f.status = 'accepted'
+       ) i JOIN users u ON u.id = i.sender_id
+       ${older}
+       ORDER BY i.created_at DESC, i.id DESC LIMIT ?`,
+    )
+    .bind(viewerId, viewerId, viewerId, viewerId, ...cursor, limit)
+    .all<Omit<FeedRow, 'sender'> & { senderId: string; name: string; faceKey: string | null }>()
+  return results.map(({ senderId, name, faceKey, ...item }) => ({ ...item, sender: { id: senderId, name, faceKey } }))
 }

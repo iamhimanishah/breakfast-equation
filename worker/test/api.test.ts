@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import worker from '../src/index.ts'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
-import { createUser, type User } from '../src/social/db.ts'
+import { acceptRequest, createUser, type User } from '../src/social/db.ts'
 import { SESSION_COOKIE, SESSION_DAYS, startSession } from '../src/social/session.ts'
 import { testD1 } from './d1.ts'
 import { googleSigner } from './google-token.ts'
@@ -942,7 +942,7 @@ describe('signed out', () => {
 })
 
 describe('GET /api/friends', () => {
-  it('lists friends, incoming requests and open invites, and nothing private about anyone', async () => {
+  it('lists friends, incoming and sent requests and open invites, and nothing private about anyone', async () => {
     const me = await addUser('sub-me', 'Me')
     const friend = await addUser('sub-friend', 'Fay')
     const asker = await addUser('sub-asker', 'Ash')
@@ -957,6 +957,10 @@ describe('GET /api/friends', () => {
     await addInvite('mine', me.id)
     await addInvite('old', me.id, NOW - 14 * DAY)
     await addInvite('theirs', stranger.id)
+    // Faces go only to accepted friends, so request heads are the blueberry even when they have one.
+    for (const who of [asker, asked]) {
+      await db.prepare('UPDATE users SET face_key = ? WHERE id = ?').bind(`faces/${who.id}/22222222-2222-2222-2222-222222222222`, who.id).run()
+    }
 
     const res = await call('GET', '/api/friends', { cookie: await cookieFor(me) })
     expect(res.status).toBe(200)
@@ -964,6 +968,7 @@ describe('GET /api/friends', () => {
     expect(JSON.parse(body)).toEqual({
       friends: [{ id: friend.id, name: 'Fay', faceKey: '11111111-1111-1111-1111-111111111111' }],
       requests: [{ id: asker.id, name: 'Ash', faceKey: null }],
+      sent: [{ id: asked.id, name: 'Dee', faceKey: null }],
       invites: [{ code: 'mine', name: 'Friend', createdAt: NOW, expiresAt: NOW + 14 * DAY }],
     })
     expect(body).not.toMatch(/@|example\.com|sub-|faces\/|theirs/)
@@ -1198,6 +1203,160 @@ describe('POST /api/session with an invite, for an existing account', () => {
   })
 })
 
+describe('POST /api/invites/:code/use', () => {
+  const CODE = 'k'.repeat(22)
+  const use = (cookie: string | undefined, code = CODE, origin: string | null = PAGES) =>
+    call('POST', `/api/invites/${code}/use`, { cookie, origin })
+  const friendships = () =>
+    db.prepare('SELECT user_a, user_b, status, requested_by FROM friendships').all().then((r) => r.results)
+  const invite = () => db.prepare('SELECT used_by, used_at FROM invites WHERE code = ?').bind(CODE).first()
+
+  it('spends an open link from someone with no friendship row and sends them a request', async () => {
+    const inviter = await addUser('g-1', 'Ava')
+    const me = await addUser('g-2', 'Bo')
+    await db.prepare('UPDATE users SET face_key = ? WHERE id = ?').bind(`faces/${inviter.id}/11111111-1111-1111-1111-111111111111`, inviter.id).run()
+    await addInvite(CODE, inviter.id)
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(PAGES)
+    expect(await res.json()).toEqual({ result: 'requested', to: { id: inviter.id, name: 'Ava', faceKey: null } })
+    const [a, b] = [inviter.id, me.id].sort()
+    expect(await friendships()).toEqual([{ user_a: a, user_b: b, status: 'pending', requested_by: me.id }])
+    expect(await invite()).toEqual({ used_by: me.id, used_at: NOW })
+  })
+
+  it.each([
+    ['an accepted friend', 'accepted'],
+    ['a pair with a pending request', 'pending'],
+  ] as const)('answers already for %s and leaves the link open', async (_who, status) => {
+    const inviter = await addUser('g-1', 'Ava')
+    const me = await addUser('g-2', 'Bo')
+    await befriend(inviter, me, status)
+    await addInvite(CODE, inviter.id)
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'already', status, to: { id: inviter.id, name: 'Ava', faceKey: null } })
+    expect(await friendships()).toEqual([expect.objectContaining({ status, requested_by: inviter.id })])
+    expect(await invite()).toEqual({ used_by: null, used_at: null })
+  })
+
+  it('answers own for your own link and leaves it open', async () => {
+    const me = await addUser('g-1')
+    await addInvite(CODE, me.id)
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'own' })
+    expect(await count('friendships')).toBe(0)
+    expect(await invite()).toEqual({ used_by: null, used_at: null })
+  })
+
+  it.each(['pending', 'accepted'] as const)('answers already (%s) when the person who spent the link opens it again, even once it has expired', async (status) => {
+    const inviter = await addUser('g-1', 'Ava')
+    const me = await addUser('g-2', 'Bo')
+    await addInvite(CODE, inviter.id, NOW - 15 * DAY)
+    await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(me.id, NOW - 15 * DAY).run()
+    await befriend(me, inviter, status)
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'already', status, to: { id: inviter.id, name: 'Ava', faceKey: null } })
+    expect(await friendships()).toEqual([expect.objectContaining({ status, requested_by: me.id })])
+    expect(await invite()).toEqual({ used_by: me.id, used_at: NOW - 15 * DAY })
+  })
+
+  it('answers invite_needed to the person who spent the link once the pair is gone', async () => {
+    const inviter = await addUser('g-1')
+    const me = await addUser('g-2')
+    await addInvite(CODE, inviter.id)
+    await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(me.id, NOW - DAY).run()
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual(INVITE_NEEDED)
+    expect(await count('friendships')).toBe(0)
+  })
+
+  it('answers invite_needed to someone else opening a spent link, even with a friendship of their own', async () => {
+    const inviter = await addUser('g-1')
+    const spender = await addUser('g-2')
+    const me = await addUser('g-3')
+    await befriend(inviter, me, 'accepted')
+    await addInvite(CODE, inviter.id)
+    await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(spender.id, NOW - DAY).run()
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual(INVITE_NEEDED)
+  })
+
+  it('answers 403 invite_expired for an expired unused link and changes nothing', async () => {
+    const inviter = await addUser('g-1')
+    await addInvite(CODE, inviter.id, NOW - 14 * DAY)
+    const res = await use(await cookieFor(await addUser('g-2')))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'invite_expired', message: 'This invite has expired. Ask your friend for a new link.' })
+    expect(await count('friendships')).toBe(0)
+    expect(await invite()).toEqual({ used_by: null, used_at: null })
+  })
+
+  it.each([
+    ['unknown', async () => {}],
+    ['used', async (inviterId: string, otherId: string) => {
+      await addInvite(CODE, inviterId)
+      await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(otherId, NOW - DAY).run()
+    }],
+    ['cancelled', async (inviterId: string) => {
+      await addInvite(CODE, inviterId)
+      await db.prepare('DELETE FROM invites').run()
+    }],
+  ])('answers 403 invite_needed for an %s link and writes nothing', async (_why, setUp) => {
+    const inviter = await addUser('g-1')
+    const other = await addUser('g-3')
+    await setUp(inviter.id, other.id)
+    const res = await use(await cookieFor(await addUser('g-2')))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual(INVITE_NEEDED)
+    expect(await count('friendships')).toBe(0)
+  })
+
+  it.each(['c'.repeat(21), 'c'.repeat(23), `${'c'.repeat(21)}!`])('answers 403 invite_needed for the malformed code %s', async (code) => {
+    const res = await use(await cookieFor(await addUser('g-2')), encodeURIComponent(code))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual(INVITE_NEEDED)
+  })
+
+  it('answers 403 to a foreign Origin before any database work', async () => {
+    const res = await use(undefined, CODE, 'https://evil.example')
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({ error: 'forbidden' })
+    const noOrigin = await use(undefined, CODE, null)
+    expect(noOrigin.status).toBe(403)
+  })
+
+  it('answers 401 signed_out without a session and leaves the link open', async () => {
+    await addInvite(CODE, (await addUser('g-1')).id)
+    const res = await use(undefined)
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'signed_out' })
+    expect(await invite()).toEqual({ used_by: null, used_at: null })
+  })
+
+  it('never writes the code to the log', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const inviter = await addUser('g-1')
+    const cookie = await cookieFor(await addUser('g-2'))
+    await addInvite(CODE, inviter.id)
+    log.mockClear()
+    await use(cookie)
+    await use(cookie)
+    await use(undefined)
+    await use(cookie, CODE, 'https://evil.example')
+    const lines = log.mock.calls.map(([line]) => line as string)
+    expect(lines).toHaveLength(4)
+    for (const line of lines) {
+      expect(line).not.toContain(CODE)
+      expect(JSON.parse(line)).toMatchObject({ path: '/api/invites/<redacted>' })
+    }
+  })
+})
+
 describe('DELETE /api/friends/:id', () => {
   it.each([
     ['the person asked declines', 'pending', 'b'],
@@ -1232,5 +1391,156 @@ describe('requestCount', () => {
     await ask(me, await addUser('g-4'))
     const res = await call('GET', '/api/me', { cookie: await cookieFor(me) })
     expect(await res.json()).toMatchObject({ user: { requestCount: 2 } })
+  })
+})
+
+type FeedBody = { items: { id: string; sender: { id: string; name: string; faceKey: string | null }; title: string; recipientCount: number; createdAt: number }[]; next: string | null }
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+const addItem = (n: number, senderId: string, createdAt: number) =>
+  db
+    .prepare('INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, 2, ?)')
+    .bind(uuid(n), senderId, `Dish ${n}`, createdAt)
+    .run()
+
+async function feed(cookie: string, query = ''): Promise<FeedBody> {
+  const res = await call('GET', `/api/feed${query}`, { cookie })
+  expect(res.status).toBe(200)
+  return (await res.json()) as FeedBody
+}
+
+describe('GET /api/feed', () => {
+  it('answers 401 signed_out without a session', async () => {
+    const res = await call('GET', '/api/feed')
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'signed_out' })
+  })
+
+  it('returns items with only the public fields of the sender', async () => {
+    const me = await addUser('sub-me', 'Me')
+    const friend = await addUser('sub-friend', 'Fay')
+    const faceKey = `faces/${friend.id}/11111111-1111-1111-1111-111111111111`
+    await db.prepare('UPDATE users SET face_key = ? WHERE id = ?').bind(faceKey, friend.id).run()
+    await ask(me, friend)
+    await acceptRequest(db, friend.id, me.id, NOW)
+    await addItem(1, friend.id, NOW)
+
+    const res = await call('GET', '/api/feed', { cookie: await cookieFor(me) })
+    expect(res.status).toBe(200)
+    const body = await res.text()
+    expect(JSON.parse(body)).toEqual({
+      items: [
+        {
+          id: uuid(1),
+          sender: { id: friend.id, name: 'Fay', faceKey: '11111111-1111-1111-1111-111111111111' },
+          title: 'Dish 1',
+          recipientCount: 2,
+          createdAt: NOW,
+        },
+      ],
+      next: null,
+    })
+    expect(body).not.toMatch(/@|example\.com|sub-|faces\//)
+  })
+
+  it('pages 65 items as 30, 30 and 5, unmoved by items that arrive in between', async () => {
+    const me = await addUser('sub-me')
+    const cookie = await cookieFor(me)
+    // Three items share each timestamp, so both page breaks fall inside or next to a tie.
+    for (let n = 1; n <= 65; n++) await addItem(n, me.id, NOW - 1000 + Math.floor(n / 3))
+    const first = await feed(cookie)
+    expect(first.next).toBe(`${first.items[29]!.createdAt}.${first.items[29]!.id}`)
+    for (let n = 66; n <= 68; n++) await addItem(n, me.id, NOW)
+    const second = await feed(cookie, `?before=${first.next}`)
+    const third = await feed(cookie, `?before=${second.next}`)
+    expect([first, second, third].map((page) => page.items.length)).toEqual([30, 30, 5])
+    expect(third.next).toBeNull()
+    const seen = [first, second, third].flatMap((page) => page.items.map((item) => item.id))
+    expect(seen).toEqual(Array.from({ length: 65 }, (_, i) => uuid(65 - i)))
+  })
+
+  it('has no next when the last page is exactly full', async () => {
+    const me = await addUser('sub-me')
+    for (let n = 1; n <= 2; n++) await addItem(n, me.id, NOW)
+    expect((await feed(await cookieFor(me), '?limit=2')).next).toBeNull()
+  })
+
+  it.each([
+    ['', 30],
+    ['?limit=', 30],
+    ['?limit=abc', 30],
+    ['?limit=0', 1],
+    ['?limit=-4', 1],
+    ['?limit=7', 7],
+    ['?limit=500', 50],
+  ])('takes "%s" as a limit of %i', async (query, length) => {
+    const me = await addUser('sub-me')
+    for (let n = 1; n <= 51; n++) await addItem(n, me.id, NOW)
+    expect((await feed(await cookieFor(me), query)).items).toHaveLength(length)
+  })
+
+  it.each([
+    '',
+    'abc',
+    String(NOW),
+    `${NOW}.`,
+    `.${uuid(1)}`,
+    `${NOW}.not-a-uuid`,
+    `1.5.${uuid(1)}`,
+    `-1.${uuid(1)}`,
+    `${'9'.repeat(20)}.${uuid(1)}`,
+    `${NOW}.${uuid(1)}x`,
+  ])('answers 400 bad_request to before=%s', async (before) => {
+    const me = await addUser('sub-me')
+    const res = await call('GET', `/api/feed?before=${before}`, { cookie: await cookieFor(me) })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'bad_request', message: 'The before cursor is not valid.' })
+  })
+})
+
+describe('POST /api/dev-feed-item', () => {
+  const dev = () => testEnv({ DB: db, DEV_AUTH: 'on' })
+  const share = (cookie: string | undefined, body: unknown, e: Env = dev(), base = LOCAL) =>
+    call('POST', '/api/dev-feed-item', { base, origin: VITE, cookie, body }, e)
+
+  it('is not found without DEV_AUTH or off localhost, and adds nothing', async () => {
+    const cookie = await cookieFor(await addUser('sub-me'))
+    const body = { title: 'Soup', recipientCount: 2 }
+    await expectNotFound(await share(cookie, body, testEnv({ DB: db, DEV_AUTH: undefined, APP_ORIGIN: VITE })))
+    await expectNotFound(await share(cookie, body, testEnv({ DB: db, DEV_AUTH: 'on', APP_ORIGIN: VITE }), WORKER))
+    expect(await count('feed_items')).toBe(0)
+  })
+
+  it('answers 401 signed_out without a session', async () => {
+    const res = await share(undefined, { title: 'Soup', recipientCount: 2 })
+    expect(res.status).toBe(401)
+    expect(await count('feed_items')).toBe(0)
+  })
+
+  it("adds a trimmed item for the signed-in user, which shows in their feed", async () => {
+    const me = await addUser('sub-me', 'Me')
+    const cookie = await cookieFor(me)
+    expect((await share(cookie, { title: `  ${'a'.repeat(100)}  `, recipientCount: 50 })).status).toBe(201)
+    expect((await feed(cookie)).items).toEqual([
+      { id: expect.stringMatching(UUID), sender: { id: me.id, name: 'Me', faceKey: null }, title: 'a'.repeat(100), recipientCount: 50, createdAt: NOW },
+    ])
+  })
+
+  it.each([
+    [{}],
+    [{ title: '   ', recipientCount: 1 }],
+    [{ title: 'a'.repeat(101), recipientCount: 1 }],
+    [{ title: 7, recipientCount: 1 }],
+    [{ title: 'Soup' }],
+    [{ title: 'Soup', recipientCount: 0 }],
+    [{ title: 'Soup', recipientCount: 51 }],
+    [{ title: 'Soup', recipientCount: 1.5 }],
+    [{ title: 'Soup', recipientCount: '2' }],
+    ['not json'],
+  ])('answers 400 for %j', async (body) => {
+    const res = await share(await cookieFor(await addUser('sub-me')), body)
+    expect(res.status).toBe(400)
+    expect(await count('feed_items')).toBe(0)
   })
 })

@@ -1,9 +1,10 @@
-/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites and friends. */
+/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends and the feed. */
 
 import type { Env } from '../env.ts'
 import { json } from '../http.ts'
 import {
   acceptRequest,
+  addFeedItem,
   areFriends,
   befriendWithInvite,
   cancelInvite,
@@ -13,11 +14,15 @@ import {
   createUser,
   findUserByGoogleSub,
   findUserById,
+  findInvite,
   finishOnboarding,
+  friendshipStatus,
   isInviteExpired,
+  listFeed,
   listFriends,
   listOpenInvites,
   listRequests,
+  listSent,
   MAX_OPEN_INVITES,
   removeFriendship,
   setFaceKey,
@@ -43,8 +48,17 @@ const MAX_EMAIL = 254
 /** The longest name the dev sign-in accepts; like a Google name, it is cleaned and cut to 40 before it is stored. */
 const MAX_NAME = 100
 const MAX_FACE = 262_144
+const FEED_PAGE = 30
+const MAX_FEED_PAGE = 50
+const MAX_TITLE = 100
+const MAX_RECIPIENTS = 50
+/** `<createdAt>.<id>`. 15 digits keeps the time a safe integer. */
+const FEED_CURSOR = /^(\d{1,15})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 const FACE_PATH = /^\/api\/faces\/([0-9a-f-]{36})$/
 const INVITE_PATH = /^\/api\/invites\/([A-Za-z0-9_-]{22})$/
+const INVITE_CODE = /^[A-Za-z0-9_-]{22}$/
+/** Any code shape, so a malformed one gets the same invite_needed as an unknown one. */
+const USE_INVITE_PATH = /^\/api\/invites\/([^/]+)\/use$/
 const FRIEND_PATH = /^\/api\/friends\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/accept)?$/
 /** Anything after /invites/ may be a code, whether or not it matches a route. */
 const LOGGED_CODE = /(\/invites\/).+/i
@@ -111,6 +125,8 @@ async function dispatch(
     return new Response(null, { status: 204, headers: { ...cors, 'Set-Cookie': clearCookie(secure) } })
   }
   if (route === 'POST /api/dev-session' && devAuth && local) return devSignIn(req, env, now, secure, cors)
+  if (route === 'POST /api/dev-feed-item' && devAuth && local) return devFeedItem(req, env, now, cors)
+  if (route === 'GET /api/feed') return feed(req, url, env, now, cors)
   if (route === 'POST /api/me/name') return changeName(req, env, now, cors, false)
   if (route === 'POST /api/me/onboarded') return changeName(req, env, now, cors, true)
   if (route === 'POST /api/me/face') return uploadFace(req, env, now, cors)
@@ -119,6 +135,8 @@ async function dispatch(
   if (face) return serveFace(req, env, now, face[1]!, cors)
   if (route === 'GET /api/friends') return friendsPage(req, env, now, cors)
   if (route === 'POST /api/invites') return makeInvite(req, env, now, cors)
+  const useInvite = req.method === 'POST' ? USE_INVITE_PATH.exec(url.pathname) : null
+  if (useInvite) return openInvite(req, env, now, useInvite[1]!, cors)
   const invite = req.method === 'DELETE' ? INVITE_PATH.exec(url.pathname) : null
   if (invite) return dropInvite(req, env, now, invite[1]!, cors)
   const friend = FRIEND_PATH.exec(url.pathname)
@@ -337,12 +355,44 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array | null>
 async function friendsPage(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
-  const [friends, requests, invites] = await Promise.all([
+  const [friends, requests, sent, invites] = await Promise.all([
     listFriends(env.DB, user.id),
     listRequests(env.DB, user.id),
+    listSent(env.DB, user.id),
     listOpenInvites(env.DB, user.id, now),
   ])
-  return json(200, { friends: friends.map(publicUser), requests: requests.map(publicUser), invites: invites.map(ownInvite) }, cors)
+  return json(
+    200,
+    { friends: friends.map(publicUser), requests: requests.map(notFriend), sent: sent.map(notFriend), invites: invites.map(ownInvite) },
+    cors,
+  )
+}
+
+/**
+ * POST /api/invites/:code/use: a signed-in person opens someone's invite link. With no friendship row
+ * for the pair, the link is spent and its owner gets a request (the same batch as sign-in uses). A pair
+ * that already has a row, or the person's own link, leaves it open. A link the caller spent answers
+ * with where the pair stands now. Unknown, cancelled, malformed and someone else's used codes all get
+ * the same invite_needed.
+ */
+async function openInvite(req: Request, env: Env, now: number, code: string, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  if (!INVITE_CODE.test(code)) return json(403, INVITE_NEEDED, cors)
+  const requested = await befriendWithInvite(env.DB, user.id, code, now)
+  const invite = await findInvite(env.DB, code)
+  if (!invite) return json(403, INVITE_NEEDED, cors)
+  if (!requested && invite.ownerId === user.id) return json(200, { result: 'own' }, cors)
+  // Reopening your own spent link (a lost reply, a second tab) is not a dead link.
+  const spentByCaller = invite.usedBy === user.id
+  if (!requested && !spentByCaller && invite.usedAt !== null) return json(403, INVITE_NEEDED, cors)
+  if (!requested && !spentByCaller && invite.expiresAt <= now) return json(403, INVITE_EXPIRED, cors)
+  const owner = await findUserById(env.DB, invite.ownerId)
+  if (!owner) return json(403, INVITE_NEEDED, cors)
+  if (requested) return json(200, { result: 'requested', to: notFriend(owner) }, cors)
+  const status = await friendshipStatus(env.DB, user.id, owner.id)
+  if (!status) return json(403, INVITE_NEEDED, cors)
+  return json(200, { result: 'already', status, to: status === 'accepted' ? publicUser(owner) : notFriend(owner) }, cors)
 }
 
 /** POST /api/invites `{name}`: the name of the person the link is for. */
@@ -383,6 +433,39 @@ async function dropFriend(req: Request, env: Env, now: number, otherId: string, 
   return new Response(null, { status: 204, headers: cors })
 }
 
+/** GET /api/feed?before=<createdAt>.<id>&limit=30. One row past the page says whether there is a next one. */
+async function feed(req: Request, url: URL, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const cursor = url.searchParams.get('before')
+  const match = cursor === null ? null : FEED_CURSOR.exec(cursor)
+  if (cursor !== null && !match) return json(400, { error: 'bad_request', message: 'The before cursor is not valid.' }, cors)
+  const before = match ? { createdAt: Number(match[1]), id: match[2]! } : undefined
+  const asked = Number(url.searchParams.get('limit') || FEED_PAGE)
+  const limit = Number.isInteger(asked) ? Math.min(Math.max(asked, 1), MAX_FEED_PAGE) : FEED_PAGE
+
+  const rows = await listFeed(env.DB, user.id, { before, limit: limit + 1 })
+  const items = rows.slice(0, limit)
+  const last = rows.length > limit ? items[items.length - 1] : undefined
+  const next = last ? `${last.createdAt}.${last.id}` : null
+  return json(200, { items: items.map((item) => ({ ...item, sender: publicUser(item.sender) })), next }, cors)
+}
+
+/** Local testing only, until sharing a recipe writes the feed. The route table checks DEV_AUTH and the host first. */
+async function devFeedItem(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const body = await readBody(req)
+  if (!body) return badRequest(cors)
+  const title = typeof body.title === 'string' ? body.title.trim() : ''
+  const count = body.recipientCount
+  if (!title || title.length > MAX_TITLE || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > MAX_RECIPIENTS) {
+    return badRequest(cors)
+  }
+  await addFeedItem(env.DB, user.id, title, count, now)
+  return new Response(null, { status: 201, headers: cors })
+}
+
 /** An invite as its owner sees it. Never shown to anyone else. */
 function ownInvite({ code, inviteeName, createdAt, expiresAt }: Invite): { code: string; name: string; createdAt: number; expiresAt: number } {
   return { code, name: inviteeName, createdAt, expiresAt }
@@ -393,17 +476,18 @@ function publicUser(user: Person): { id: string; name: string; faceKey: string |
   return { id: user.id, name: user.name, faceKey: faceVersion(user.faceKey) }
 }
 
+/** Someone who is not an accepted friend: faces are served only to friends, so no face version. */
+function notFriend(user: Person): ReturnType<typeof publicUser> {
+  return { id: user.id, name: user.name, faceKey: null }
+}
+
 /** The signed-in user's view of themselves: the public fields plus what the app needs to route them. */
 async function ownUser(
   db: D1Database,
   user: User,
 ): Promise<ReturnType<typeof publicUser> & { onboarded: boolean; friendsCount: number; requestCount: number }> {
-  return {
-    ...publicUser(user),
-    onboarded: user.onboardedAt !== null,
-    friendsCount: await countFriends(db, user.id),
-    requestCount: await countRequests(db, user.id),
-  }
+  const [friendsCount, requestCount] = await Promise.all([countFriends(db, user.id), countRequests(db, user.id)])
+  return { ...publicUser(user), onboarded: user.onboardedAt !== null, friendsCount, requestCount }
 }
 
 async function readBody(req: Request): Promise<Record<string, unknown> | null> {

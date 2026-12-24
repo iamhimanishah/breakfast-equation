@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import {
   acceptFriend,
   ApiError,
@@ -20,9 +21,12 @@ import { checkName } from './name.ts'
 const DAY = 86_400_000
 const COPY_HINT = 'Press Ctrl+C or Cmd+C to copy'
 
-type Section = 'requests' | 'friends' | 'invites'
-/** After a stale invite action, focus goes to a heading even when the Invites section is gone. */
-type FocusTarget = Section | 'invites-heading'
+type Section = 'requests' | 'sent' | 'friends' | 'invites'
+/**
+ * After a stale invite action, focus goes to a heading even when the Invites section is gone.
+ * After a failed reload, it goes to that message's Try again.
+ */
+type FocusTarget = Section | 'invites-heading' | 'reload'
 
 const isStale = (e: unknown) => e instanceof ApiError && e.code === 'not_found'
 /** For a friend or invite that changed elsewhere (declined, removed, used) since the list loaded. */
@@ -40,6 +44,8 @@ const headOf = (p: Person) => (p.faceKey ? faceUrl(p.id, p.faceKey) : null)
 /** Friends, friend requests and open invites, with the invite form. Shown at /friends. */
 export default function Friends() {
   const { me, setMe } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [list, setList] = useState<FriendsList | null>(null)
   // When the list arrived, for the days left on each invite.
   const [loadedAt, setLoadedAt] = useState(0)
@@ -51,8 +57,16 @@ export default function Friends() {
   const [dialogError, setDialogError] = useState('')
   // "Changed in the meantime", shown under the header so it outlives a section that empties.
   const [notice, setNotice] = useState('')
+  // A reload that failed after an action worked: the action is done, only the list is old.
+  const [reloadError, setReloadError] = useState('')
   const inviteButton = useRef<HTMLButtonElement>(null)
-  const headings = { requests: useRef<HTMLHeadingElement>(null), friends: useRef<HTMLHeadingElement>(null), invites: useRef<HTMLHeadingElement>(null) }
+  const reloadButton = useRef<HTMLButtonElement>(null)
+  const headings = {
+    requests: useRef<HTMLHeadingElement>(null),
+    sent: useRef<HTMLHeadingElement>(null),
+    friends: useRef<HTMLHeadingElement>(null),
+    invites: useRef<HTMLHeadingElement>(null),
+  }
   // Where focus goes once the list has refreshed after an action whose button went away.
   const focusAfter = useRef<FocusTarget | null>(null)
   const wasInviting = useRef(false)
@@ -75,6 +89,17 @@ export default function Friends() {
     }
   }
 
+  /** Reloads the list after something changed. A failure says the change worked and offers Try again. */
+  async function reload() {
+    try {
+      show(await getFriends())
+      setReloadError('')
+    } catch (e) {
+      focusAfter.current = 'reload'
+      setReloadError(`That worked, but the list didn't refresh. ${messageOf(e)}`)
+    }
+  }
+
   useEffect(() => {
     let live = true
     getFriends().then(
@@ -85,6 +110,15 @@ export default function Friends() {
       live = false
     }
   }, [])
+
+  // A notice handed over by the invite link page, said once: dropped from history so Back or a
+  // reload does not say it again. Set after the region is on the page, so it is announced.
+  useEffect(() => {
+    const arrived = (location.state as { notice?: unknown } | null)?.notice
+    if (typeof arrived !== 'string') return
+    void navigate(location.pathname, { replace: true, state: null })
+    queueMicrotask(() => setNotice(arrived))
+  }, [location.state, location.pathname, navigate])
 
   // Keep the sidebar badge and the Profile count in step with the list.
   useEffect(() => {
@@ -98,7 +132,9 @@ export default function Friends() {
     const where = focusAfter.current
     if (!where || !list) return
     focusAfter.current = null
-    if (where === 'requests') (headings.requests.current ?? headings.friends.current)?.focus()
+    if (where === 'reload') reloadButton.current?.focus()
+    else if (where === 'requests') (headings.requests.current ?? headings.friends.current)?.focus()
+    else if (where === 'sent') (headings.sent.current ?? headings.friends.current)?.focus()
     else if (where === 'invites') (headings.invites.current ?? inviteButton.current)?.focus()
     else if (where === 'invites-heading') (headings.invites.current ?? headings.friends.current)?.focus()
     else headings.friends.current?.focus()
@@ -119,7 +155,8 @@ export default function Friends() {
     try {
       await run()
       focusAfter.current = focusTo
-      show(await getFriends())
+      // Never throws: a failed reload after this point is shown as the list being old, not the action failing.
+      await reload()
     } catch (e) {
       if (isStale(e)) {
         // The row changed elsewhere and its section may go away: show the list as it is now.
@@ -161,11 +198,9 @@ export default function Friends() {
       // A repeat Escape can close the dialog while this runs; then no close event moves focus.
       if (dialog.current?.open) dialog.current.close()
       else headings.friends.current?.focus()
-      show(await getFriends())
+      await reload()
     } catch (e) {
-      if (removed.current) {
-        setError({ where: 'friends', message: messageOf(e) })
-      } else if (isStale(e)) {
+      if (isStale(e)) {
         // Already not a friend: treat it as removed.
         removed.current = true
         if (dialog.current?.open) dialog.current.close()
@@ -218,7 +253,18 @@ export default function Friends() {
         {notice}
       </p>
 
-      {inviting && <InviteCard onClose={() => setInviting(false)} onMade={() => void load()} />}
+      {list && reloadError && (
+        <div className="friends-status">
+          <p className="friends-error" aria-live="polite">
+            {reloadError}
+          </p>
+          <button ref={reloadButton} type="button" className="btn btn-secondary btn-sm" onClick={() => void reload()}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {inviting && <InviteCard onClose={() => setInviting(false)} onMade={() => void reload()} />}
 
       {!list ? (
         <div className="friends-status">
@@ -270,6 +316,37 @@ export default function Friends() {
                 ))}
               </ul>
               {errorFor('requests')}
+            </section>
+          )}
+
+          {list.sent.length > 0 && (
+            <section aria-labelledby="friends-sent">
+              <h2 ref={headings.sent} id="friends-sent" className="sec" tabIndex={-1}>
+                Sent
+              </h2>
+              <ul className="card friends-list">
+                {list.sent.map((p) => (
+                  <li key={p.id} className="row">
+                    <Head src={headOf(p)} size={44} />
+                    <div className="row-text">
+                      <div className="row-name">{p.name}</div>
+                      <div className="row-sub">Request sent, waiting for {p.name}</div>
+                    </div>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="link-btn"
+                        aria-label={`Withdraw request to ${p.name}`}
+                        aria-disabled={busy || undefined}
+                        onClick={() => void act('sent', () => removeFriend(p.id), 'sent')}
+                      >
+                        Withdraw
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {errorFor('sent')}
             </section>
           )}
 
@@ -357,7 +434,7 @@ export default function Friends() {
       >
         <h2 id={titleId}>Remove {removing?.name}?</h2>
         <p>You'll stop seeing each other's shares. They won't be told.</p>
-        <p className="onboard-error" role="alert">
+        <p className="onboard-error" aria-live="polite">
           {dialogError}
         </p>
         {/* aria-disabled while removing, so focus stays in the dialog; the handlers ignore presses. */}
@@ -379,6 +456,14 @@ export default function Friends() {
       </dialog>
     </>
   )
+}
+
+/** Focuses and selects all of a field. iOS Safari ignores select() on a read-only field, so the range is set too. */
+function selectAll(field: HTMLInputElement | null) {
+  if (!field) return
+  if (document.activeElement !== field) field.focus()
+  field.select()
+  field.setSelectionRange(0, field.value.length)
 }
 
 /** The name form, then the new link with Copy link. */
@@ -431,8 +516,7 @@ function InviteCard({ onClose, onMade }: { onClose(): void; onMade(): void }) {
       timer.current = setTimeout(() => setCopied(false), 2000)
     } catch {
       setCopied(false)
-      linkField.current?.focus()
-      linkField.current?.select()
+      selectAll(linkField.current)
       setHint(COPY_HINT)
     }
   }
@@ -453,7 +537,7 @@ function InviteCard({ onClose, onMade }: { onClose(): void; onMade(): void }) {
               className="field"
               value={link}
               readOnly
-              onFocus={(e) => e.currentTarget.select()}
+              onFocus={(e) => selectAll(e.currentTarget)}
             />
             <button ref={copyButton} type="button" className="btn btn-primary btn-sm" onClick={() => void copy(link)}>
               {copied ? 'Copied' : 'Copy link'}

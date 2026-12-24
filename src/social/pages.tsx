@@ -5,7 +5,7 @@ import FaceStep from './face/FaceStep.tsx'
 import Figure from './figure/Figure.tsx'
 import { checkName } from './name.ts'
 
-// Feed, Inbox and Send are empty states until S4 to S6 fill them.
+// Inbox and Send are empty states until S5 and S6 fill them.
 
 function Page({ title, lede, children }: { title: string; lede: ReactNode; children: ReactNode }) {
   return (
@@ -14,16 +14,6 @@ function Page({ title, lede, children }: { title: string; lede: ReactNode; child
       <p className="page-lede">{lede}</p>
       {children}
     </>
-  )
-}
-
-export function Feed() {
-  return (
-    <Page title="Feed" lede="What your friends cooked and shared. Just titles. The recipes stay a surprise.">
-      <div className="card empty">
-        <p>Nothing here yet. When friends share recipes, they show up here.</p>
-      </div>
-    </Page>
   )
 }
 

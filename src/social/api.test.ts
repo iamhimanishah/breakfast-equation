@@ -4,7 +4,10 @@ import {
   devSignIn,
   faceUrl,
   finishOnboarding,
+  getFeed,
+  getFriends,
   getMe,
+  openInvite,
   removeFace,
   setName,
   signInWithGoogle,
@@ -195,5 +198,84 @@ describe('profile and face', () => {
 
   it('builds the face address with the version', () => {
     expect(faceUrl('u 1', 'k/2')).toBe('https://worker.example/api/faces/u%201?v=k%2F2')
+  })
+})
+
+describe('feed', () => {
+  const ITEM = { id: 'i1', sender: { id: 'u2', name: 'Ari', faceKey: null }, title: 'Oats', recipientCount: 2, createdAt: 5 }
+
+  it('asks for the newest 30 with the session cookie', async () => {
+    reply(200, { items: [ITEM], next: '5.i1' })
+    expect(await getFeed()).toEqual({ items: [ITEM], next: '5.i1' })
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/feed?limit=30')
+    expect(init.method).toBe('GET')
+    expect(init.credentials).toBe('include')
+  })
+
+  it('passes the cursor back as before', async () => {
+    reply(200, { items: [], next: null })
+    expect(await getFeed('5.i1')).toEqual({ items: [], next: null })
+    expect(sent()[0]).toBe('https://worker.example/api/feed?limit=30&before=5.i1')
+  })
+
+  it.each([[{ next: null }], [{ items: [], next: 5 }], [{ items: [{ ...ITEM, title: 3 }], next: null }], [null]])(
+    'refuses a reply of the wrong shape: %j',
+    async (body) => {
+      reply(200, body)
+      await expect(getFeed()).rejects.toMatchObject({ code: 'server' })
+    },
+  )
+})
+
+describe('friends', () => {
+  const AVA = { id: 'u2', name: 'Ava', faceKey: null }
+
+  it('returns friends, requests, sent requests and invites', async () => {
+    const list = { friends: [], requests: [], sent: [AVA], invites: [] }
+    reply(200, list)
+    expect(await getFriends()).toEqual(list)
+  })
+
+  it('refuses a list without sent requests', async () => {
+    reply(200, { friends: [], requests: [], invites: [] })
+    await expect(getFriends()).rejects.toMatchObject({ code: 'server' })
+  })
+})
+
+describe('openInvite', () => {
+  const AVA = { id: 'u2', name: 'Ava', faceKey: null }
+
+  it.each([
+    [{ result: 'requested', to: AVA }],
+    [{ result: 'already', status: 'accepted', to: AVA }],
+    [{ result: 'already', status: 'pending', to: AVA }],
+    [{ result: 'own' }],
+  ])('posts to the code and returns %j', async (body) => {
+    reply(200, body)
+    expect(await openInvite('a/b')).toEqual(body)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/invites/a%2Fb/use')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+  })
+
+  it.each([
+    [{ result: 'requested' }],
+    [{ result: 'already', to: AVA }],
+    [{ result: 'already', status: 'maybe', to: AVA }],
+    [{ result: 'nope' }],
+    [null],
+  ])('refuses a reply of the wrong shape: %j', async (body) => {
+    reply(200, body)
+    await expect(openInvite('abc')).rejects.toMatchObject({ code: 'server' })
+  })
+
+  it.each([
+    [403, 'invite_expired'],
+    [403, 'invite_needed'],
+  ])('throws %i %s', async (status, code) => {
+    reply(status, { error: code })
+    await expect(openInvite('abc')).rejects.toMatchObject({ code })
   })
 })
