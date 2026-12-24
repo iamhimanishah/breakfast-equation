@@ -1250,6 +1250,42 @@ describe('POST /api/invites/:code/use', () => {
     expect(await invite()).toEqual({ used_by: null, used_at: null })
   })
 
+  it.each(['pending', 'accepted'] as const)('answers already (%s) when the person who spent the link opens it again, even once it has expired', async (status) => {
+    const inviter = await addUser('g-1', 'Ava')
+    const me = await addUser('g-2', 'Bo')
+    await addInvite(CODE, inviter.id, NOW - 15 * DAY)
+    await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(me.id, NOW - 15 * DAY).run()
+    await befriend(me, inviter, status)
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'already', status, to: { id: inviter.id, name: 'Ava', faceKey: null } })
+    expect(await friendships()).toEqual([expect.objectContaining({ status, requested_by: me.id })])
+    expect(await invite()).toEqual({ used_by: me.id, used_at: NOW - 15 * DAY })
+  })
+
+  it('answers invite_needed to the person who spent the link once the pair is gone', async () => {
+    const inviter = await addUser('g-1')
+    const me = await addUser('g-2')
+    await addInvite(CODE, inviter.id)
+    await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(me.id, NOW - DAY).run()
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual(INVITE_NEEDED)
+    expect(await count('friendships')).toBe(0)
+  })
+
+  it('answers invite_needed to someone else opening a spent link, even with a friendship of their own', async () => {
+    const inviter = await addUser('g-1')
+    const spender = await addUser('g-2')
+    const me = await addUser('g-3')
+    await befriend(inviter, me, 'accepted')
+    await addInvite(CODE, inviter.id)
+    await db.prepare('UPDATE invites SET used_by = ?, used_at = ?').bind(spender.id, NOW - DAY).run()
+    const res = await use(await cookieFor(me))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual(INVITE_NEEDED)
+  })
+
   it('answers 403 invite_expired for an expired unused link and changes nothing', async () => {
     const inviter = await addUser('g-1')
     await addInvite(CODE, inviter.id, NOW - 14 * DAY)
@@ -1459,7 +1495,7 @@ describe('GET /api/feed', () => {
     const me = await addUser('sub-me')
     const res = await call('GET', `/api/feed?before=${before}`, { cookie: await cookieFor(me) })
     expect(res.status).toBe(400)
-    expect(await res.json()).toMatchObject({ error: 'bad_request' })
+    expect(await res.json()).toEqual({ error: 'bad_request', message: 'The before cursor is not valid.' })
   })
 })
 

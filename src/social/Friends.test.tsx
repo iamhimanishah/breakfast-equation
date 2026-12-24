@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useEffect, useState } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from './api.ts'
@@ -405,6 +405,29 @@ describe('opening an invite link while signed in', () => {
     const message = await screen.findByText(notice)
     expect(message.closest('[aria-live="polite"]')).not.toBeNull()
     expect(screen.getByRole('heading', { level: 1, name: 'Friends' })).toBeTruthy()
+  })
+
+  test('a reply that arrives after the person has moved elsewhere does not pull them back', async () => {
+    let answer!: (use: api.InviteUse) => void
+    vi.mocked(api.openInvite).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    render(<Harness path={LINK} />)
+    await userEvent.click(screen.getAllByRole('link', { name: 'Profile' })[0]!)
+    const heading = screen.getByRole('heading', { level: 1 }).textContent
+    await act(async () => answer({ result: 'own' }))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(heading)
+    expect(api.getFriends).not.toHaveBeenCalled()
+  })
+
+  test('under StrictMode the link is used once and still lands on Friends', async () => {
+    vi.mocked(api.openInvite).mockResolvedValue({ result: 'own' })
+    vi.mocked(api.getFriends).mockResolvedValue(LIST)
+    render(
+      <StrictMode>
+        <Harness path={LINK} />
+      </StrictMode>,
+    )
+    expect(await screen.findByText("That's your own invite link.")).toBeTruthy()
+    expect(api.openInvite).toHaveBeenCalledTimes(1)
   })
 
   test.each([

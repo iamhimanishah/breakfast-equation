@@ -371,8 +371,9 @@ async function friendsPage(req: Request, env: Env, now: number, cors: Cors): Pro
 /**
  * POST /api/invites/:code/use: a signed-in person opens someone's invite link. With no friendship row
  * for the pair, the link is spent and its owner gets a request (the same batch as sign-in uses). A pair
- * that already has a row, or the person's own link, leaves it open. Unknown, used, cancelled and
- * malformed codes all get the same invite_needed.
+ * that already has a row, or the person's own link, leaves it open. A link the caller spent answers
+ * with where the pair stands now. Unknown, cancelled, malformed and someone else's used codes all get
+ * the same invite_needed.
  */
 async function openInvite(req: Request, env: Env, now: number, code: string, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -382,8 +383,10 @@ async function openInvite(req: Request, env: Env, now: number, code: string, cor
   const invite = await findInvite(env.DB, code)
   if (!invite) return json(403, INVITE_NEEDED, cors)
   if (!requested && invite.ownerId === user.id) return json(200, { result: 'own' }, cors)
-  if (!requested && invite.usedAt !== null) return json(403, INVITE_NEEDED, cors)
-  if (!requested && invite.expiresAt <= now) return json(403, INVITE_EXPIRED, cors)
+  // Reopening your own spent link (a lost reply, a second tab) is not a dead link.
+  const spentByCaller = invite.usedBy === user.id
+  if (!requested && !spentByCaller && invite.usedAt !== null) return json(403, INVITE_NEEDED, cors)
+  if (!requested && !spentByCaller && invite.expiresAt <= now) return json(403, INVITE_EXPIRED, cors)
   const owner = await findUserById(env.DB, invite.ownerId)
   if (!owner) return json(403, INVITE_NEEDED, cors)
   if (requested) return json(200, { result: 'requested', to: notFriend(owner) }, cors)
@@ -436,7 +439,7 @@ async function feed(req: Request, url: URL, env: Env, now: number, cors: Cors): 
   if (!user) return json(401, SIGNED_OUT, cors)
   const cursor = url.searchParams.get('before')
   const match = cursor === null ? null : FEED_CURSOR.exec(cursor)
-  if (cursor !== null && !match) return badRequest(cors)
+  if (cursor !== null && !match) return json(400, { error: 'bad_request', message: 'The before cursor is not valid.' }, cors)
   const before = match ? { createdAt: Number(match[1]), id: match[2]! } : undefined
   const asked = Number(url.searchParams.get('limit') || FEED_PAGE)
   const limit = Number.isInteger(asked) ? Math.min(Math.max(asked, 1), MAX_FEED_PAGE) : FEED_PAGE

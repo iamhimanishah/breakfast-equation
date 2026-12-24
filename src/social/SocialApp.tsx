@@ -62,6 +62,14 @@ function OpenInvite() {
   // Survives StrictMode's second effect run, so the link is used once.
   const started = useRef(false)
   const [signedInWithIt] = useState(() => !code || wasSent(code))
+  // False once they have moved elsewhere, so a late reply does not pull them back.
+  const live = useRef(false)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
   useEffect(() => {
     if (started.current || signedInWithIt || !code) return
     started.current = true
@@ -69,7 +77,9 @@ function OpenInvite() {
     takeInvite()
     void openInvite(code)
       .then(inviteNotice, (e: unknown) => (e instanceof ApiError && e.code === 'invite_needed' ? LINK_NEEDED : messageOf(e)))
-      .then((notice) => navigate('/friends', { replace: true, state: { notice } }))
+      .then((notice) => {
+        if (live.current) void navigate('/friends', { replace: true, state: { notice } })
+      })
   }, [code, navigate, signedInWithIt])
   if (signedInWithIt) return <Navigate to="/" replace />
   return (

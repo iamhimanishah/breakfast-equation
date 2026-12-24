@@ -170,8 +170,11 @@ export async function befriendWithInvite(db: D1Database, userId: string, code: s
 }
 
 /** An invite's owner and state, for telling apart why a link did nothing. Null for an unknown or cancelled code. */
-export function findInvite(db: D1Database, code: string): Promise<{ ownerId: string; usedAt: number | null; expiresAt: number } | null> {
-  return db.prepare('SELECT owner_id AS ownerId, used_at AS usedAt, expires_at AS expiresAt FROM invites WHERE code = ?').bind(code).first()
+export function findInvite(
+  db: D1Database,
+  code: string,
+): Promise<{ ownerId: string; usedBy: string | null; usedAt: number | null; expiresAt: number } | null> {
+  return db.prepare('SELECT owner_id AS ownerId, used_by AS usedBy, used_at AS usedAt, expires_at AS expiresAt FROM invites WHERE code = ?').bind(code).first()
 }
 
 /** The pair's friendship status, or null when they have no row. */
