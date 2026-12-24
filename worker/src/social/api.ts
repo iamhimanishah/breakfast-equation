@@ -2,24 +2,22 @@
 
 import type { Env } from '../env.ts'
 import { json } from '../http.ts'
-// useInvite is renamed here because the linter reads any use...() call as a React hook.
 import {
   areFriends,
   countFriends,
   createUser,
-  deleteUser,
-  findOpenInvite,
   findUserByGoogleSub,
   findUserById,
   finishOnboarding,
-  requestFriendship,
+  isInviteExpired,
   setFaceKey,
   setName,
-  useInvite as claimInvite,
+  signUpWithInvite,
   type User,
 } from './db.ts'
 import { faceObjectKey, faceVersion, imageType } from './faces.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
+import { cleanName, HIDDEN_CHARS, MAX_CHOSEN_NAME } from './names.ts'
 import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
 type GetKeys = () => Promise<JsonWebKey[]>
@@ -30,13 +28,13 @@ const VITE_ORIGIN = 'http://localhost:5173'
 const MAX_CREDENTIAL = 8192
 const MAX_INVITE = 100
 const MAX_EMAIL = 254
+/** The longest name the dev sign-in accepts; like a Google name, it is cleaned and cut to 40 before it is stored. */
 const MAX_NAME = 100
-/** A name the user chooses: trimmed, 1 to 40 characters. Sign-in still accepts up to MAX_NAME from Google. */
-const MAX_CHOSEN_NAME = 40
 const MAX_FACE = 262_144
 const FACE_PATH = /^\/api\/faces\/([0-9a-f-]{36})$/
 
 const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite from a friend to join.' }
+const INVITE_EXPIRED = { error: 'invite_expired', message: 'This invite has expired. Ask your friend for a new link.' }
 const UNAVAILABLE = { error: 'unavailable', message: 'Sign-in is unavailable right now. Try again in a minute.' }
 const NOT_FOUND = { error: 'not_found' }
 const SIGNED_OUT = { error: 'signed_out' }
@@ -142,7 +140,7 @@ async function signIn(
   cors: Cors,
 ): Promise<Response> {
   const user = await admit(env, who, invite, now)
-  if (!user) return json(403, INVITE_NEEDED, cors)
+  if (!user) return json(403, invite && (await isInviteExpired(env.DB, invite, now)) ? INVITE_EXPIRED : INVITE_NEEDED, cors)
   await pruneExpiredSessions(env.DB, user.id, now)
   const token = await startSession(env.DB, user.id, now)
   return json(200, { user: await ownUser(env.DB, user) }, { ...cors, 'Set-Cookie': sessionCookie(token, secure) })
@@ -151,41 +149,31 @@ async function signIn(
 /**
  * An existing user is signed in as they are, even from an invite link (the invite stays open).
  * A new user needs to be the owner or hold an open invite, which they spend and which asks its owner to be friends.
+ * The Google name is cleaned before it is stored.
  */
 async function admit(env: Env, who: { googleSub: string; email: string; name: string }, invite: string | undefined, now: number): Promise<User | null> {
   const existing = await findUserByGoogleSub(env.DB, who.googleSub)
   if (existing) return existing
+  const fresh = { ...who, name: cleanName(who.name) }
   const owner = env.OWNER_EMAIL?.trim().toLowerCase()
-  if (owner && who.email.toLowerCase() === owner) return (await createOrFindUser(env.DB, who, now)).user
+  if (owner && who.email.toLowerCase() === owner) return adoptOnRace(env.DB, who.googleSub, () => createUser(env.DB, fresh, now))
   if (!invite) return null
-  const open = await findOpenInvite(env.DB, invite)
-  // Another sign-in of this account may have spent the invite since the lookup above.
-  if (!open) return findUserByGoogleSub(env.DB, who.googleSub)
-  const { user, created } = await createOrFindUser(env.DB, who, now)
-  if (!created) return user
-  if (!(await claimInvite(env.DB, invite, user.id, now))) {
-    // Someone else spent it between the two reads.
-    await deleteUser(env.DB, user.id)
-    return null
-  }
-  await requestFriendship(env.DB, user.id, open.ownerId, now)
-  return user
+  return adoptOnRace(env.DB, who.googleSub, () => signUpWithInvite(env.DB, fresh, invite, now))
 }
 
-/** Two first sign-ins of one account can both get here: the one that loses signs in to the account the other made. */
-async function createOrFindUser(
-  db: D1Database,
-  who: { googleSub: string; email: string; name: string },
-  now: number,
-): Promise<{ user: User; created: boolean }> {
+/**
+ * Two first sign-ins of one account can both get here. The one that loses signs in to the account the
+ * other made: its insert either fails on UNIQUE(google_sub), or (when both used one invite) finds the
+ * invite spent and returns null. Either way the account is looked up again.
+ */
+async function adoptOnRace(db: D1Database, googleSub: string, create: () => Promise<User | null>): Promise<User | null> {
   try {
-    return { user: await createUser(db, who, now), created: true }
+    const user = await create()
+    if (user) return user
   } catch (e) {
     if (!(e instanceof Error && e.message.includes('UNIQUE constraint failed: users.google_sub'))) throw e
-    const user = await findUserByGoogleSub(db, who.googleSub)
-    if (!user) throw e
-    return { user, created: false }
   }
+  return findUserByGoogleSub(db, googleSub)
 }
 
 async function me(req: Request, env: Env, now: number, secure: boolean, cors: Cors): Promise<Response> {
@@ -340,9 +328,6 @@ async function readBody(req: Request): Promise<Record<string, unknown> | null> {
 function text(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : null
 }
-
-/** Control characters break one-line layouts; bidi overrides and isolates can make a name display as other text. */
-const HIDDEN_CHARS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u
 
 /** A name the user typed: trimmed, 1 to MAX_CHOSEN_NAME characters, no hidden characters, or null. */
 function chosenName(value: unknown): string | null {

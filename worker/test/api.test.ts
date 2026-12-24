@@ -64,10 +64,11 @@ const cookieFrom = (res: Response) => res.headers.get('Set-Cookie')!.split(';')[
 
 const count = async (table: string) => (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n
 
-async function addInvite(code: string, ownerId: string) {
+/** An invite made at `createdAt`, valid for 14 days from then. */
+async function addInvite(code: string, ownerId: string, createdAt = NOW) {
   await db
-    .prepare('INSERT INTO invites (code, owner_id, invitee_name, invitee_contact, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(code, ownerId, 'Friend', 'friend@example.com', NOW)
+    .prepare('INSERT INTO invites (code, owner_id, invitee_name, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(code, ownerId, 'Friend', createdAt, createdAt + 14 * DAY)
     .run()
 }
 
@@ -165,21 +166,38 @@ describe('POST /api/session', () => {
     expect(await count('users')).toBe(2)
   })
 
-  it('removes the new account when another sign-in spends the invite first', async () => {
+  it('refuses an expired invite with its own message and creates nothing', async () => {
     const inviter = await owner()
-    await addInvite('code-1', inviter.id)
-    // The invite looks open, then the claim finds it already spent, as when two people use it at once.
-    const racing = new Proxy(db, {
-      get(target, prop) {
-        if (prop !== 'prepare') return Reflect.get(target, prop)
-        return (sql: string) => (sql.startsWith('UPDATE invites') ? target.prepare(`${sql} AND 0`) : target.prepare(sql))
-      },
-    })
-    const res = await signIn({ sub: 'g-2', email: 'maya@example.com' }, 'code-1', testEnv({ DB: racing }))
+    await addInvite('code-1', inviter.id, NOW - 14 * DAY)
+    const res = await signIn({ sub: 'g-2', email: 'maya@example.com', name: 'Maya' }, 'code-1')
     expect(res.status).toBe(403)
-    expect(await res.json()).toEqual(INVITE_NEEDED)
+    expect(await res.json()).toEqual({ error: 'invite_expired', message: 'This invite has expired. Ask your friend for a new link.' })
+    expect(res.headers.get('Set-Cookie')).toBeNull()
     expect(await count('users')).toBe(1)
     expect(await count('friendships')).toBe(0)
+    expect(await db.prepare('SELECT used_at FROM invites').first()).toEqual({ used_at: null })
+  })
+
+  it('makes exactly one account when two strangers use one invite at once', async () => {
+    const inviter = await owner()
+    await addInvite('code-1', inviter.id)
+    const both = await Promise.all([
+      signIn({ sub: 'g-2', email: 'maya@example.com' }, 'code-1'),
+      signIn({ sub: 'g-3', email: 'leo@example.com' }, 'code-1'),
+    ])
+    expect(both.map((res) => res.status).sort()).toEqual([200, 403])
+    expect(await count('users')).toBe(2)
+    expect(await count('friendships')).toBe(1)
+  })
+
+  it('cleans the Google name of a new user', async () => {
+    const inviter = await owner()
+    await addInvite('code-1', inviter.id)
+    const invited = await signIn({ sub: 'g-2', email: 'maya@example.com', name: `Ma\u202Eya ${'x'.repeat(60)}` }, 'code-1')
+    expect(await invited.json()).toMatchObject({ user: { name: `Maya ${'x'.repeat(35)}` } })
+    await db.prepare('DELETE FROM users WHERE id = ?').bind(inviter.id).run()
+    const first = await signIn({ sub: 'g-1', email: 'owner@example.com', name: '\u200B' })
+    expect(await first.json()).toMatchObject({ user: { name: 'Friend' } })
   })
 
   it('signs a returning user in to the same account', async () => {
@@ -239,6 +257,21 @@ describe('POST /api/session', () => {
     expect(both.map((res) => res.status)).toEqual([200, 200])
     expect(await count('users')).toBe(2)
     expect(await count('friendships')).toBe(1)
+  })
+
+  it('signs both in when one account opens two invites at once, spending only one', async () => {
+    const inviter = await owner()
+    await addInvite('code-1', inviter.id)
+    await addInvite('code-2', inviter.id)
+    const claims = { sub: 'g-2', email: 'maya@example.com' }
+    const e = testEnv({ DB: bothLookFirst(db) })
+    const both = await Promise.all([signIn(claims, 'code-1', e), signIn(claims, 'code-2', e)])
+    expect(both.map((res) => res.status)).toEqual([200, 200])
+    const [a, b] = await Promise.all(both.map((res) => res.json()))
+    expect(a).toEqual(b)
+    expect(await count('users')).toBe(2)
+    expect(await count('friendships')).toBe(1)
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM invites WHERE used_at IS NULL').first()).toEqual({ n: 1 })
   })
 
   it('signs in the account that spent the invite between the two reads', async () => {
