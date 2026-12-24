@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import worker from '../src/index.ts'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
-import { createUser, requestFriendship, type User } from '../src/social/db.ts'
+import { acceptRequest, createUser, requestFriendship, type User } from '../src/social/db.ts'
 import { SESSION_COOKIE, SESSION_DAYS, startSession } from '../src/social/session.ts'
 import { testD1 } from './d1.ts'
 import { googleSigner } from './google-token.ts'
@@ -1155,5 +1155,156 @@ describe('requestCount', () => {
     await ask(me, await addUser('g-4'))
     const res = await call('GET', '/api/me', { cookie: await cookieFor(me) })
     expect(await res.json()).toMatchObject({ user: { requestCount: 2 } })
+  })
+})
+
+type FeedBody = { items: { id: string; sender: { id: string; name: string; faceKey: string | null }; title: string; recipientCount: number; createdAt: number }[]; next: string | null }
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+const addItem = (n: number, senderId: string, createdAt: number) =>
+  db
+    .prepare('INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, 2, ?)')
+    .bind(uuid(n), senderId, `Dish ${n}`, createdAt)
+    .run()
+
+async function feed(cookie: string, query = ''): Promise<FeedBody> {
+  const res = await call('GET', `/api/feed${query}`, { cookie })
+  expect(res.status).toBe(200)
+  return (await res.json()) as FeedBody
+}
+
+describe('GET /api/feed', () => {
+  it('answers 401 signed_out without a session', async () => {
+    const res = await call('GET', '/api/feed')
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'signed_out' })
+  })
+
+  it('returns items with only the public fields of the sender', async () => {
+    const me = await addUser('sub-me', 'Me')
+    const friend = await addUser('sub-friend', 'Fay')
+    const faceKey = `faces/${friend.id}/11111111-1111-1111-1111-111111111111`
+    await db.prepare('UPDATE users SET face_key = ? WHERE id = ?').bind(faceKey, friend.id).run()
+    await ask(me, friend)
+    await acceptRequest(db, friend.id, me.id, NOW)
+    await addItem(1, friend.id, NOW)
+
+    const res = await call('GET', '/api/feed', { cookie: await cookieFor(me) })
+    expect(res.status).toBe(200)
+    const body = await res.text()
+    expect(JSON.parse(body)).toEqual({
+      items: [
+        {
+          id: uuid(1),
+          sender: { id: friend.id, name: 'Fay', faceKey: '11111111-1111-1111-1111-111111111111' },
+          title: 'Dish 1',
+          recipientCount: 2,
+          createdAt: NOW,
+        },
+      ],
+      next: null,
+    })
+    expect(body).not.toMatch(/@|example\.com|sub-|faces\//)
+  })
+
+  it('pages 65 items as 30, 30 and 5, unmoved by items that arrive in between', async () => {
+    const me = await addUser('sub-me')
+    const cookie = await cookieFor(me)
+    // Three items share each timestamp, so both page breaks fall inside or next to a tie.
+    for (let n = 1; n <= 65; n++) await addItem(n, me.id, NOW - 1000 + Math.floor(n / 3))
+    const first = await feed(cookie)
+    expect(first.next).toBe(`${first.items[29]!.createdAt}.${first.items[29]!.id}`)
+    for (let n = 66; n <= 68; n++) await addItem(n, me.id, NOW)
+    const second = await feed(cookie, `?before=${first.next}`)
+    const third = await feed(cookie, `?before=${second.next}`)
+    expect([first, second, third].map((page) => page.items.length)).toEqual([30, 30, 5])
+    expect(third.next).toBeNull()
+    const seen = [first, second, third].flatMap((page) => page.items.map((item) => item.id))
+    expect(seen).toEqual(Array.from({ length: 65 }, (_, i) => uuid(65 - i)))
+  })
+
+  it('has no next when the last page is exactly full', async () => {
+    const me = await addUser('sub-me')
+    for (let n = 1; n <= 2; n++) await addItem(n, me.id, NOW)
+    expect((await feed(await cookieFor(me), '?limit=2')).next).toBeNull()
+  })
+
+  it.each([
+    ['', 30],
+    ['?limit=', 30],
+    ['?limit=abc', 30],
+    ['?limit=0', 1],
+    ['?limit=-4', 1],
+    ['?limit=7', 7],
+    ['?limit=500', 50],
+  ])('takes "%s" as a limit of %i', async (query, length) => {
+    const me = await addUser('sub-me')
+    for (let n = 1; n <= 51; n++) await addItem(n, me.id, NOW)
+    expect((await feed(await cookieFor(me), query)).items).toHaveLength(length)
+  })
+
+  it.each([
+    '',
+    'abc',
+    String(NOW),
+    `${NOW}.`,
+    `.${uuid(1)}`,
+    `${NOW}.not-a-uuid`,
+    `1.5.${uuid(1)}`,
+    `-1.${uuid(1)}`,
+    `${'9'.repeat(20)}.${uuid(1)}`,
+    `${NOW}.${uuid(1)}x`,
+  ])('answers 400 bad_request to before=%s', async (before) => {
+    const me = await addUser('sub-me')
+    const res = await call('GET', `/api/feed?before=${before}`, { cookie: await cookieFor(me) })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_request' })
+  })
+})
+
+describe('POST /api/dev-feed-item', () => {
+  const dev = () => testEnv({ DB: db, DEV_AUTH: 'on' })
+  const share = (cookie: string | undefined, body: unknown, e: Env = dev(), base = LOCAL) =>
+    call('POST', '/api/dev-feed-item', { base, origin: VITE, cookie, body }, e)
+
+  it('is not found without DEV_AUTH or off localhost, and adds nothing', async () => {
+    const cookie = await cookieFor(await addUser('sub-me'))
+    const body = { title: 'Soup', recipientCount: 2 }
+    await expectNotFound(await share(cookie, body, testEnv({ DB: db, DEV_AUTH: undefined, APP_ORIGIN: VITE })))
+    await expectNotFound(await share(cookie, body, testEnv({ DB: db, DEV_AUTH: 'on', APP_ORIGIN: VITE }), WORKER))
+    expect(await count('feed_items')).toBe(0)
+  })
+
+  it('answers 401 signed_out without a session', async () => {
+    const res = await share(undefined, { title: 'Soup', recipientCount: 2 })
+    expect(res.status).toBe(401)
+    expect(await count('feed_items')).toBe(0)
+  })
+
+  it("adds a trimmed item for the signed-in user, which shows in their feed", async () => {
+    const me = await addUser('sub-me', 'Me')
+    const cookie = await cookieFor(me)
+    expect((await share(cookie, { title: `  ${'a'.repeat(100)}  `, recipientCount: 50 })).status).toBe(201)
+    expect((await feed(cookie)).items).toEqual([
+      { id: expect.stringMatching(UUID), sender: { id: me.id, name: 'Me', faceKey: null }, title: 'a'.repeat(100), recipientCount: 50, createdAt: NOW },
+    ])
+  })
+
+  it.each([
+    [{}],
+    [{ title: '   ', recipientCount: 1 }],
+    [{ title: 'a'.repeat(101), recipientCount: 1 }],
+    [{ title: 7, recipientCount: 1 }],
+    [{ title: 'Soup' }],
+    [{ title: 'Soup', recipientCount: 0 }],
+    [{ title: 'Soup', recipientCount: 51 }],
+    [{ title: 'Soup', recipientCount: 1.5 }],
+    [{ title: 'Soup', recipientCount: '2' }],
+    ['not json'],
+  ])('answers 400 for %j', async (body) => {
+    const res = await share(await cookieFor(await addUser('sub-me')), body)
+    expect(res.status).toBe(400)
+    expect(await count('feed_items')).toBe(0)
   })
 })

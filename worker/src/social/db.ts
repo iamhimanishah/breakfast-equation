@@ -220,3 +220,45 @@ export async function removeFriendship(db: D1Database, userId: string, otherId: 
   const { meta } = await db.prepare('DELETE FROM friendships WHERE user_a = ? AND user_b = ?').bind(a, b).run()
   return meta.changes > 0
 }
+
+export type FeedRow = { id: string; sender: Person; title: string; recipientCount: number; createdAt: number }
+
+export async function addFeedItem(db: D1Database, senderId: string, title: string, recipientCount: number, now: number): Promise<void> {
+  await db
+    .prepare('INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), senderId, title, recipientCount, now)
+    .run()
+}
+
+const ITEM = 'SELECT fi.id, fi.sender_id, fi.title, fi.recipient_count, fi.created_at'
+
+/**
+ * The viewer's own items, plus each accepted friend's items made at or after the friendship was
+ * accepted. Newest first; `before` is the last item already seen. Two branches, so that both reach
+ * feed_items through its (sender_id, created_at) index instead of scanning everyone's items.
+ */
+export async function listFeed(
+  db: D1Database,
+  viewerId: string,
+  { before, limit }: { before?: { createdAt: number; id: string }; limit: number },
+): Promise<FeedRow[]> {
+  const older = before ? 'WHERE (i.created_at < ?) OR (i.created_at = ? AND i.id < ?)' : ''
+  const cursor = before ? [before.createdAt, before.createdAt, before.id] : []
+  const { results } = await db
+    .prepare(
+      `SELECT i.id, i.sender_id AS senderId, u.name, u.face_key AS faceKey, i.title,
+         i.recipient_count AS recipientCount, i.created_at AS createdAt
+       FROM (
+         ${ITEM} FROM feed_items fi WHERE fi.sender_id = ?
+         UNION ALL
+         ${ITEM} FROM friendships f JOIN feed_items fi
+           ON fi.sender_id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END AND fi.created_at >= f.accepted_at
+           WHERE (f.user_a = ? OR f.user_b = ?) AND f.status = 'accepted'
+       ) i JOIN users u ON u.id = i.sender_id
+       ${older}
+       ORDER BY i.created_at DESC, i.id DESC LIMIT ?`,
+    )
+    .bind(viewerId, viewerId, viewerId, viewerId, ...cursor, limit)
+    .all<Omit<FeedRow, 'sender'> & { senderId: string; name: string; faceKey: string | null }>()
+  return results.map(({ senderId, name, faceKey, ...item }) => ({ ...item, sender: { id: senderId, name, faceKey } }))
+}

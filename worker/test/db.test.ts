@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   acceptRequest,
+  addFeedItem,
   areFriends,
   cancelInvite,
   countFriends,
@@ -11,6 +12,7 @@ import {
   findUserById,
   finishOnboarding,
   isInviteExpired,
+  listFeed,
   listFriends,
   listOpenInvites,
   listRequests,
@@ -306,5 +308,93 @@ describe('accepting and removing', () => {
     expect(await removeFriendship(db, a.id, c.id)).toBe(true)
     expect(await removeFriendship(db, a.id, c.id)).toBe(false)
     expect(await rows('friendships')).toEqual([])
+  })
+})
+
+describe('listFeed', () => {
+  const post = (id: string, senderId: string, createdAt: number) =>
+    db
+      .prepare('INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, 1, ?)')
+      .bind(id, senderId, `title ${id}`, createdAt)
+      .run()
+
+  /** `from` asks at 1000 and `to` accepts at `at`. */
+  const befriend = async (from: string, to: string, at: number) => {
+    await requestFriendship(db, from, to, 1000)
+    await acceptRequest(db, to, from, at)
+  }
+
+  const ids = async (viewerId: string, before?: { createdAt: number; id: string }, limit = 30) =>
+    (await listFeed(db, viewerId, { before, limit })).map((row) => row.id)
+
+  it("returns the viewer's own item with its sender, title and count", async () => {
+    const me = await addUser('me')
+    await db.prepare('UPDATE users SET face_key = ? WHERE id = ?').bind('faces/raw-key', me.id).run()
+    await addFeedItem(db, me.id, 'Oat bowl', 3, 5000)
+    expect(await listFeed(db, me.id, { limit: 30 })).toEqual([
+      { id: expect.any(String), sender: { id: me.id, name: 'me', faceKey: 'faces/raw-key' }, title: 'Oat bowl', recipientCount: 3, createdAt: 5000 },
+    ])
+  })
+
+  it("shows an accepted friend's items from the moment of acceptance, whoever asked", async () => {
+    const me = await addUser('me')
+    const asked = await addUser('asked')
+    const asker = await addUser('asker')
+    await befriend(me.id, asked.id, 2000)
+    await befriend(asker.id, me.id, 2000)
+    await post('at-acceptance', asked.id, 2000)
+    await post('after', asker.id, 3000)
+    expect(await ids(me.id)).toEqual(['after', 'at-acceptance'])
+  })
+
+  it('hides an item made before acceptance', async () => {
+    const me = await addUser('me')
+    const friend = await addUser('friend')
+    await befriend(me.id, friend.id, 2000)
+    await post('early', friend.id, 1999)
+    expect(await ids(me.id)).toEqual([])
+  })
+
+  it.each(['mine', 'theirs'])('hides a pending friend, request %s', async (whose) => {
+    const me = await addUser('me')
+    const other = await addUser('other')
+    await (whose === 'mine' ? requestFriendship(db, me.id, other.id, 1000) : requestFriendship(db, other.id, me.id, 1000))
+    await post('pending', other.id, 3000)
+    expect(await ids(me.id)).toEqual([])
+  })
+
+  it('hides a stranger, even one who is friends with a friend', async () => {
+    const me = await addUser('me')
+    const friend = await addUser('friend')
+    const stranger = await addUser('stranger')
+    await befriend(me.id, friend.id, 2000)
+    await befriend(friend.id, stranger.id, 2000)
+    await post('stranger', stranger.id, 3000)
+    expect(await ids(me.id)).toEqual([])
+  })
+
+  it('hides a removed friend', async () => {
+    const me = await addUser('me')
+    const friend = await addUser('friend')
+    await befriend(me.id, friend.id, 2000)
+    await post('gone', friend.id, 3000)
+    expect(await ids(me.id)).toEqual(['gone'])
+    await removeFriendship(db, me.id, friend.id)
+    expect(await ids(me.id)).toEqual([])
+  })
+
+  it('orders by time then id, and a cursor splits equal timestamps without repeats', async () => {
+    const me = await addUser('me')
+    const friend = await addUser('friend')
+    await befriend(me.id, friend.id, 2000)
+    await post('b', me.id, 3000)
+    await post('a', friend.id, 3000)
+    await post('c', friend.id, 3000)
+    await post('old', me.id, 2500)
+    await post('new', friend.id, 4000)
+    expect(await ids(me.id)).toEqual(['new', 'c', 'b', 'a', 'old'])
+    expect(await ids(me.id, undefined, 2)).toEqual(['new', 'c'])
+    expect(await ids(me.id, { createdAt: 3000, id: 'c' }, 2)).toEqual(['b', 'a'])
+    expect(await ids(me.id, { createdAt: 3000, id: 'a' }, 2)).toEqual(['old'])
   })
 })
