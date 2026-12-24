@@ -67,6 +67,8 @@ export default function Onboarding() {
 
   // Skip means the blueberry head, so a face saved before a reload is removed.
   async function skip() {
+    // An upload error from before a Retake belongs to the face step, not the name step.
+    setError('')
     setFace(null)
     setStep('name')
     if (!me?.faceKey) return

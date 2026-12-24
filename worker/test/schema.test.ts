@@ -22,6 +22,21 @@ describe('D1 schema', () => {
     expect({ ...db.prepare('SELECT onboarded_at FROM users').get() }).toEqual({ onboarded_at: null })
   })
 
+  it('drops invite contacts and gives existing invites 14 days from when they were made', () => {
+    const migration = (name: string) => readFileSync(join(import.meta.dirname, '../migrations', name), 'utf8')
+    const db = new DatabaseSync(':memory:')
+    db.exec(migration('0001_social.sql'))
+    db.exec(migration('0002_onboarding.sql'))
+    db.exec("INSERT INTO users (id, google_sub, email, name, created_at) VALUES ('a', 'sub-a', 'a@example.com', 'a', 0)")
+    db.exec("INSERT INTO invites (code, owner_id, invitee_name, invitee_contact, created_at) VALUES ('open', 'a', 'Leo', 'leo@example.com', 5000)")
+    db.exec("INSERT INTO invites (code, owner_id, invitee_name, invitee_contact, used_by, used_at, created_at) VALUES ('used', 'a', 'Mo', 'mo@example.com', 'a', 6000, 5000)")
+    db.exec(migration('0003_invites.sql'))
+    expect(db.prepare('SELECT * FROM invites ORDER BY code').all().map((row) => ({ ...row }))).toEqual([
+      { code: 'open', owner_id: 'a', invitee_name: 'Leo', used_by: null, used_at: null, created_at: 5000, expires_at: 5000 + 14 * 86_400_000 },
+      { code: 'used', owner_id: 'a', invitee_name: 'Mo', used_by: 'a', used_at: 6000, created_at: 5000, expires_at: 5000 + 14 * 86_400_000 },
+    ])
+  })
+
   it('refuses a friendship stored in the wrong order', async () => {
     const db = testD1()
     await addUser(db, 'a')

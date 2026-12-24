@@ -1,25 +1,35 @@
-/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding and faces. */
+/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites and friends. */
 
 import type { Env } from '../env.ts'
 import { json } from '../http.ts'
-// useInvite is renamed here because the linter reads any use...() call as a React hook.
 import {
+  acceptRequest,
   areFriends,
+  befriendWithInvite,
+  cancelInvite,
   countFriends,
+  countRequests,
+  createInvite,
   createUser,
-  deleteUser,
-  findOpenInvite,
   findUserByGoogleSub,
   findUserById,
   finishOnboarding,
-  requestFriendship,
+  isInviteExpired,
+  listFriends,
+  listOpenInvites,
+  listRequests,
+  MAX_OPEN_INVITES,
+  removeFriendship,
   setFaceKey,
   setName,
-  useInvite as claimInvite,
+  signUpWithInvite,
+  type Invite,
+  type Person,
   type User,
 } from './db.ts'
 import { faceObjectKey, faceVersion, imageType } from './faces.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
+import { cleanName, HIDDEN_CHARS, looksEmpty, MAX_CHOSEN_NAME } from './names.ts'
 import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
 type GetKeys = () => Promise<JsonWebKey[]>
@@ -30,19 +40,24 @@ const VITE_ORIGIN = 'http://localhost:5173'
 const MAX_CREDENTIAL = 8192
 const MAX_INVITE = 100
 const MAX_EMAIL = 254
+/** The longest name the dev sign-in accepts; like a Google name, it is cleaned and cut to 40 before it is stored. */
 const MAX_NAME = 100
-/** A name the user chooses: trimmed, 1 to 40 characters. Sign-in still accepts up to MAX_NAME from Google. */
-const MAX_CHOSEN_NAME = 40
 const MAX_FACE = 262_144
 const FACE_PATH = /^\/api\/faces\/([0-9a-f-]{36})$/
+const INVITE_PATH = /^\/api\/invites\/([A-Za-z0-9_-]{22})$/
+const FRIEND_PATH = /^\/api\/friends\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/accept)?$/
+/** Anything after /invites/ may be a code, whether or not it matches a route. */
+const LOGGED_CODE = /(\/invites\/).+/i
 
 const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite from a friend to join.' }
+const INVITE_EXPIRED = { error: 'invite_expired', message: 'This invite has expired. Ask your friend for a new link.' }
 const UNAVAILABLE = { error: 'unavailable', message: 'Sign-in is unavailable right now. Try again in a minute.' }
 const NOT_FOUND = { error: 'not_found' }
 const SIGNED_OUT = { error: 'signed_out' }
 const BAD_NAME = { error: 'bad_name', message: 'A name is 1 to 40 characters.' }
 const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
 const TOO_LARGE = { error: 'too_large', message: 'The image is over 256 KB.' }
+const TOO_MANY_INVITES = { error: 'too_many_invites', message: `You have ${MAX_OPEN_INVITES} open invites. Cancel one to make another.` }
 
 export async function handleApi(req: Request, env: Env, now = Date.now(), getKeys: GetKeys = googleKeys): Promise<Response> {
   const started = Date.now()
@@ -65,8 +80,9 @@ export async function handleApi(req: Request, env: Env, now = Date.now(), getKey
     // and answered as 4xx, so no request data reaches the log.
     why = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'
   }
-  // Method, path, status, timing and why it failed: never an email, name, token or cookie.
-  console.log(JSON.stringify({ method: req.method, path: url.pathname, status: res.status, ms: Date.now() - started, ...(why ? { why } : {}) }))
+  // Method, path, status, timing and why it failed: never an email, name, token, cookie or invite code.
+  const path = url.pathname.replace(LOGGED_CODE, '$1<redacted>')
+  console.log(JSON.stringify({ method: req.method, path, status: res.status, ms: Date.now() - started, ...(why ? { why } : {}) }))
   return res
 }
 
@@ -101,6 +117,13 @@ async function dispatch(
   if (route === 'DELETE /api/me/face') return removeFace(req, env, now, cors)
   const face = req.method === 'GET' ? FACE_PATH.exec(url.pathname) : null
   if (face) return serveFace(req, env, now, face[1]!, cors)
+  if (route === 'GET /api/friends') return friendsPage(req, env, now, cors)
+  if (route === 'POST /api/invites') return makeInvite(req, env, now, cors)
+  const invite = req.method === 'DELETE' ? INVITE_PATH.exec(url.pathname) : null
+  if (invite) return dropInvite(req, env, now, invite[1]!, cors)
+  const friend = FRIEND_PATH.exec(url.pathname)
+  if (friend && req.method === 'POST' && friend[2]) return acceptFriend(req, env, now, friend[1]!, cors)
+  if (friend && req.method === 'DELETE' && !friend[2]) return dropFriend(req, env, now, friend[1]!, cors)
   return json(404, NOT_FOUND, cors)
 }
 
@@ -142,50 +165,44 @@ async function signIn(
   cors: Cors,
 ): Promise<Response> {
   const user = await admit(env, who, invite, now)
-  if (!user) return json(403, INVITE_NEEDED, cors)
+  if (!user) return json(403, invite && (await isInviteExpired(env.DB, invite, now)) ? INVITE_EXPIRED : INVITE_NEEDED, cors)
   await pruneExpiredSessions(env.DB, user.id, now)
   const token = await startSession(env.DB, user.id, now)
   return json(200, { user: await ownUser(env.DB, user) }, { ...cors, 'Set-Cookie': sessionCookie(token, secure) })
 }
 
 /**
- * An existing user is signed in as they are, even from an invite link (the invite stays open).
+ * An existing user is signed in as they are. From someone else's open invite, with no friendship row
+ * for the pair, they also spend it and ask its owner to be friends; otherwise the invite stays open.
  * A new user needs to be the owner or hold an open invite, which they spend and which asks its owner to be friends.
+ * The Google name is cleaned before it is stored.
  */
 async function admit(env: Env, who: { googleSub: string; email: string; name: string }, invite: string | undefined, now: number): Promise<User | null> {
   const existing = await findUserByGoogleSub(env.DB, who.googleSub)
-  if (existing) return existing
-  const owner = env.OWNER_EMAIL?.trim().toLowerCase()
-  if (owner && who.email.toLowerCase() === owner) return (await createOrFindUser(env.DB, who, now)).user
-  if (!invite) return null
-  const open = await findOpenInvite(env.DB, invite)
-  // Another sign-in of this account may have spent the invite since the lookup above.
-  if (!open) return findUserByGoogleSub(env.DB, who.googleSub)
-  const { user, created } = await createOrFindUser(env.DB, who, now)
-  if (!created) return user
-  if (!(await claimInvite(env.DB, invite, user.id, now))) {
-    // Someone else spent it between the two reads.
-    await deleteUser(env.DB, user.id)
-    return null
+  if (existing) {
+    if (invite) await befriendWithInvite(env.DB, existing.id, invite, now)
+    return existing
   }
-  await requestFriendship(env.DB, user.id, open.ownerId, now)
-  return user
+  const fresh = { ...who, name: cleanName(who.name) }
+  const owner = env.OWNER_EMAIL?.trim().toLowerCase()
+  if (owner && who.email.toLowerCase() === owner) return adoptOnRace(env.DB, who.googleSub, () => createUser(env.DB, fresh, now))
+  if (!invite) return null
+  return adoptOnRace(env.DB, who.googleSub, () => signUpWithInvite(env.DB, fresh, invite, now))
 }
 
-/** Two first sign-ins of one account can both get here: the one that loses signs in to the account the other made. */
-async function createOrFindUser(
-  db: D1Database,
-  who: { googleSub: string; email: string; name: string },
-  now: number,
-): Promise<{ user: User; created: boolean }> {
+/**
+ * Two first sign-ins of one account can both get here. The one that loses signs in to the account the
+ * other made: its insert either fails on UNIQUE(google_sub), or (when both used one invite) finds the
+ * invite spent and returns null. Either way the account is looked up again.
+ */
+async function adoptOnRace(db: D1Database, googleSub: string, create: () => Promise<User | null>): Promise<User | null> {
   try {
-    return { user: await createUser(db, who, now), created: true }
+    const user = await create()
+    if (user) return user
   } catch (e) {
     if (!(e instanceof Error && e.message.includes('UNIQUE constraint failed: users.google_sub'))) throw e
-    const user = await findUserByGoogleSub(db, who.googleSub)
-    if (!user) throw e
-    return { user, created: false }
   }
+  return findUserByGoogleSub(db, googleSub)
 }
 
 async function me(req: Request, env: Env, now: number, secure: boolean, cors: Cors): Promise<Response> {
@@ -317,14 +334,76 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array | null>
   return bytes
 }
 
+async function friendsPage(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const [friends, requests, invites] = await Promise.all([
+    listFriends(env.DB, user.id),
+    listRequests(env.DB, user.id),
+    listOpenInvites(env.DB, user.id, now),
+  ])
+  return json(200, { friends: friends.map(publicUser), requests: requests.map(publicUser), invites: invites.map(ownInvite) }, cors)
+}
+
+/** POST /api/invites `{name}`: the name of the person the link is for. */
+async function makeInvite(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const body = await readBody(req)
+  if (!body) return badRequest(cors)
+  const name = chosenName(body.name)
+  if (!name) return json(400, BAD_NAME, cors)
+  const invite = await createInvite(env.DB, user.id, name, now)
+  if (!invite) return json(429, TOO_MANY_INVITES, cors)
+  return json(201, { invite: ownInvite(invite) }, cors)
+}
+
+/** Only an open invite of the caller's: a used, expired or foreign code is the same 404 as an unknown one. */
+async function dropInvite(req: Request, env: Env, now: number, code: string, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const open = (await listOpenInvites(env.DB, user.id, now)).some((invite) => invite.code === code)
+  if (!open || !(await cancelInvite(env.DB, user.id, code))) return json(404, NOT_FOUND, cors)
+  return new Response(null, { status: 204, headers: cors })
+}
+
+async function acceptFriend(req: Request, env: Env, now: number, otherId: string, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  if (!(await acceptRequest(env.DB, user.id, otherId, now))) return json(404, NOT_FOUND, cors)
+  const friend = await findUserById(env.DB, otherId)
+  return friend ? json(200, { friend: publicUser(friend) }, cors) : json(404, NOT_FOUND, cors)
+}
+
+/** Declines a request or removes a friend. The pair's row is found from the caller's id, so no one else's can be touched. */
+async function dropFriend(req: Request, env: Env, now: number, otherId: string, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  if (!(await removeFriendship(env.DB, user.id, otherId))) return json(404, NOT_FOUND, cors)
+  return new Response(null, { status: 204, headers: cors })
+}
+
+/** An invite as its owner sees it. Never shown to anyone else. */
+function ownInvite({ code, inviteeName, createdAt, expiresAt }: Invite): { code: string; name: string; createdAt: number; expiresAt: number } {
+  return { code, name: inviteeName, createdAt, expiresAt }
+}
+
 /** All any response says about another user: never their email, Google id or R2 key. */
-function publicUser(user: User): { id: string; name: string; faceKey: string | null } {
+function publicUser(user: Person): { id: string; name: string; faceKey: string | null } {
   return { id: user.id, name: user.name, faceKey: faceVersion(user.faceKey) }
 }
 
 /** The signed-in user's view of themselves: the public fields plus what the app needs to route them. */
-async function ownUser(db: D1Database, user: User): Promise<ReturnType<typeof publicUser> & { onboarded: boolean; friendsCount: number }> {
-  return { ...publicUser(user), onboarded: user.onboardedAt !== null, friendsCount: await countFriends(db, user.id) }
+async function ownUser(
+  db: D1Database,
+  user: User,
+): Promise<ReturnType<typeof publicUser> & { onboarded: boolean; friendsCount: number; requestCount: number }> {
+  return {
+    ...publicUser(user),
+    onboarded: user.onboardedAt !== null,
+    friendsCount: await countFriends(db, user.id),
+    requestCount: await countRequests(db, user.id),
+  }
 }
 
 async function readBody(req: Request): Promise<Record<string, unknown> | null> {
@@ -341,14 +420,11 @@ function text(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : null
 }
 
-/** Control characters break one-line layouts; bidi overrides and isolates can make a name display as other text. */
-const HIDDEN_CHARS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u
-
-/** A name the user typed: trimmed, 1 to MAX_CHOSEN_NAME characters, no hidden characters, or null. */
+/** A name the user typed: trimmed, 1 to MAX_CHOSEN_NAME characters, something visible, no hidden characters, or null. */
 function chosenName(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const name = value.trim()
-  return name !== '' && name.length <= MAX_CHOSEN_NAME && !HIDDEN_CHARS.test(name) ? name : null
+  return !looksEmpty(name) && name.length <= MAX_CHOSEN_NAME && !HIDDEN_CHARS.test(name) ? name : null
 }
 
 /** undefined when absent, false when present but not acceptable. */

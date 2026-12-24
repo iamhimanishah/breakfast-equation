@@ -84,6 +84,7 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
   const shownPath = useRef(pathname)
   // A new face has a new faceKey, so a new URL, and shows at once.
   const head = me?.faceKey ? faceUrl(me.id, me.faceKey) : null
+  const requests = me?.requestCount ?? 0
 
   // Put the tab title back when the shell goes away (sign out).
   useEffect(() => {
@@ -128,6 +129,11 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
               key={item.to}
               to={item.to}
               end={item.to === '/'}
+              aria-label={
+                item.to === '/friends' && requests > 0
+                  ? `Friends, ${requests} ${requests === 1 ? 'request' : 'requests'}`
+                  : undefined
+              }
               className={({ isActive }) => (isActive ? 'nav nav-on' : 'nav')}
             >
               <span className="nav-icon">{item.icon ?? <Head src={head} size={22} />}</span>
@@ -140,6 +146,11 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
                 </>
               ) : (
                 <span>{item.label}</span>
+              )}
+              {item.to === '/friends' && requests > 0 && (
+                <span className="badge" aria-hidden="true">
+                  {requests}
+                </span>
               )}
               {item.to === '/inbox' && unread > 0 && (
                 <span className="badge" aria-label={`${unread} unread`}>

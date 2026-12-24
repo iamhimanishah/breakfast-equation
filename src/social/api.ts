@@ -2,10 +2,27 @@ import { workerUrl } from '../worker-client.ts'
 
 const TIMEOUT_MS = 12_000
 
-export type Me = { id: string; name: string; faceKey: string | null; onboarded: boolean; friendsCount: number }
+export type Me = {
+  id: string
+  name: string
+  faceKey: string | null
+  onboarded: boolean
+  friendsCount: number
+  /** Friend requests waiting for this person's answer. */
+  requestCount: number
+}
+
+/** All the app is told about another person. */
+export type Person = { id: string; name: string; faceKey: string | null }
+/** One of the person's own open invites. Times are epoch milliseconds. */
+export type Invite = { code: string; name: string; createdAt: number; expiresAt: number }
+export type FriendsList = { friends: Person[]; requests: Person[]; invites: Invite[] }
 
 type ErrorCode =
   | 'invite_needed'
+  | 'invite_expired'
+  | 'too_many_invites'
+  | 'not_found'
   | 'bad_token'
   | 'unavailable'
   | 'signed_out'
@@ -18,6 +35,10 @@ type ErrorCode =
 const SERVER = 'Something went wrong on our side. Try again.'
 const MESSAGES: Record<ErrorCode, string> = {
   invite_needed: 'You need an invite from a friend to join.',
+  invite_expired: 'This invite has expired. Ask your friend for a new link.',
+  too_many_invites: 'You have 20 open invites. Cancel one to make another.',
+  // The Friends page shows its own sentence for this; anywhere else it is a plain server error.
+  not_found: SERVER,
   bad_token: "That sign-in didn't work. Try again.",
   unavailable: 'Sign-in is unavailable right now. Try again in a minute.',
   // Never shown: getMe turns this into null.
@@ -130,4 +151,37 @@ export function removeFace(): Promise<Me> {
 /** The face image, served only to its owner and accepted friends. The version busts the cache. */
 export function faceUrl(userId: string, faceKey: string): string {
   return `${workerUrl() ?? ''}/api/faces/${encodeURIComponent(userId)}?v=${encodeURIComponent(faceKey)}`
+}
+
+export async function getFriends(): Promise<FriendsList> {
+  const list = (await call('GET', '/api/friends')) as Partial<FriendsList> | null | undefined
+  if (!list?.friends || !list.requests || !list.invites) throw new ApiError('server')
+  return list as FriendsList
+}
+
+/** A single-use link for the named person, open for 14 days. */
+export async function createInvite(name: string): Promise<Invite> {
+  const invite = ((await call('POST', '/api/invites', { name })) as { invite?: Invite } | null | undefined)?.invite
+  if (!invite) throw new ApiError('server')
+  return invite
+}
+
+export async function cancelInvite(code: string): Promise<void> {
+  await call('DELETE', `/api/invites/${encodeURIComponent(code)}`)
+}
+
+export async function acceptFriend(id: string): Promise<Person> {
+  const friend = ((await call('POST', `/api/friends/${encodeURIComponent(id)}/accept`)) as { friend?: Person } | null | undefined)?.friend
+  if (!friend) throw new ApiError('server')
+  return friend
+}
+
+/** Declines a request or removes a friend. */
+export async function removeFriend(id: string): Promise<void> {
+  await call('DELETE', `/api/friends/${encodeURIComponent(id)}`)
+}
+
+/** The full address of an invite on this site, to send to the friend. */
+export function inviteLink(code: string): string {
+  return new URL(`${import.meta.env.BASE_URL}invite/${code}`, window.location.origin).href
 }

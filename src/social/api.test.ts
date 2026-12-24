@@ -12,7 +12,7 @@ import {
   uploadFace,
 } from './api.ts'
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 const INVITE_NEEDED = 'You need an invite from a friend to join.'
 const BAD_TOKEN = "That sign-in didn't work. Try again."
 const UNAVAILABLE = 'Sign-in is unavailable right now. Try again in a minute.'
@@ -154,6 +154,11 @@ describe('profile and face', () => {
     expect(init.method).toBe('POST')
     expect(init.credentials).toBe('include')
     expect(JSON.parse(init.body as string)).toEqual({ name: 'Maya' })
+  })
+
+  it('keeps the not_found code but shows the generic sentence, so only the Friends page words it', async () => {
+    reply(404, { error: 'not_found' })
+    await expect(setName('Maya')).rejects.toMatchObject({ code: 'not_found', message: SERVER })
   })
 
   it('maps bad_name to its sentence', async () => {

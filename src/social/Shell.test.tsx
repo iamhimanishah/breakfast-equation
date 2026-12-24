@@ -8,7 +8,7 @@ import { AuthContext, type Auth } from './auth-context.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 
 function fakeAuth(over: Partial<Auth> = {}): Auth {
   return {
@@ -73,6 +73,23 @@ test('Profile shows the person name', () => {
 test('the Inbox badge is hidden while the count is 0', () => {
   mount('/')
   expect(screen.queryByText(/unread/)).toBeNull()
+})
+
+test('the Friends badge shows the request count with its own accessible name', () => {
+  mount('/inbox', fakeAuth({ me: { ...USER, requestCount: 2 } }))
+  const link = screen.getByRole('link', { name: 'Friends, 2 requests' })
+  expect(link.querySelector('.badge')?.textContent).toBe('2')
+})
+
+test('one request reads in the singular', () => {
+  mount('/inbox', fakeAuth({ me: { ...USER, requestCount: 1 } }))
+  expect(screen.getByRole('link', { name: 'Friends, 1 request' })).toBeTruthy()
+})
+
+test('the Friends badge is hidden at 0 requests', () => {
+  mount('/inbox')
+  const link = screen.getByRole('link', { name: 'Friends' })
+  expect(link.querySelector('.badge')).toBeNull()
 })
 
 test('Sign out calls signOut', async () => {
