@@ -106,6 +106,13 @@ Today's standalone nutrition tool is removed at switch-over (Himani, 2026-12-11:
 | Feed refresh (2026-12-23) | Checks every 30 s while the page is visible; new items show a "New items" pill instead of jumping the list |
 | Request badge (2026-12-23) | Count badge on Friends in the sidebar and phone bar |
 | Feed times (2026-12-23) | "just now", "5 min ago", "3 h ago", "yesterday", then "Dec 12" (with the year if not this year); the exact time on hover |
+| S5 shipping (2026-12-24) | One plan, two PRs: Break it down first, the send flow stacked on it |
+| Step media (2026-12-24) | Photos and short videos; the browser shrinks photos to at most 1600 px; videos up to 30 s and 25 MB upload as they are |
+| Upload time (2026-12-24) | As soon as it is attached; S6's daily cleanup removes uploads from abandoned drafts |
+| Send drafts (2026-12-24) | Title, text, rows and steps (not media) kept on this device, with "Start over" |
+| AI limit (2026-12-24) | 10 AI breakdowns a day per person, on top of the site-wide cap |
+| AI offer (2026-12-24) | Only when the rules give fewer than 5 steps |
+| Recipients (2026-12-24) | Tick friends, plus "Select all" |
 
 ## How it fits together
 

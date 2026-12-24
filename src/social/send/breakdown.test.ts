@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest'
+import { ACTIONS } from '../figure/actions'
+import { actionFor, breakDown, EXAMPLE, STEP_ACTIONS } from './breakdown'
+
+const texts = (text: string, names?: string[]) => breakDown(text, names).map((s) => s.text)
+const words = (s: string) => s.match(/[a-z0-9]+/gi) ?? []
+
+describe('actionFor', () => {
+  it('has every action but wave', () => {
+    expect([...STEP_ACTIONS]).toEqual(ACTIONS.filter((a) => a !== 'wave'))
+  })
+
+  it.each([
+    ['chop', ['Chop the onion', 'Cut it up', 'Slice the bread', 'Dice a pepper', 'Halve the lime', 'Mince garlic', 'Peel it']],
+    ['mash', ['Mash the beans', 'Smash the potatoes', 'Crush the nuts']],
+    ['stir', ['Stir well', 'Mix it up', 'Combine everything', 'Simmer gently', 'Cook for 5 minutes', 'Let it rest']],
+    ['pour', ['Pour in the milk', 'Drizzle with oil']],
+    ['toast', ['Toast the bread', 'Grill the halloumi']],
+    ['spread', ['Spread the butter', 'Smear the paste']],
+    ['crack', ['Crack two into a bowl', 'Now the eggs go in']],
+    ['whisk', ['Whisk until pale', 'Beat the whites']],
+    ['flip', ['Flip the pancake', 'Fold it over', 'Turn once']],
+    ['sprinkle', ['Sprinkle the herbs', 'Season well', 'Top with basil', 'Garnish with mint', 'Add the salt']],
+    ['serve', ['Serve', 'Plate it up', 'Enjoy while warm']],
+  ] as const)('maps %s sentences', (action, sentences) => {
+    for (const sentence of sentences) expect([sentence, actionFor(sentence)]).toEqual([sentence, action])
+  })
+
+  it('never picks wave', () => {
+    expect(actionFor('Wave at the camera')).toBe('stir')
+  })
+})
+
+describe('breakDown', () => {
+  it('gives the prototype steps for the example', () => {
+    expect(breakDown(EXAMPLE.text)).toEqual([
+      { text: 'Halve the avocado and scoop it out', action: 'chop' },
+      { text: 'Mash with salt and lemon', action: 'mash' },
+      { text: 'Toast the bread', action: 'toast' },
+      { text: 'Spread the avocado on the toast', action: 'spread' },
+      { text: 'Add chili flakes and pepper', action: 'sprinkle' },
+      { text: 'Serve', action: 'serve' },
+    ])
+    expect(EXAMPLE.title).toBe('Avocado toast')
+    expect(EXAMPLE.ingredients).toHaveLength(6)
+    expect(EXAMPLE.ingredients[0]).toEqual({ name: 'ripe avocado', qty: '1', unit: 'whole' })
+  })
+
+  it('hands out copies of the example steps', () => {
+    breakDown(EXAMPLE.text)[0].text = 'changed'
+    expect(EXAMPLE.steps[0].text).toBe('Halve the avocado and scoop it out')
+  })
+
+  it('takes only what follows a method heading', () => {
+    for (const heading of ['Method', 'Directions:', 'STEPS', 'Instructions']) {
+      expect(texts(`Toast\nMy favourite.\n2 slices bread\n${heading}\n1. Toast the bread.\nStep 2: Butter it. Serve.`)).toEqual([
+        'Toast the bread',
+        'Butter it',
+        'Serve',
+      ])
+    }
+  })
+
+  it('takes numbered or bulleted lines, without ingredient rows', () => {
+    expect(texts('Eggs\n- 2 eggs\n- 1 tbsp butter\n- Melt the butter\n* Crack the eggs\n• Serve')).toEqual([
+      'Melt the butter',
+      'Crack the eggs',
+      'Serve',
+    ])
+  })
+
+  it('keeps the paragraph when the only other list lines are bare ingredients', () => {
+    expect(texts('- 2 eggs\n- salt\n\nBeat the eggs. Cook them.', ['eggs', 'salt'])).toEqual([
+      'Beat the eggs',
+      'Cook them',
+    ])
+    expect(texts('- 2 eggs\n- salt\n\nBeat the eggs. Cook them.')).toEqual(['salt', 'Beat the eggs', 'Cook them'])
+  })
+
+  it('leaves out rows that match an ingredient name or say to taste', () => {
+    expect(texts('Ingredients\nsourdough\nsalt to taste\nToast it.', ['Sourdough'])).toEqual(['Toast it'])
+  })
+
+  it('keeps a sentence that starts with an amount', () => {
+    expect(texts('A few minutes later flip it.\n2 minutes more and serve.')).toEqual([
+      'A few minutes later flip it',
+      '2 minutes more and serve',
+    ])
+  })
+
+  it('merges 15 numbered steps into 8 without losing one', () => {
+    const sentences = Array.from({ length: 15 }, (_, i) => `Stir pot number ${i + 1}`)
+    const steps = texts(sentences.map((s, i) => `${i + 1}. ${s}.`).join('\n'))
+    expect(steps).toHaveLength(8)
+    expect(steps.join('; ')).toBe(sentences.join('; '))
+  })
+
+  it('gives one step per sentence of a paragraph', () => {
+    expect(texts('Chop the onion. Fry it! Add stock. Simmer. Serve.')).toEqual([
+      'Chop the onion',
+      'Fry it',
+      'Add stock',
+      'Simmer',
+      'Serve',
+    ])
+    expect(texts('Stir it. '.repeat(20))).toHaveLength(8)
+  })
+
+  it('gives one step holding the text for an ingredient list only', () => {
+    const list = '2 eggs\n1 cup milk\n1 pinch salt'
+    expect(breakDown(`  ${list}\n`)).toEqual([{ text: list, action: 'crack' }])
+  })
+
+  it('cuts that one step to 200 characters at a word', () => {
+    const list = Array.from({ length: 30 }, () => '2 cups flour').join('\n')
+    const [step, ...rest] = texts(list)
+    expect(rest).toEqual([])
+    expect(step.length).toBeLessThanOrEqual(200)
+    expect(list.startsWith(step)).toBe(true)
+    expect(list[step.length]).toMatch(/\s/)
+  })
+
+  it('gives nothing for empty text', () => {
+    expect(breakDown('')).toEqual([])
+    expect(breakDown(' \n\n ')).toEqual([])
+  })
+
+  it.each([
+    ['with commas', 'stir the pot slowly, '],
+    ['without punctuation', 'stir the pot slowly '],
+  ])('splits a long sentence %s under 200 without losing words', (_, part) => {
+    const sentence = part.repeat(30).trim()
+    expect(sentence.length).toBeGreaterThan(590)
+    const steps = texts(sentence)
+    expect(steps.length).toBeGreaterThan(1)
+    for (const step of steps) expect(step.length).toBeLessThanOrEqual(200)
+    expect(words(steps.join(' '))).toEqual(words(sentence))
+  })
+
+  it('splits at a clause boundary', () => {
+    const first = `${'very '.repeat(20)}slowly stir`
+    const second = `then ${'really '.repeat(20)}rest`
+    expect(texts(`${first}, ${second}`)).toEqual([first, second])
+  })
+
+  it('adds no filler', () => {
+    const text = 'Toast the bread.'
+    expect(breakDown(text)).toEqual([{ text: 'Toast the bread', action: 'toast' }])
+  })
+})
