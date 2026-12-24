@@ -100,6 +100,7 @@ Today's standalone nutrition tool is removed at switch-over (Himani, 2026-12-11:
 | Invite form (2026-12-23) | Name only; no email or phone is collected or stored |
 | Invite expiry (2026-12-23) | 14 days; the pending row shows days left and can be cancelled; an expired link says so |
 | Remove a friend (2026-12-23) | A confirm dialog first, then a quiet removal: no notice to them, and both lists and feeds drop each other |
+| Re-friending (2026-12-23) | An existing account that opens a new, open invite link from someone it has no friendship row with spends the link and sends that person a friend request, in one batch; a link from an existing friend, a pending pair, or your own link just signs you in and stays open |
 | Feed length (2026-12-23) | Newest 30, then "Show more" for the next 30 |
 | Feed refresh (2026-12-23) | Checks every 30 s while the page is visible; new items show a "New items" pill instead of jumping the list |
 | Request badge (2026-12-23) | Count badge on Friends in the sidebar and phone bar |
