@@ -139,6 +139,8 @@ OWNER_EMAIL=<your email>
 
 `DEV_AUTH=on` turns on `POST /api/dev-session`, which signs you in by email with no Google token. It only answers on `localhost` or `127.0.0.1`. Never set `DEV_AUTH` in `wrangler.jsonc` or on Cloudflare.
 
+Local sign-in also needs `VITE_WORKER_URL=http://localhost:8787` in `.env.local` at the repo root.
+
 ## Changing things later
 
 - **Caps.** Edit `DAILY_AI_CAP` (AI calls per day, default 300) or `HOURLY_USDA_CAP` (brand searches per hour, default 800) under `vars` in `worker/wrangler.jsonc`, then run `npx wrangler deploy` again. Changes made in the Cloudflare dashboard are overwritten by the next deploy.

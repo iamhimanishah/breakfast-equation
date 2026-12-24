@@ -1,0 +1,34 @@
+.social-app .gallery {
+  padding: 24px 12px;
+}
+
+.social-app .gallery-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap-min);
+}
+
+.social-app .gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.social-app .gallery-card {
+  padding: 12px;
+}
+
+.social-app .gallery-card h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.social-app .gallery-pair {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}

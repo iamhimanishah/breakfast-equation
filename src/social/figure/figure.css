@@ -1,0 +1,23 @@
+.social-app .fig {
+  position: relative;
+  flex: none;
+}
+
+.social-app .fig-body {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.social-app .fig-head {
+  position: absolute;
+  left: 25.93%;
+  top: 8.33%;
+  width: 27.78%;
+  height: 27.78%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
