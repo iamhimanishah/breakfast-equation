@@ -890,6 +890,69 @@
   gap: 12px;
 }
 
+/* Feed: share rows, the "New items" pill and Show more */
+.social-app .feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.social-app .feed-row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+/* Rows take focus only from the page (after New items or Show more); inset, as the card clips. */
+.social-app .feed-row:focus {
+  outline: none;
+}
+
+.social-app .feed-row:focus-visible {
+  outline: 3px solid var(--blue-600);
+  outline-offset: -3px;
+}
+
+.social-app .feed-line {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.social-app .feed-line b {
+  font-weight: 600;
+}
+
+.social-app .feed-row time {
+  display: block;
+  margin-top: 2px;
+}
+
+/* Stays in view while scrolling the list; takes no space when empty. */
+.social-app .feed-fresh:not(:empty) {
+  position: sticky;
+  top: 12px;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  margin: -8px 0 16px;
+}
+
+.social-app .feed-pill {
+  box-shadow: 0 4px 14px rgb(24 95 165 / 0.25);
+}
+
+.social-app .feed-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.social-app .feed-more-error:not(:empty) {
+  text-align: center;
+}
+
 /* Phones: a top bar with the logo and Sign out, and the five nav items in a fixed bottom bar */
 @media (max-width: 759px) {
   .social-app .shell {

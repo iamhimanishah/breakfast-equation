@@ -17,6 +17,10 @@ export type Person = { id: string; name: string; faceKey: string | null }
 /** One of the person's own open invites. Times are epoch milliseconds. */
 export type Invite = { code: string; name: string; createdAt: number; expiresAt: number }
 export type FriendsList = { friends: Person[]; requests: Person[]; invites: Invite[] }
+/** A share in the feed: its title and how many friends got it, never the recipe. */
+export type FeedItem = { id: string; sender: Person; title: string; recipientCount: number; createdAt: number }
+/** `next` goes back verbatim as `before` for the following page, or is null at the end. */
+export type FeedPage = { items: FeedItem[]; next: string | null }
 
 type ErrorCode =
   | 'invite_needed'
@@ -179,6 +183,32 @@ export async function acceptFriend(id: string): Promise<Person> {
 /** Declines a request or removes a friend. */
 export async function removeFriend(id: string): Promise<void> {
   await call('DELETE', `/api/friends/${encodeURIComponent(id)}`)
+}
+
+const FEED_PAGE = 30
+
+function isFeedItem(x: unknown): x is FeedItem {
+  const i = x as Partial<FeedItem> | null
+  return (
+    typeof i?.id === 'string' &&
+    typeof i.title === 'string' &&
+    typeof i.recipientCount === 'number' &&
+    typeof i.createdAt === 'number' &&
+    typeof i.sender?.id === 'string' &&
+    typeof i.sender.name === 'string'
+  )
+}
+
+/** The newest 30 shares, or the 30 after a cursor from an earlier page. */
+export async function getFeed(before?: string): Promise<FeedPage> {
+  const query = new URLSearchParams({ limit: String(FEED_PAGE) })
+  if (before !== undefined) query.set('before', before)
+  const reply = (await call('GET', `/api/feed?${query}`)) as Partial<FeedPage> | null | undefined
+  const next = reply?.next
+  if (!Array.isArray(reply?.items) || !reply.items.every(isFeedItem) || (next !== null && typeof next !== 'string')) {
+    throw new ApiError('server')
+  }
+  return { items: reply.items, next }
 }
 
 /** The full address of an invite on this site, to send to the friend. */

@@ -4,6 +4,7 @@ import {
   devSignIn,
   faceUrl,
   finishOnboarding,
+  getFeed,
   getMe,
   removeFace,
   setName,
@@ -191,4 +192,31 @@ describe('profile and face', () => {
   it('builds the face address with the version', () => {
     expect(faceUrl('u 1', 'k/2')).toBe('https://worker.example/api/faces/u%201?v=k%2F2')
   })
+})
+
+describe('feed', () => {
+  const ITEM = { id: 'i1', sender: { id: 'u2', name: 'Ari', faceKey: null }, title: 'Oats', recipientCount: 2, createdAt: 5 }
+
+  it('asks for the newest 30 with the session cookie', async () => {
+    reply(200, { items: [ITEM], next: '5.i1' })
+    expect(await getFeed()).toEqual({ items: [ITEM], next: '5.i1' })
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/feed?limit=30')
+    expect(init.method).toBe('GET')
+    expect(init.credentials).toBe('include')
+  })
+
+  it('passes the cursor back as before', async () => {
+    reply(200, { items: [], next: null })
+    expect(await getFeed('5.i1')).toEqual({ items: [], next: null })
+    expect(sent()[0]).toBe('https://worker.example/api/feed?limit=30&before=5.i1')
+  })
+
+  it.each([[{ next: null }], [{ items: [], next: 5 }], [{ items: [{ ...ITEM, title: 3 }], next: null }], [null]])(
+    'refuses a reply of the wrong shape: %j',
+    async (body) => {
+      reply(200, body)
+      await expect(getFeed()).rejects.toMatchObject({ code: 'server' })
+    },
+  )
 })

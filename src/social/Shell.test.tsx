@@ -3,10 +3,15 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ApiError } from './api.ts'
+import { ApiError, getFeed } from './api.ts'
 import { AuthContext, type Auth } from './auth-context.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
+
+vi.mock('./api.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api.ts')>()),
+  getFeed: vi.fn(async () => ({ items: [], next: null })),
+}))
 
 const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 
@@ -121,10 +126,11 @@ test('signed out on any page shows the welcome', () => {
   expect(takeInvite()).toBeUndefined()
 })
 
-test('an unknown path shows the Feed', () => {
+test('an unknown path shows the Feed', async () => {
   mount('/nope/here')
   expect(screen.getByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
-  expect(screen.getByText('Nothing here yet. When friends share recipes, they show up here.')).toBeTruthy()
+  expect(await screen.findByText('Nothing here yet. When friends share recipes, they show up here.')).toBeTruthy()
+  expect(getFeed).toHaveBeenCalled()
 })
 
 test('loading shows a quiet status', () => {
