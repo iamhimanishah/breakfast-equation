@@ -147,9 +147,10 @@ export async function signUpWithInvite(
  * in one batch (one transaction), but only while the pair has no friendship row. The claim runs only
  * then, and the request only for the invite this user spent at `now`, so a code that is not open, the
  * user's own code, or a pair that already has a row writes nothing and leaves the invite as it was.
+ * True when it wrote the request.
  */
-export async function befriendWithInvite(db: D1Database, userId: string, code: string, now: number): Promise<void> {
-  await db.batch([
+export async function befriendWithInvite(db: D1Database, userId: string, code: string, now: number): Promise<boolean> {
+  const [, request] = await db.batch([
     db
       .prepare(
         `UPDATE invites SET used_by = ?, used_at = ?
@@ -165,6 +166,19 @@ export async function befriendWithInvite(db: D1Database, userId: string, code: s
       )
       .bind(userId, userId, userId, now, code, userId, now),
   ])
+  return (request?.meta.changes ?? 0) > 0
+}
+
+/** An invite's owner and state, for telling apart why a link did nothing. Null for an unknown or cancelled code. */
+export function findInvite(db: D1Database, code: string): Promise<{ ownerId: string; usedAt: number | null; expiresAt: number } | null> {
+  return db.prepare('SELECT owner_id AS ownerId, used_at AS usedAt, expires_at AS expiresAt FROM invites WHERE code = ?').bind(code).first()
+}
+
+/** The pair's friendship status, or null when they have no row. */
+export async function friendshipStatus(db: D1Database, a: string, b: string): Promise<'pending' | 'accepted' | null> {
+  const [low, high] = a < b ? [a, b] : [b, a]
+  const row = await db.prepare('SELECT status FROM friendships WHERE user_a = ? AND user_b = ?').bind(low, high).first<{ status: 'pending' | 'accepted' }>()
+  return row?.status ?? null
 }
 
 /** Accepted friendships only. False for a === b, which the table cannot hold. */
@@ -202,6 +216,18 @@ export async function listRequests(db: D1Database, userId: string): Promise<Pers
   const { results } = await db
     .prepare(
       `${PERSON} ON ${OTHER} WHERE (f.user_a = ? OR f.user_b = ?) AND f.status = 'pending' AND f.requested_by <> ?
+       ORDER BY f.created_at DESC, u.id`,
+    )
+    .bind(userId, userId, userId, userId)
+    .all<Person>()
+  return results
+}
+
+/** Pending requests this user made, newest first. */
+export async function listSent(db: D1Database, userId: string): Promise<Person[]> {
+  const { results } = await db
+    .prepare(
+      `${PERSON} ON ${OTHER} WHERE (f.user_a = ? OR f.user_b = ?) AND f.status = 'pending' AND f.requested_by = ?
        ORDER BY f.created_at DESC, u.id`,
     )
     .bind(userId, userId, userId, userId)

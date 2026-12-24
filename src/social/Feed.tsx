@@ -53,6 +53,7 @@ export default function Feed() {
   // The clock the relative times are read against, moved on by each poll.
   const [now, setNow] = useState(() => Date.now())
   const list = useRef<HTMLUListElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   // The row to focus once the list has rendered: 0 after the pill, the first new one after Show more.
   const focusRow = useRef<number | null>(null)
   // Bumped whenever the list is replaced, so a late Show more or poll reply is dropped.
@@ -94,7 +95,9 @@ export default function Feed() {
     const at = focusRow.current
     if (at === null || !items) return
     focusRow.current = null
-    list.current?.querySelectorAll<HTMLElement>(':scope > li')[at]?.focus()
+    // With no rows (New items led to an empty feed), the heading keeps focus off the body.
+    if (items.length === 0) heading.current?.focus()
+    else list.current?.querySelectorAll<HTMLElement>(':scope > li')[at]?.focus()
   })
 
   const shownTop = items?.[0]?.id ?? null
@@ -143,7 +146,7 @@ export default function Feed() {
 
   return (
     <>
-      <h1 id={headingId} className="page-title" tabIndex={-1}>
+      <h1 ref={heading} id={headingId} className="page-title" tabIndex={-1}>
         Feed
       </h1>
       <p className="page-lede">What your friends cooked and shared. Just titles. The recipes stay a surprise.</p>

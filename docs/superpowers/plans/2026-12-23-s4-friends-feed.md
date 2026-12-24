@@ -30,6 +30,7 @@
 | Invite expiry | 14 days; the pending row shows days left and can be cancelled; an expired link says so |
 | Remove a friend | A confirm dialog first, then a quiet removal: no notice to them, and both lists and feeds drop each other |
 | Re-friending | An existing account that opens a new, open invite link from someone it has no friendship row with spends the link and sends that person a friend request, in one batch; a link from an existing friend, a pending pair, or your own link just signs you in and stays open |
+| Sent requests (2026-12-24) | The requester sees a Sent row with Withdraw |
 | Feed length | Newest 30, then "Show more" for the next 30 |
 | Feed refresh | Checks every 30 s while the page is visible; new items show a "New items" pill instead of jumping the list |
 | Request badge | Count badge on Friends in the sidebar and phone bar |

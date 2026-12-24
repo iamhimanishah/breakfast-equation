@@ -193,3 +193,52 @@ test('a failed poll shows no error and tries again next time', async () => {
   expect(feed).toHaveBeenCalledTimes(3)
   expect(screen.getByRole('button', { name: 'New items' })).toBeTruthy()
 })
+
+test.each([
+  ['an empty first page', () => page([])],
+  ['a first page with a different top item', () => page([item(BO, 'Pancakes', 1, 3 * 86_400_000)])],
+])('the pill shows when the top item goes away: %s', async (_why, next) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  feed.mockResolvedValue(page([item(ARI, 'Oats', 2)]))
+  mount()
+  await screen.findByRole('list', { name: 'Feed' })
+  feed.mockResolvedValue(next())
+  await act(() => vi.advanceTimersByTimeAsync(30_000))
+  expect(screen.getByRole('button', { name: 'New items' })).toBeTruthy()
+  expect(rows()[0]!.textContent).toContain('Oats')
+})
+
+test('New items that lead to an empty feed put focus on the Feed heading', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  feed.mockResolvedValue(page([item(ARI, 'Oats', 2)]))
+  mount()
+  await screen.findByRole('list', { name: 'Feed' })
+  feed.mockResolvedValue(page([]))
+  await act(() => vi.advanceTimersByTimeAsync(30_000))
+  fireEvent.click(screen.getByRole('button', { name: 'New items' }))
+  expect(screen.getByText('Nothing here yet. When friends share recipes, they show up here.')).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Feed' }))
+})
+
+test('a Show more reply that arrives after New items replaced the list is dropped', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const old = item(ARI, 'Oats', 2)
+  let finishMore: (p: api.FeedPage) => void = () => {}
+  feed.mockResolvedValueOnce(page([old], `${old.createdAt}.${old.id}`))
+  mount()
+  await screen.findByRole('list', { name: 'Feed' })
+
+  feed.mockImplementationOnce(() => new Promise((resolve) => (finishMore = resolve)))
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+
+  const fresh = item(BO, 'Pancakes', 1, 0)
+  feed.mockResolvedValueOnce(page([fresh, old]))
+  await act(() => vi.advanceTimersByTimeAsync(30_000))
+  fireEvent.click(screen.getByRole('button', { name: 'New items' }))
+  expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('Pancakes'), expect.stringContaining('Oats')])
+
+  await act(async () => finishMore(page([item(BO, 'Late waffles', 2, 5 * 86_400_000)])))
+  expect(rows()).toHaveLength(2)
+  expect(screen.queryByText(/Late waffles/)).toBeNull()
+  expect(document.activeElement).toBe(rows()[0])
+})

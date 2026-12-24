@@ -5,7 +5,9 @@ import {
   faceUrl,
   finishOnboarding,
   getFeed,
+  getFriends,
   getMe,
+  openInvite,
   removeFace,
   setName,
   signInWithGoogle,
@@ -224,4 +226,56 @@ describe('feed', () => {
       await expect(getFeed()).rejects.toMatchObject({ code: 'server' })
     },
   )
+})
+
+describe('friends', () => {
+  const AVA = { id: 'u2', name: 'Ava', faceKey: null }
+
+  it('returns friends, requests, sent requests and invites', async () => {
+    const list = { friends: [], requests: [], sent: [AVA], invites: [] }
+    reply(200, list)
+    expect(await getFriends()).toEqual(list)
+  })
+
+  it('refuses a list without sent requests', async () => {
+    reply(200, { friends: [], requests: [], invites: [] })
+    await expect(getFriends()).rejects.toMatchObject({ code: 'server' })
+  })
+})
+
+describe('openInvite', () => {
+  const AVA = { id: 'u2', name: 'Ava', faceKey: null }
+
+  it.each([
+    [{ result: 'requested', to: AVA }],
+    [{ result: 'already', status: 'accepted', to: AVA }],
+    [{ result: 'already', status: 'pending', to: AVA }],
+    [{ result: 'own' }],
+  ])('posts to the code and returns %j', async (body) => {
+    reply(200, body)
+    expect(await openInvite('a/b')).toEqual(body)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/invites/a%2Fb/use')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+  })
+
+  it.each([
+    [{ result: 'requested' }],
+    [{ result: 'already', to: AVA }],
+    [{ result: 'already', status: 'maybe', to: AVA }],
+    [{ result: 'nope' }],
+    [null],
+  ])('refuses a reply of the wrong shape: %j', async (body) => {
+    reply(200, body)
+    await expect(openInvite('abc')).rejects.toMatchObject({ code: 'server' })
+  })
+
+  it.each([
+    [403, 'invite_expired'],
+    [403, 'invite_needed'],
+  ])('throws %i %s', async (status, code) => {
+    reply(status, { error: code })
+    await expect(openInvite('abc')).rejects.toMatchObject({ code })
+  })
 })

@@ -148,7 +148,6 @@ export function lastCache(log: { mock: { calls: unknown[][] } }): string | undef
   return typeof last === 'string' ? (JSON.parse(last) as { cache?: string }).cache : undefined
 }
 
-
 /** One row per pair, smaller id first. Does nothing if the pair already has a row. Tests only: the app asks through an invite. */
 export async function requestFriendship(db: D1Database, from: string, to: string, now: number): Promise<void> {
   const [a, b] = from < to ? [from, to] : [to, from]

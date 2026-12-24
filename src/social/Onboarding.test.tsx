@@ -2,7 +2,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { hasInvite } from './invite.ts'
 import * as api from './api.ts'
 import { AuthProvider } from './auth.tsx'
 import { AppRoutes } from './SocialApp.tsx'
@@ -13,6 +14,9 @@ vi.mock('./api.ts', async (importOriginal) => ({
   uploadFace: vi.fn(),
   removeFace: vi.fn(),
   finishOnboarding: vi.fn(),
+  openInvite: vi.fn(),
+  getFriends: vi.fn(),
+  devSignIn: vi.fn(),
 }))
 
 // The real step needs a camera and a canvas; this one hands back a face or skips.
@@ -38,7 +42,7 @@ function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>
 }
 
-async function mount(path: string, me: api.Me) {
+async function mount(path: string, me: api.Me | null) {
   vi.mocked(api.getMe).mockResolvedValue(me)
   render(
     <AuthProvider>
@@ -59,6 +63,7 @@ beforeEach(() => {
   vi.mocked(api.uploadFace).mockReset()
   vi.mocked(api.finishOnboarding).mockReset()
   vi.mocked(api.removeFace).mockReset()
+  vi.mocked(api.openInvite).mockReset()
   URL.createObjectURL = vi.fn(() => 'blob:face')
   URL.revokeObjectURL = vi.fn()
 })
@@ -208,4 +213,58 @@ test('Retake after a failed upload, then Skip, leaves no stale error on the name
   await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
   expect(await screen.findByLabelText('What should friends call you?')).toBeTruthy()
   expect(screen.queryByText('That photo is too big. Try another one.')).toBeNull()
+})
+
+afterEach(() => sessionStorage.clear())
+
+test('an invite link opened before onboarding is kept, then used once onboarding is done', async () => {
+  const CODE = 'ABCDEFGHIJKLMNOPQRSTUV'
+  vi.mocked(api.finishOnboarding).mockResolvedValue(DONE)
+  vi.mocked(api.openInvite).mockResolvedValue({ result: 'requested', to: { id: 'o1', name: 'Ava', faceKey: null } })
+  vi.mocked(api.getFriends).mockResolvedValue({ friends: [], requests: [], sent: [{ id: 'o1', name: 'Ava', faceKey: null }], invites: [] })
+  await mount(`/invite/${CODE}`, NEW)
+  expect(where()).toBe('/setup')
+  expect(hasInvite()).toBe(true)
+  expect(api.openInvite).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(await screen.findByText('Request sent to Ava.')).toBeTruthy()
+  expect(where()).toBe('/friends')
+  expect(api.openInvite).toHaveBeenCalledTimes(1)
+  expect(api.openInvite).toHaveBeenCalledWith(CODE)
+  expect(hasInvite()).toBe(false)
+})
+
+/** Signs in on the welcome screen's dev form, which sends the kept invite code with the sign-in. */
+async function devSignInAs(me: api.Me) {
+  vi.mocked(api.devSignIn).mockResolvedValue(me)
+  await userEvent.type(screen.getByLabelText('Email'), 'b@example.com')
+  await userEvent.type(screen.getByLabelText('Name'), 'Bea')
+  await userEvent.click(screen.getByRole('button', { name: 'Dev sign-in' }))
+}
+
+test('a new account that signed up through an invite link does not use the spent code again after setup', async () => {
+  const CODE = 'NEWACCOUNTxxxxxxxxxxxx'
+  vi.mocked(api.finishOnboarding).mockResolvedValue(DONE)
+  await mount(`/invite/${CODE}`, null)
+  await devSignInAs(NEW)
+  expect(api.devSignIn).toHaveBeenCalledWith('b@example.com', 'Bea', CODE)
+  await screen.findByRole('button', { name: 'Skip for now' })
+  expect(where()).toBe('/setup')
+  expect(hasInvite()).toBe(false)
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
+  expect(where()).toBe('/')
+  expect(api.openInvite).not.toHaveBeenCalled()
+})
+
+test('an existing account that signs in on an invite link does not use the code a second time', async () => {
+  const CODE = 'EXISTINGxxxxxxxxxxxxxx'
+  await mount(`/invite/${CODE}`, null)
+  await devSignInAs(DONE)
+  expect(api.devSignIn).toHaveBeenCalledWith('b@example.com', 'Bea', CODE)
+  expect(await screen.findByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
+  expect(where()).toBe('/')
+  expect(api.openInvite).not.toHaveBeenCalled()
 })

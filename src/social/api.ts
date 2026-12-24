@@ -16,7 +16,13 @@ export type Me = {
 export type Person = { id: string; name: string; faceKey: string | null }
 /** One of the person's own open invites. Times are epoch milliseconds. */
 export type Invite = { code: string; name: string; createdAt: number; expiresAt: number }
-export type FriendsList = { friends: Person[]; requests: Person[]; invites: Invite[] }
+/** `requests` wait for this person's answer; `sent` are this person's own requests, waiting for the other. */
+export type FriendsList = { friends: Person[]; requests: Person[]; sent: Person[]; invites: Invite[] }
+/** What opening someone's invite link while signed in did. */
+export type InviteUse =
+  | { result: 'requested'; to: Person }
+  | { result: 'already'; status: 'accepted' | 'pending'; to: Person }
+  | { result: 'own' }
 /** A share in the feed: its title and how many friends got it, never the recipe. */
 export type FeedItem = { id: string; sender: Person; title: string; recipientCount: number; createdAt: number }
 /** `next` goes back verbatim as `before` for the following page, or is null at the end. */
@@ -159,7 +165,7 @@ export function faceUrl(userId: string, faceKey: string): string {
 
 export async function getFriends(): Promise<FriendsList> {
   const list = (await call('GET', '/api/friends')) as Partial<FriendsList> | null | undefined
-  if (!list?.friends || !list.requests || !list.invites) throw new ApiError('server')
+  if (!list?.friends || !list.requests || !list.sent || !list.invites) throw new ApiError('server')
   return list as FriendsList
 }
 
@@ -168,6 +174,17 @@ export async function createInvite(name: string): Promise<Invite> {
   const invite = ((await call('POST', '/api/invites', { name })) as { invite?: Invite } | null | undefined)?.invite
   if (!invite) throw new ApiError('server')
   return invite
+}
+
+/** Opens someone's invite link while signed in: a friend request to its owner, unless the pair is already connected. */
+export async function openInvite(code: string): Promise<InviteUse> {
+  const reply = (await call('POST', `/api/invites/${encodeURIComponent(code)}/use`)) as Partial<Record<string, unknown>> | null | undefined
+  const to = reply?.to as Partial<Person> | undefined
+  const named = typeof to?.id === 'string' && typeof to.name === 'string'
+  if (reply?.result === 'own') return { result: 'own' }
+  if (reply?.result === 'requested' && named) return reply as InviteUse
+  if (reply?.result === 'already' && named && (reply.status === 'accepted' || reply.status === 'pending')) return reply as InviteUse
+  throw new ApiError('server')
 }
 
 export async function cancelInvite(code: string): Promise<void> {
