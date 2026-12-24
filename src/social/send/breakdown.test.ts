@@ -150,6 +150,28 @@ describe('breakDown', () => {
     expect(texts(`${line}.`).join('. ')).toBe(line)
   })
 
+  it.each([
+    'Pancakes\n2 eggs\n1 cup milk',
+    'Ingredients\n2 eggs\n1 cup milk\nsalt',
+    '- 2 eggs\n- 1 cup milk\n- salt',
+  ])('keeps an ingredient-only paste whole: %j', (paste) => {
+    expect(texts(` ${paste}\n`)).toEqual([paste])
+  })
+
+  it.each([
+    ['1. Mix the flour\n2. Fry in batches\nuntil golden', ['Mix the flour', 'Fry in batches until golden']],
+    ['Halve the avocado and\nscoop it out.', ['Halve the avocado and scoop it out']],
+    ['Method\nBake for\n20 minutes.', ['Bake for 20 minutes']],
+    ['1. Bake for\n20 minutes\n2. Serve', ['Bake for 20 minutes', 'Serve']],
+    ['Pancakes\n1. Mix it\nwell\n\nEnjoy', ['Mix it well', 'Enjoy']],
+  ])('joins wrapped lines: %j', (text, expected) => {
+    expect(texts(text)).toEqual(expected)
+  })
+
+  it('ends the method at an ingredients heading', () => {
+    expect(texts('Method\nMix.\nIngredients:\n2 eggs')).toEqual(['Mix'])
+  })
+
   it('gives nothing for empty text', () => {
     expect(breakDown('')).toEqual([])
     expect(breakDown(' \n\n ')).toEqual([])

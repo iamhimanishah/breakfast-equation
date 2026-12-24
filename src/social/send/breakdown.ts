@@ -78,9 +78,13 @@ export const EXAMPLE = {
 }
 
 const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*:?$/i
+const INGREDIENTS_HEADING = /^ingredients\s*:?$/i
 const HEADING = /^(?:ingredients|method|directions|instructions|steps|preparation)\s*:?$/i
 // "1.", "2)", "3:", "Step 4" or a bullet. "1.5 cups" is not a marker.
 const MARKER = /^(?:step\s*\d+\s*[.):-]?|\d+[.):]|[-*•])\s+/i
+const NUMBERED = /^(?:step\s*\d|\d+[.):]\s)/i
+// "20 minutes" at the start of a wrapped line is not an ingredient row.
+const NOT_FOOD = /^(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|degrees?)\b/i
 // Servings, yield and time lines. They aren't instructions.
 const METADATA =
   /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep|cook|total)\s+time\s*(?::|(?:about\s+)?\d))/i
@@ -96,23 +100,51 @@ function isIngredient(line: string, names: Set<string>): boolean {
   if (/[.!?]$/.test(line) || /[.!?]\s+[A-Z]/.test(line)) return false
   const { amount, name, notes } = parseLine(line)
   if (names.has(name.toLowerCase())) return true
+  if (NOT_FOOD.test(name)) return false
   return (amount !== undefined || notes.includes('to taste')) && name.split(' ').length <= 6
 }
 
-function methodLines(text: string, names: Set<string>): string[] {
-  const lines = text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !isMetadata(l))
-  const heading = lines.findIndex((l) => METHOD_HEADING.test(l))
-  if (heading >= 0) return lines.slice(heading + 1)
+// A numbered line, a sentence or an action word. Bullets alone don't count, since ingredient
+// lists use them, and neither does the last keyword, "egg", which is a food.
+function looksLikeStep(line: string): boolean {
+  return NUMBERED.test(line) || /[.!?](?:\s|$)/.test(line) || KEYWORDS.slice(0, -1).some(([re]) => re.test(line))
+}
 
-  const rest = lines.filter((l) => !HEADING.test(l) && !isIngredient(l, names))
-  const listed = rest.filter((l) => MARKER.test(l))
-  // An unlisted sentence means the list isn't the whole method (say, bulleted ingredients
-  // above a paragraph), so keep everything.
-  const loose = rest.some((l) => !MARKER.test(l) && /[.!?]$/.test(l))
-  return listed.length > 0 && !loose ? listed : rest
+/** The kept lines, with wrapped ones rejoined: an unmarked line that isn't an ingredient row
+ * continues the line right above it unless that one ended its sentence. */
+function unwrap(lines: string[], keep: (line: string) => boolean, names: Set<string>): string[] {
+  const out: string[] = []
+  let open = false
+  for (const line of lines) {
+    if (!keep(line)) {
+      open = false
+      continue
+    }
+    if (open && !MARKER.test(line) && !isIngredient(line, names)) out[out.length - 1] += ` ${line}`
+    else out.push(line)
+    open = !/[.!?]["')\]]*$/.test(line)
+  }
+  return out
+}
+
+/** The lines that make up the method. None means the text has no instructions. */
+function methodLines(text: string, names: Set<string>): string[] {
+  const lines = text.split('\n').map((l) => l.trim())
+  const isText = (l: string) => l !== '' && !isMetadata(l) && !HEADING.test(l)
+
+  const heading = lines.findIndex((l) => METHOD_HEADING.test(l))
+  if (heading >= 0) {
+    const after = lines.slice(heading + 1)
+    const end = after.findIndex((l) => INGREDIENTS_HEADING.test(l))
+    return unwrap(end >= 0 ? after.slice(0, end) : after, isText, names)
+  }
+
+  const keep = (l: string) => isText(l) && !isIngredient(l, names)
+  if (lines.length > 1 && !lines.some((l) => keep(l) && looksLikeStep(l))) return []
+  // A list starts the method, leaving out a title above it, unless a line there is a step too.
+  const first = lines.findIndex((l) => keep(l) && MARKER.test(l))
+  const titleOnly = first > 0 && !lines.slice(0, first).some((l) => keep(l) && looksLikeStep(l))
+  return unwrap(titleOnly ? lines.slice(first) : lines, keep, names)
 }
 
 /** Splits text over 200 characters at punctuation, else before "and" or "then". A piece with
