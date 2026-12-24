@@ -37,7 +37,7 @@ vi.mock('./face/FaceStep.tsx', () => ({
   ),
 }))
 
-const PLAIN: api.Me = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
+const PLAIN: api.Me = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 const FACED: api.Me = { ...PLAIN, faceKey: 'k1' }
 
 function Harness({ initial }: { initial: api.Me }) {

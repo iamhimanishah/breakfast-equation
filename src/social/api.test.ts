@@ -12,7 +12,7 @@ import {
   uploadFace,
 } from './api.ts'
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 const INVITE_NEEDED = 'You need an invite from a friend to join.'
 const BAD_TOKEN = "That sign-in didn't work. Try again."
 const UNAVAILABLE = 'Sign-in is unavailable right now. Try again in a minute.'

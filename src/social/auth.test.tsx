@@ -11,7 +11,7 @@ vi.mock('./api.ts', async (importOriginal) => ({
   signOut: vi.fn(),
 }))
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 const NETWORK = "Can't reach Breakfast Equation. Check your connection and try again."
 
 const mount = () => renderHook(() => useAuth(), { wrapper: AuthProvider })

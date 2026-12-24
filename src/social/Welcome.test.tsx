@@ -21,7 +21,7 @@ vi.mock('./api.ts', async (importOriginal) => ({
   devSignIn: vi.fn(),
 }))
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 
 function mount(props: { invited?: boolean } = {}) {
   const auth: Auth = {
@@ -75,6 +75,16 @@ test('invite_needed shows the sentence in a polite live region', async () => {
   expect(message.closest('[aria-live="polite"]')).not.toBeNull()
   expect(auth.signedIn).not.toHaveBeenCalled()
   expect(takeInvite()).toBeUndefined()
+})
+
+test('an expired invite shows its own sentence', async () => {
+  rememberInvite('abc')
+  vi.mocked(signInWithGoogle).mockRejectedValue(new ApiError('invite_expired'))
+  const auth = mount()
+  await userEvent.click(screen.getByRole('button', { name: 'fake credential' }))
+  const message = await screen.findByText('This invite has expired. Ask your friend for a new link.')
+  expect(message.closest('[aria-live="polite"]')).not.toBeNull()
+  expect(auth.signedIn).not.toHaveBeenCalled()
 })
 
 test('a failed sign-in puts the sent invite back for a retry', async () => {

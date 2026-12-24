@@ -31,7 +31,7 @@ vi.mock('./face/FaceStep.tsx', () => ({
   ),
 }))
 
-const NEW = { id: 'u1', name: 'Maya', faceKey: null, onboarded: false, friendsCount: 0 }
+const NEW = { id: 'u1', name: 'Maya', faceKey: null, onboarded: false, friendsCount: 0, requestCount: 0 }
 const DONE = { ...NEW, onboarded: true }
 
 function Where() {
@@ -197,4 +197,15 @@ test('after a failed upload, Retake goes back to the face step', async () => {
   await screen.findByRole('button', { name: 'Try again' })
   await userEvent.click(screen.getByRole('button', { name: 'Retake' }))
   expect(screen.getByRole('heading', { level: 1, name: 'Fit your head in the circle' })).toBeTruthy()
+})
+
+test('Retake after a failed upload, then Skip, leaves no stale error on the name step', async () => {
+  vi.mocked(api.uploadFace).mockRejectedValue(new api.ApiError('too_large'))
+  await mount('/', NEW)
+  await userEvent.click(screen.getByRole('button', { name: 'Looks good' }))
+  await screen.findByText('That photo is too big. Try another one.')
+  await userEvent.click(screen.getByRole('button', { name: 'Retake' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+  expect(await screen.findByLabelText('What should friends call you?')).toBeTruthy()
+  expect(screen.queryByText('That photo is too big. Try another one.')).toBeNull()
 })
