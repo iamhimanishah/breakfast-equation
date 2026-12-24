@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  areFriends,
+  countFriends,
   createUser,
   findOpenInvite,
   findUserByGoogleSub,
   findUserById,
+  finishOnboarding,
   requestFriendship,
+  setFaceKey,
+  setName,
   useInvite,
 } from '../src/social/db.ts'
 import { testD1 } from './d1.ts'
@@ -32,6 +37,7 @@ describe('users', () => {
       name: 'maya',
       faceKey: null,
       createdAt: 1000,
+      onboardedAt: null,
     })
     expect(await findUserByGoogleSub(db, 'maya')).toEqual(user)
     expect(await findUserById(db, user.id)).toEqual(user)
@@ -40,6 +46,37 @@ describe('users', () => {
   it('returns null for an unknown user', async () => {
     expect(await findUserByGoogleSub(db, 'nobody')).toBeNull()
     expect(await findUserById(db, 'nobody')).toBeNull()
+  })
+})
+
+describe('profile', () => {
+  it('sets the name without finishing onboarding', async () => {
+    const user = await addUser('maya')
+    await setName(db, user.id, 'Maya R')
+    expect(await findUserById(db, user.id)).toEqual({ ...user, name: 'Maya R' })
+  })
+
+  it('finishes onboarding with the name and time, for that user only', async () => {
+    const user = await addUser('maya')
+    const other = await addUser('leo')
+    await finishOnboarding(db, user.id, 'Maya R', 2000)
+    expect(await findUserById(db, user.id)).toEqual({ ...user, name: 'Maya R', onboardedAt: 2000 })
+    expect(await findUserById(db, other.id)).toEqual(other)
+  })
+
+  it('returns the previous face key when setting or clearing it', async () => {
+    const user = await addUser('maya')
+    const other = await addUser('leo')
+    expect(await setFaceKey(db, user.id, 'one')).toBeNull()
+    expect(await setFaceKey(db, user.id, 'two')).toBe('one')
+    expect((await findUserById(db, user.id))?.faceKey).toBe('two')
+    expect(await setFaceKey(db, user.id, null)).toBe('two')
+    expect((await findUserById(db, user.id))?.faceKey).toBeNull()
+    expect((await findUserById(db, other.id))?.faceKey).toBeNull()
+  })
+
+  it('returns null when setting the face key of an unknown user', async () => {
+    expect(await setFaceKey(db, 'nobody', 'one')).toBeNull()
   })
 })
 
@@ -90,5 +127,31 @@ describe('friendships', () => {
     expect(await rows()).toEqual([stored])
     await requestFriendship(db, 'a', 'b', 3000)
     expect(await rows()).toEqual([stored])
+  })
+})
+
+describe('friend lookups', () => {
+  const accept = (x: string, y: string) =>
+    db.prepare("UPDATE friendships SET status = 'accepted' WHERE user_a = ? AND user_b = ?").bind(...[x, y].sort()).run()
+
+  it('counts only accepted friendships, in either order', async () => {
+    const [me, first, second, pending, stranger] = await Promise.all(['me', 'first', 'second', 'pending', 'stranger'].map(addUser))
+    for (const friend of [first, second]) {
+      await requestFriendship(db, me.id, friend.id, 2000)
+      await accept(me.id, friend.id)
+    }
+    await requestFriendship(db, pending.id, me.id, 2000)
+
+    for (const friend of [first, second]) {
+      expect(await areFriends(db, me.id, friend.id)).toBe(true)
+      expect(await areFriends(db, friend.id, me.id)).toBe(true)
+    }
+    expect(await areFriends(db, me.id, pending.id)).toBe(false)
+    expect(await areFriends(db, pending.id, me.id)).toBe(false)
+    expect(await areFriends(db, me.id, stranger.id)).toBe(false)
+    expect(await areFriends(db, me.id, me.id)).toBe(false)
+    expect(await countFriends(db, me.id)).toBe(2)
+    expect(await countFriends(db, first.id)).toBe(1)
+    expect(await countFriends(db, pending.id)).toBe(0)
   })
 })

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { testD1 } from './d1.ts'
 
@@ -8,6 +11,15 @@ describe('D1 schema', () => {
   it('applies the migrations and has every table', async () => {
     const { results } = await testD1().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()
     expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['users', 'sessions', 'invites', 'friendships', 'recipes', 'feed_items']))
+  })
+
+  it('leaves users who signed up before onboarding with onboarded_at NULL', () => {
+    const migration = (name: string) => readFileSync(join(import.meta.dirname, '../migrations', name), 'utf8')
+    const db = new DatabaseSync(':memory:')
+    db.exec(migration('0001_social.sql'))
+    db.exec("INSERT INTO users (id, google_sub, email, name, created_at) VALUES ('a', 'sub-a', 'a@example.com', 'a', 0)")
+    db.exec(migration('0002_onboarding.sql'))
+    expect({ ...db.prepare('SELECT onboarded_at FROM users').get() }).toEqual({ onboarded_at: null })
   })
 
   it('refuses a friendship stored in the wrong order', async () => {
