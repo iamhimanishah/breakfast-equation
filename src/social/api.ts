@@ -2,9 +2,18 @@ import { workerUrl } from '../worker-client.ts'
 
 const TIMEOUT_MS = 12_000
 
-export type Me = { id: string; name: string; faceKey: string | null }
+export type Me = { id: string; name: string; faceKey: string | null; onboarded: boolean; friendsCount: number }
 
-type ErrorCode = 'invite_needed' | 'bad_token' | 'unavailable' | 'signed_out' | 'network' | 'server'
+type ErrorCode =
+  | 'invite_needed'
+  | 'bad_token'
+  | 'unavailable'
+  | 'signed_out'
+  | 'bad_name'
+  | 'too_large'
+  | 'bad_image'
+  | 'network'
+  | 'server'
 
 const SERVER = 'Something went wrong on our side. Try again.'
 const MESSAGES: Record<ErrorCode, string> = {
@@ -13,6 +22,9 @@ const MESSAGES: Record<ErrorCode, string> = {
   unavailable: 'Sign-in is unavailable right now. Try again in a minute.',
   // Never shown: getMe turns this into null.
   signed_out: SERVER,
+  bad_name: 'Use 1 to 40 characters.',
+  too_large: 'That photo is too big. Try another one.',
+  bad_image: "That file isn't a photo we can use. Try a JPEG or PNG photo.",
   network: "Can't reach Breakfast Equation. Check your connection and try again.",
   server: SERVER,
 }
@@ -27,8 +39,17 @@ export class ApiError extends Error {
   }
 }
 
-/** The parsed reply, or undefined for a 204. */
-async function call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
+/** The sentence to show for anything a call threw. */
+export const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : SERVER)
+
+type Method = 'GET' | 'POST' | 'DELETE'
+
+/** The parsed reply, or undefined for a 204. A body is sent as JSON. */
+function call(method: Method, path: string, body?: unknown): Promise<unknown> {
+  return send(method, path, body === undefined ? undefined : { type: 'application/json', data: JSON.stringify(body) })
+}
+
+async function send(method: Method, path: string, payload?: { type: string; data: BodyInit }): Promise<unknown> {
   const base = workerUrl()
   if (!base) throw new ApiError('unavailable')
   const controller = new AbortController()
@@ -37,8 +58,8 @@ async function call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unkn
     const res = await fetch(`${base}${path}`, {
       method,
       credentials: 'include',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: payload && { 'Content-Type': payload.type },
+      body: payload?.data,
       signal: controller.signal,
     }).catch(() => {
       throw new ApiError('network')
@@ -56,10 +77,14 @@ async function call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unkn
   }
 }
 
-async function callForUser(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Me> {
-  const user = ((await call(method, path, body)) as { user?: Me } | null | undefined)?.user
+function userOf(reply: unknown): Me {
+  const user = (reply as { user?: Me } | null | undefined)?.user
   if (!user) throw new ApiError('server')
   return user
+}
+
+async function callForUser(method: Method, path: string, body?: unknown): Promise<Me> {
+  return userOf(await call(method, path, body))
 }
 
 export async function getMe(): Promise<Me | null> {
@@ -82,4 +107,27 @@ export function devSignIn(email: string, name: string, invite?: string): Promise
 
 export async function signOut(): Promise<void> {
   await call('DELETE', '/api/session')
+}
+
+export function setName(name: string): Promise<Me> {
+  return callForUser('POST', '/api/me/name', { name })
+}
+
+/** Saves the name and marks onboarding done. */
+export function finishOnboarding(name: string): Promise<Me> {
+  return callForUser('POST', '/api/me/onboarded', { name })
+}
+
+/** Sends the image as the raw body, typed as the Blob is (image/webp or image/png). */
+export async function uploadFace(blob: Blob): Promise<Me> {
+  return userOf(await send('POST', '/api/me/face', { type: blob.type, data: blob }))
+}
+
+export function removeFace(): Promise<Me> {
+  return callForUser('DELETE', '/api/me/face')
+}
+
+/** The face image, served only to its owner and accepted friends. The version busts the cache. */
+export function faceUrl(userId: string, faceKey: string): string {
+  return `${workerUrl() ?? ''}/api/faces/${encodeURIComponent(userId)}?v=${encodeURIComponent(faceKey)}`
 }

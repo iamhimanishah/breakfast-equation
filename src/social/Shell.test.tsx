@@ -8,7 +8,7 @@ import { AuthContext, type Auth } from './auth-context.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
 
 function fakeAuth(over: Partial<Auth> = {}): Auth {
   return {
@@ -17,6 +17,7 @@ function fakeAuth(over: Partial<Auth> = {}): Auth {
     error: null,
     retry: vi.fn(),
     signedIn: vi.fn(),
+    setMe: vi.fn(),
     signOut: vi.fn().mockResolvedValue(undefined),
     ...over,
   }
@@ -66,7 +67,7 @@ test('Profile shows the person name', () => {
   mount('/profile')
   expect(screen.getByRole('heading', { level: 1, name: 'Profile' })).toBeTruthy()
   expect(screen.getAllByText('Maya').length).toBeGreaterThan(0)
-  expect(screen.getByText("Your chef shows up here once you've taken your face photo.")).toBeTruthy()
+  expect(screen.getByRole('img', { name: 'Maya waving' })).toBeTruthy()
 })
 
 test('the Inbox badge is hidden while the count is 0', () => {
@@ -160,7 +161,7 @@ test('the gallery toggle holds every figure still', async () => {
   mount('/dev/figures')
   await screen.findAllByRole('img')
   expect(document.querySelectorAll('animateTransform').length).toBeGreaterThan(0)
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Reduced motion' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Still poses' }))
   expect(document.querySelector('animateTransform')).toBeNull()
   expect(document.querySelectorAll('svg.fig-still')).toHaveLength(24)
 })

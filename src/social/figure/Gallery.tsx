@@ -22,7 +22,7 @@ export default function Gallery() {
       <h1 className="page-title">Figures</h1>
       <label className="gallery-toggle">
         <input type="checkbox" checked={still} onChange={(e) => setStill(e.target.checked)} />
-        Reduced motion
+        Still poses
       </label>
       <ul className="gallery-grid">
         {ACTIONS.map((action) => (

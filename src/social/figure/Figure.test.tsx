@@ -95,7 +95,7 @@ test('action styles only apply inside their own figure', () => {
   for (const action of ACTIONS) {
     const svg = draw(action).querySelector('svg.fig-body')!
     const css = svg.querySelector('style')?.textContent ?? ''
-    const rules = css.replace(/@keyframes [a-z]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '')
+    const rules = css.replace(/@keyframes [a-z-]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '')
     for (const [, selectors] of rules.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
       for (const selector of selectors.split(',')) {
         expect(selector.startsWith(`.fig-act-${action} `), `${action}: ${selector}`).toBe(true)
@@ -160,12 +160,24 @@ test('the still prop holds the key pose without the system setting', () => {
 test('a still figure does not freeze a moving one of the same action', () => {
   const held = render(<Figure action="pour" head={null} still />).container
   const css = held.querySelector('style')!.textContent!
-  const rules = css.replace(/@keyframes [a-z]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '')
+  const rules = css.replace(/@keyframes [a-z-]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '')
   const moving = draw('pour')
-  for (const [, selector] of rules.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
+  const selectors = [...rules.matchAll(/([^{}]+)\{[^{}]*\}/g)].map(([, selector]) => selector)
+  expect(selectors.length).toBeGreaterThan(0)
+  for (const selector of selectors) {
     expect(held.querySelector(selector), selector).not.toBeNull()
     expect(moving.querySelector(selector), selector).toBeNull()
   }
+})
+
+test('every keyframes name starts with fig-, so none can clash with the page', () => {
+  const names = ACTIONS.flatMap((a) => [...(ACTION_DRAWINGS[a].css ?? '').matchAll(/@keyframes ([^{\s]+)/g)].map((m) => m[1]))
+  expect(names.length).toBeGreaterThan(0)
+  for (const name of names) expect(name).toMatch(/^fig-/)
+  // Every animation refers to a prefixed name too.
+  const used = ACTIONS.flatMap((a) => [...(ACTION_DRAWINGS[a].css ?? '').matchAll(/animation:([a-z-]+)/g)].map((m) => m[1]))
+  expect(used.length).toBeGreaterThan(0)
+  for (const name of used) expect(name).toMatch(/^fig-/)
 })
 
 test('without reduced motion nothing switches the animations off', () => {
@@ -208,7 +220,15 @@ test('an unlabelled figure is hidden from assistive tech', () => {
 })
 
 test('size defaults to 216', () => {
-  expect((draw('wave').firstElementChild as HTMLElement).style.width).toBe('216px')
-  const small = render(<Figure action="wave" head={null} size={96} />).container
-  expect((small.firstElementChild as HTMLElement).style.height).toBe('96px')
+  const size = (el: Element) => (el as HTMLElement).style.getPropertyValue('--fig-size')
+  expect(size(draw('wave').firstElementChild!)).toBe('216px')
+  expect(size(render(<Figure action="wave" head={null} size={96} />).container.firstElementChild!)).toBe('96px')
+})
+
+test('the size stays overridable from CSS, through className', () => {
+  const figure = render(<Figure action="wave" head={null} className="fig-fit" />).container
+    .firstElementChild as HTMLElement
+  expect(figure.className).toBe('fig fig-fit')
+  expect(figure.style.width).toBe('')
+  expect(figure.style.height).toBe('')
 })

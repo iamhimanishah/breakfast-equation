@@ -11,7 +11,7 @@ vi.mock('./api.ts', async (importOriginal) => ({
   signOut: vi.fn(),
 }))
 
-const USER = { id: 'u1', name: 'Maya', faceKey: null }
+const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0 }
 const NETWORK = "Can't reach Breakfast Equation. Check your connection and try again."
 
 const mount = () => renderHook(() => useAuth(), { wrapper: AuthProvider })
@@ -37,6 +37,15 @@ test('is signed out when there is no session, and signedIn() signs in', async ()
   act(() => result.current.signedIn(USER))
   expect(result.current.status).toBe('signed_in')
   expect(result.current.me).toEqual(USER)
+})
+
+test('setMe() replaces the signed-in user', async () => {
+  const { result } = mount()
+  await waitFor(() => expect(result.current.status).toBe('signed_in'))
+  const renamed = { ...USER, name: 'May' }
+  act(() => result.current.setMe(renamed))
+  expect(result.current.status).toBe('signed_in')
+  expect(result.current.me).toEqual(renamed)
 })
 
 test('shows the sentence for a network error, and retry() asks again', async () => {

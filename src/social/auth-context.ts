@@ -7,6 +7,8 @@ export type Auth = {
   error: string | null
   retry(): void
   signedIn(me: Me): void
+  /** Replaces the signed-in user, after a change such as a new name or face. */
+  setMe(me: Me): void
   /** Rejects with an ApiError, and stays signed in, when the Worker could not end the session. */
   signOut(): Promise<void>
 }
