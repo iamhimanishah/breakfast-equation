@@ -63,6 +63,7 @@ describe('breakDown', () => {
 
   it('takes numbered or bulleted lines, without ingredient rows', () => {
     expect(texts('Eggs\n- 2 eggs\n- 1 tbsp butter\n- Melt the butter\n* Crack the eggs\n• Serve')).toEqual([
+      'Eggs',
       'Melt the butter',
       'Crack the eggs',
       'Serve',
@@ -161,7 +162,7 @@ describe('breakDown', () => {
   it.each([
     ['1. Mix the flour\n2. Fry in batches\nuntil golden', ['Mix the flour', 'Fry in batches until golden']],
     ['Halve the avocado and\nscoop it out.', ['Halve the avocado and scoop it out']],
-    ['Pancakes\n1. Mix it\nwell\n\nEnjoy', ['Mix it well', 'Enjoy']],
+    ['Pancakes\n1. Mix it\nwell\n\nEnjoy', ['Pancakes', 'Mix it well', 'Enjoy']],
   ])('joins wrapped lines: %j', (text, expected) => {
     expect(texts(text)).toEqual(expected)
   })
@@ -176,6 +177,29 @@ describe('breakDown', () => {
 
   it('ends the method at an ingredients heading', () => {
     expect(texts('Method\nMix.\nIngredients:\n2 eggs')).toEqual(['Mix'])
+  })
+
+  it('keeps a numbered ingredient list whole', () => {
+    const paste = '1. 2 eggs\n2. 1 cup milk\n3. sea salt'
+    expect(texts(paste)).toEqual([paste])
+  })
+
+  it('reads every method section and nothing else', () => {
+    expect(texts('Method\nMix.\nIngredients\n1 cup sugar\nMethod\nBoil it.')).toEqual(['Mix', 'Boil it'])
+    expect(texts('Method\nmix\nIngredients\nsugar\nSteps\nboil it')).toEqual(['mix', 'boil it'])
+  })
+
+  it.each([
+    ['Boil the pasta\nDrain it\nFry the bacon\nBake', ['Boil the pasta', 'Drain it', 'Fry the bacon', 'Bake']],
+    ['- Boil water\n- Drain the pasta\n- Bake', ['Boil water', 'Drain the pasta', 'Bake']],
+  ])('knows lines that start with a cooking verb: %j', (text, expected) => {
+    expect(texts(text)).toEqual(expected)
+  })
+
+  it('drops a first line that repeats the title', () => {
+    const text = 'Tasty pancakes\nfry them up\n1. Serve'
+    expect(breakDown(text, [], ' tasty Pancakes ').map((s) => s.text)).toEqual(['fry them up', 'Serve'])
+    expect(words(texts(text).join(' '))).toEqual(words(text).filter((w) => w !== '1'))
   })
 
   it('gives nothing for empty text', () => {
@@ -199,13 +223,13 @@ describe('breakDown', () => {
 
   it('splits at the first boundary past 200 when there is none before', () => {
     const first = 'very '.repeat(50).trim()
-    expect(texts(`${first}, rest`)).toEqual([first, 'rest'])
+    expect(texts(`${first}, rest.`)).toEqual([first, 'rest'])
   })
 
   it('splits at a clause boundary', () => {
     const first = `${'very '.repeat(20)}slowly stir`
     const second = `then ${'really '.repeat(20)}rest`
-    expect(texts(`${first}, ${second}`)).toEqual([first, second])
+    expect(texts(`${first}, ${second}.`)).toEqual([first, second])
   })
 
   it('adds no filler', () => {

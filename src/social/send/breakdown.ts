@@ -78,11 +78,17 @@ export const EXAMPLE = {
 }
 
 const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*:?$/i
-const INGREDIENTS_HEADING = /^ingredients\s*:?$/i
 const HEADING = /^(?:ingredients|method|directions|instructions|steps|preparation)\s*:?$/i
+// A line starting with one of these is an instruction. Separate from the action keywords, which
+// include food words.
+const COOKING_VERBS = new Set(
+  ('add assemble bake beat blend boil brush chill chop combine cook cool cover crack cut dice drain drizzle flip ' +
+    'fold fry garnish grate grill halve heat knead layer leave let mash melt microwave mix peel place poach pour ' +
+    'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
+    'sprinkle squeeze steam stir toast top toss transfer wash warm whisk').split(' '),
+)
 // "1.", "2)", "3:", "Step 4" or a bullet. "1.5 cups" is not a marker.
 const MARKER = /^(?:step\s*\d+\s*[.):-]?|\d+[.):]|[-*•])\s+/i
-const NUMBERED = /^(?:step\s*\d|\d+[.):]\s)/i
 // "20 minutes" at the start of a wrapped line is not an ingredient row.
 const NOT_FOOD = /^(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|degrees?)\b/i
 // Servings, yield and time lines. They aren't instructions.
@@ -96,28 +102,28 @@ function isMetadata(line: string): boolean {
 }
 
 function isIngredient(line: string, names: Set<string>): boolean {
+  const bare = line.replace(MARKER, '')
   // A row is short and isn't a sentence, so "2 minutes more and serve." stays in the method.
-  if (/[.!?]$/.test(line) || /[.!?]\s+[A-Z]/.test(line)) return false
-  const { amount, name, notes } = parseLine(line)
+  if (/[.!?]$/.test(bare) || /[.!?]\s+[A-Z]/.test(bare)) return false
+  const { amount, name, notes } = parseLine(bare)
   if (names.has(name.toLowerCase())) return true
   if (NOT_FOOD.test(name)) return false
   return (amount !== undefined || notes.includes('to taste')) && name.split(' ').length <= 6
 }
 
-// A numbered line, a sentence or an action word. Bullets alone don't count, since ingredient
-// lists use them, and neither does the last keyword, "egg", which is a food.
-function looksLikeStep(line: string): boolean {
-  return NUMBERED.test(line) || /[.!?](?:\s|$)/.test(line) || KEYWORDS.slice(0, -1).some(([re]) => re.test(line))
+function isInstruction(line: string): boolean {
+  const firstWord = /^[a-z]+/i.exec(line.replace(MARKER, ''))?.[0].toLowerCase() ?? ''
+  return /[.!?]["')\]]*$/.test(line) || COOKING_VERBS.has(firstWord)
 }
 
-/** The kept lines, with wrapped ones rejoined: an unmarked line that isn't an ingredient row and
- * that starts in lowercase continues the line right above it, unless that one ended its
- * sentence. */
-function unwrap(lines: string[], keep: (line: string) => boolean, names: Set<string>): string[] {
+/** Rejoins wrapped lines: a line that starts in lowercase, has no list marker and isn't an
+ * ingredient row continues the one before it, unless that one ended its sentence. A null is a
+ * gap that nothing joins across. */
+function unwrap(lines: (string | null)[], names: Set<string>): string[] {
   const out: string[] = []
   let open = false
   for (const line of lines) {
-    if (!keep(line)) {
+    if (line === null) {
       open = false
       continue
     }
@@ -129,23 +135,21 @@ function unwrap(lines: string[], keep: (line: string) => boolean, names: Set<str
 }
 
 /** The lines that make up the method. None means the text has no instructions. */
-function methodLines(text: string, names: Set<string>): string[] {
-  const lines = text.split('\n').map((l) => l.trim())
-  const isText = (l: string) => l !== '' && !isMetadata(l) && !HEADING.test(l)
-
-  const heading = lines.findIndex((l) => METHOD_HEADING.test(l))
-  if (heading >= 0) {
-    const after = lines.slice(heading + 1)
-    const end = after.findIndex((l) => INGREDIENTS_HEADING.test(l))
-    return unwrap(end >= 0 ? after.slice(0, end) : after, isText, names)
+function methodLines(lines: string[], names: Set<string>): string[] {
+  if (lines.some((l) => METHOD_HEADING.test(l))) {
+    // Every method section, each running to the next heading.
+    let inMethod = false
+    return unwrap(
+      lines.flatMap((l) => {
+        if (!HEADING.test(l)) return inMethod ? [l] : []
+        inMethod = METHOD_HEADING.test(l)
+        return [null]
+      }),
+      names,
+    )
   }
-
-  const keep = (l: string) => isText(l) && !isIngredient(l, names)
-  if (lines.length > 1 && !lines.some((l) => keep(l) && looksLikeStep(l))) return []
-  // A list starts the method, leaving out a title above it, unless a line there is a step too.
-  const first = lines.findIndex((l) => keep(l) && MARKER.test(l))
-  const titleOnly = first > 0 && !lines.slice(0, first).some((l) => keep(l) && looksLikeStep(l))
-  return unwrap(titleOnly ? lines.slice(first) : lines, keep, names)
+  const candidates = lines.map((l) => (HEADING.test(l) || isIngredient(l, names) ? null : l))
+  return candidates.some((l) => l !== null && isInstruction(l)) ? unwrap(candidates, names) : []
 }
 
 /** Splits text over 200 characters at punctuation, else before "and" or "then". A piece with
@@ -174,14 +178,16 @@ function merge(parts: string[]): string[] {
   return out
 }
 
-export function breakDown(text: string, ingredientNames: string[] = []): DraftStep[] {
+export function breakDown(text: string, ingredientNames: string[] = [], title?: string): DraftStep[] {
   // As in the prototype, the example has hand-written steps.
   if (text === EXAMPLE.text) return EXAMPLE.steps.map((s) => ({ ...s }))
   const whole = text.trim()
   if (!whole) return []
 
+  const lines = whole.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (lines[0].toLowerCase() === title?.trim().toLowerCase()) lines.shift()
   const names = new Set(ingredientNames.map((n) => n.trim().toLowerCase()))
-  const sentences = methodLines(whole, names)
+  const sentences = methodLines(lines.filter((l) => !isMetadata(l)), names)
     .flatMap((line) => line.replace(MARKER, '').split(/(?<=[.!?])\s+/))
     .map((s) => s.replace(/[.!\s]+$/, ''))
     .filter((s) => /[\p{L}\p{N}]/u.test(s))
