@@ -21,6 +21,10 @@ const DAY = 86_400_000
 const COPY_HINT = 'Press Ctrl+C or Cmd+C to copy'
 
 type Section = 'requests' | 'friends' | 'invites'
+/** After a stale invite action, focus goes to a heading even when the Invites section is gone. */
+type FocusTarget = Section | 'invites-heading'
+
+const isStale = (e: unknown) => e instanceof ApiError && e.code === 'not_found'
 
 function expiresText(expiresAt: number, now: number): string {
   const left = expiresAt - now
@@ -43,10 +47,12 @@ export default function Friends() {
   const [error, setError] = useState<{ where: Section; message: string } | null>(null)
   const [removing, setRemoving] = useState<Person | null>(null)
   const [dialogError, setDialogError] = useState('')
+  // "Changed in the meantime", shown under the header so it outlives a section that empties.
+  const [notice, setNotice] = useState('')
   const inviteButton = useRef<HTMLButtonElement>(null)
   const headings = { requests: useRef<HTMLHeadingElement>(null), friends: useRef<HTMLHeadingElement>(null), invites: useRef<HTMLHeadingElement>(null) }
   // Where focus goes once the list has refreshed after an action whose button went away.
-  const focusAfter = useRef<Section | null>(null)
+  const focusAfter = useRef<FocusTarget | null>(null)
   const wasInviting = useRef(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const removeTrigger = useRef<HTMLButtonElement | null>(null)
@@ -92,6 +98,7 @@ export default function Friends() {
     focusAfter.current = null
     if (where === 'requests') (headings.requests.current ?? headings.friends.current)?.focus()
     else if (where === 'invites') (headings.invites.current ?? inviteButton.current)?.focus()
+    else if (where === 'invites-heading') (headings.invites.current ?? headings.friends.current)?.focus()
     else headings.friends.current?.focus()
   })
 
@@ -106,14 +113,20 @@ export default function Friends() {
     if (busy) return
     setBusy(true)
     setError(null)
+    setNotice('')
     try {
       await run()
       focusAfter.current = focusTo
       show(await getFriends())
     } catch (e) {
-      setError({ where, message: messageOf(e) })
-      // The row changed elsewhere: show the list as it is now.
-      if (e instanceof ApiError && e.code === 'not_found') await load()
+      if (isStale(e)) {
+        // The row changed elsewhere and its section may go away: show the list as it is now.
+        setNotice(messageOf(e))
+        focusAfter.current = where === 'invites' ? 'invites-heading' : where
+        await load()
+      } else {
+        setError({ where, message: messageOf(e) })
+      }
     } finally {
       setBusy(false)
     }
@@ -123,6 +136,7 @@ export default function Friends() {
     if (busy) return
     removeTrigger.current = event.currentTarget
     removed.current = false
+    setNotice('')
     setDialogError('')
     setRemoving(person)
     dialog.current?.showModal()
@@ -142,10 +156,16 @@ export default function Friends() {
     } catch (e) {
       if (removed.current) {
         setError({ where: 'friends', message: messageOf(e) })
+      } else if (isStale(e)) {
+        // Already not a friend: treat it as removed.
+        removed.current = true
+        if (dialog.current?.open) dialog.current.close()
+        else headings.friends.current?.focus()
+        setNotice(messageOf(e))
+        await load()
       } else {
         setDialogError(messageOf(e))
         if (dialog.current && !dialog.current.open) dialog.current.showModal()
-        if (e instanceof ApiError && e.code === 'not_found') await load()
       }
     } finally {
       setBusy(false)
@@ -184,6 +204,10 @@ export default function Friends() {
           Invite a friend
         </button>
       </div>
+
+      <p className="friends-hint friends-notice" aria-live="polite">
+        {notice}
+      </p>
 
       {inviting && <InviteCard onClose={() => setInviting(false)} onMade={() => void load()} />}
 

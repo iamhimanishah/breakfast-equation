@@ -255,3 +255,40 @@ test('a busy Accept keeps focus and ignores a second press', async () => {
   expect(api.acceptFriend).toHaveBeenCalledTimes(1)
   finish(BO)
 })
+
+const STALE = 'That changed in the meantime. The list is up to date now.'
+
+test('Accept on a request that went away keeps the message and puts focus on a heading', async () => {
+  vi.mocked(api.acceptFriend).mockRejectedValue(new api.ApiError('not_found'))
+  await mount()
+  vi.mocked(api.getFriends).mockResolvedValue({ ...LIST, requests: [] })
+  await userEvent.click(button('Accept Bo'))
+  await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Requests' })).toBeNull())
+  const message = screen.getByText(STALE)
+  expect(message.closest('[aria-live="polite"]')).not.toBeNull()
+  expect(document.activeElement?.tagName).toMatch(/^H[12]$/)
+})
+
+test('Cancel on the last invite after it went away keeps the message and puts focus on a heading', async () => {
+  vi.mocked(api.cancelInvite).mockRejectedValue(new api.ApiError('not_found'))
+  await mount()
+  vi.mocked(api.getFriends).mockResolvedValue({ ...LIST, invites: [] })
+  await userEvent.click(button('Cancel invite for Cy'))
+  await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Invites' })).toBeNull())
+  const message = screen.getByText(STALE)
+  expect(message.closest('[aria-live="polite"]')).not.toBeNull()
+  expect(document.activeElement?.tagName).toMatch(/^H[12]$/)
+})
+
+test('Remove on someone who is no longer a friend closes the dialog, focuses Your friends and keeps the message', async () => {
+  vi.mocked(api.removeFriend).mockRejectedValue(new api.ApiError('not_found'))
+  await mount()
+  await userEvent.click(button('Remove Ari'))
+  vi.mocked(api.getFriends).mockResolvedValue({ ...LIST, friends: [] })
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Remove Ari' })).toBeNull())
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Your friends' }))
+  expect(screen.getByText(STALE).closest('[aria-live="polite"]')).not.toBeNull()
+  expect(api.removeFriend).toHaveBeenCalledTimes(1)
+})

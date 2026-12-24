@@ -879,6 +879,10 @@
   margin: -20px 0 28px;
 }
 
+.social-app .friends-notice:not(:empty) {
+  margin: -12px 0 20px;
+}
+
 .social-app .friends-status {
   display: flex;
   flex-direction: column;
