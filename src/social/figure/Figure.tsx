@@ -47,17 +47,21 @@ type Props = {
   head: string | null
   size?: number
   label?: string
+  /** Hold the key pose, as with reduced motion. */
+  still?: boolean
 }
 
-export default function Figure({ action, head, size = 216, label }: Props) {
+export default function Figure({ action, head, size = 216, label, still: forceStill }: Props) {
   const name = isAction(action) ? action : 'wave'
   const { r, l = [20, 20], dur = 1.6, held, props = '', css = '', still, stillCss = '' } = ACTION_DRAWINGS[name]
-  const reduced = usePrefersReducedMotion()
+  const prefersReduced = usePrefersReducedMotion()
+  const reduced = forceStill || prefersReduced
   const [failedHead, setFailedHead] = useState<string | null>(null)
 
   const left = reduced ? (l[still] ?? l[0]) : l[0]
   const right = reduced ? r[still] : r[0]
-  const scope = `fig-act-${name}`
+  // The still class keeps a held figure's rules off a moving figure of the same action.
+  const scope = reduced ? `fig-still.fig-act-${name}` : `fig-act-${name}`
   const style = reduced
     ? `${scopeCss(css + stillCss, scope)}.${scope} *{animation:none!important}`
     : scopeCss(css, scope)
@@ -70,7 +74,7 @@ export default function Figure({ action, head, size = 216, label }: Props) {
       aria-label={label || undefined}
       aria-hidden={label ? undefined : true}
     >
-      <svg className={`fig-body ${scope}`} viewBox="34 10 216 216" focusable="false">
+      <svg className={`fig-body ${scope.replace('.', ' ')}`} viewBox="34 10 216 216" focusable="false">
         {style && <style>{style}</style>}
         <g
           stroke={INK}

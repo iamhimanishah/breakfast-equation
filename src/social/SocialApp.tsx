@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
+import { lazy, Suspense, useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import './fonts.ts'
 import './theme.css'
 import { useAuth } from './auth-context.ts'
@@ -8,6 +8,9 @@ import { rememberInvite } from './invite.ts'
 import { Feed, Friends, Inbox, Profile, Send } from './pages.tsx'
 import Shell from './Shell.tsx'
 import Welcome from './Welcome.tsx'
+
+// Dev only: a production build drops both the import and the route.
+const Gallery = import.meta.env.DEV ? lazy(() => import('./figure/Gallery.tsx')) : null
 
 /** An invite link opened while signed out: keep the code for sign-in, then show the welcome. */
 function InviteWelcome() {
@@ -21,6 +24,16 @@ function InviteWelcome() {
 /** Everything inside the router, so tests can wrap it in a MemoryRouter with a fake auth value. */
 export function AppRoutes() {
   const auth = useAuth()
+  const { pathname } = useLocation()
+
+  // Ahead of the auth states, so the gallery needs no sign-in.
+  if (import.meta.env.DEV && Gallery && pathname.replace(/\/$/, '') === '/dev/figures') {
+    return (
+      <Suspense fallback={null}>
+        <Gallery />
+      </Suspense>
+    )
+  }
 
   if (auth.status === 'loading') {
     return (

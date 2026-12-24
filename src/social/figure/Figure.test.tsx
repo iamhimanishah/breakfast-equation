@@ -23,7 +23,10 @@ function stubReducedMotion(matches: boolean) {
   }))
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.head.querySelectorAll('style').forEach((sheet) => sheet.remove())
+})
 
 test('the library holds the 12 actions in order, each with a drawing', () => {
   expect(ACTIONS).toEqual([
@@ -139,7 +142,30 @@ test.each([
   const parts = container.querySelectorAll(selector)
   expect(parts.length).toBeGreaterThan(0)
   for (const part of parts) expect(getComputedStyle(part).opacity).toBe('1')
-  sheet.remove()
+})
+
+test('the still crack holds the shell halves open', () => {
+  stubReducedMotion(true)
+  const css = draw('crack').querySelector('style')?.textContent
+  expect(css).toContain('.fig-act-crack .et{transform:translate(-6px,-7px) rotate(-25deg)}')
+  expect(css).toContain('.fig-act-crack .eb{transform:translate(6px,6px) rotate(25deg)}')
+})
+
+test('the still prop holds the key pose without the system setting', () => {
+  const container = render(<Figure action="chop" head={null} still />).container
+  expect(container.querySelector('animateTransform')).toBeNull()
+  expect(armTransforms(container)[1]).toBe('rotate(-74 120 105)')
+})
+
+test('a still figure does not freeze a moving one of the same action', () => {
+  const held = render(<Figure action="pour" head={null} still />).container
+  const css = held.querySelector('style')!.textContent!
+  const rules = css.replace(/@keyframes [a-z]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '')
+  const moving = draw('pour')
+  for (const [, selector] of rules.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
+    expect(held.querySelector(selector), selector).not.toBeNull()
+    expect(moving.querySelector(selector), selector).toBeNull()
+  }
 })
 
 test('without reduced motion nothing switches the animations off', () => {

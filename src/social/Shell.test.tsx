@@ -33,7 +33,10 @@ function mount(path: string, auth: Auth = fakeAuth()) {
   return auth
 }
 
-afterEach(() => sessionStorage.clear())
+afterEach(() => {
+  sessionStorage.clear()
+  vi.unstubAllEnvs()
+})
 
 test('signed in at /inbox shows the Inbox and marks its link as the current page', () => {
   mount('/inbox')
@@ -141,4 +144,30 @@ test('the sign-out live region is always rendered', () => {
   const region = document.querySelector('[aria-live="polite"]')
   expect(region).not.toBeNull()
   expect(region?.textContent).toBe('')
+})
+
+test.each(['signed_in', 'signed_out', 'loading', 'error'] as const)(
+  'in dev, /dev/figures shows all 24 figures when %s',
+  async (status) => {
+    mount('/dev/figures', fakeAuth({ status }))
+    expect(await screen.findAllByRole('img')).toHaveLength(24)
+    expect(screen.getByRole('img', { name: 'wave, blueberry head' }).querySelector('img')).toBeNull()
+    expect(screen.getByRole('img', { name: 'serve, photo head' }).querySelector('img')).not.toBeNull()
+  },
+)
+
+test('the gallery toggle holds every figure still', async () => {
+  mount('/dev/figures')
+  await screen.findAllByRole('img')
+  expect(document.querySelectorAll('animateTransform').length).toBeGreaterThan(0)
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Reduced motion' }))
+  expect(document.querySelector('animateTransform')).toBeNull()
+  expect(document.querySelectorAll('svg.fig-still')).toHaveLength(24)
+})
+
+test('a production build has no /dev/figures, so it redirects to the Feed', () => {
+  vi.stubEnv('DEV', false)
+  mount('/dev/figures')
+  expect(screen.getByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
+  expect(screen.queryByRole('checkbox')).toBeNull()
 })
