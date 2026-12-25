@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { breakDown, EXAMPLE } from './breakdown'
-import { fillTitle, ingredientRows, titleLine } from './prefill'
+import { fillTitle, ingredientRows, recipeSteps, titleLine } from './prefill'
 
 describe('fillTitle', () => {
   it('keeps a typed title, trimmed', () => {
@@ -45,6 +45,13 @@ describe('titleLine', () => {
     ['Ingredients\nPorridge oats', 'Porridge', 'Porridge'],
     ['My\tpancakes\n2 eggs', 'My pancakes', 'My\tpancakes'],
     ['2 eggs\nFry them.', 'Sunday eggs', 'Sunday eggs'],
+    ['Best Ever Fluffy Pancakes\n2 eggs', 'pancake', 'Best Ever Fluffy Pancakes'],
+    ["Mum's (easy) banana-bread\n2 eggs", 'Bread, bananas', "Mum's (easy) banana-bread"],
+    // Not every word of the title is in the line.
+    ['Chicken\n2 eggs', 'Chicken soup', 'Chicken soup'],
+    ['Dal Tadka\n2 eggs', 'Dinner', 'Dinner'],
+    ['Fluffy pancakes\n2 eggs', 'Pan', 'Pan'],
+    ['Pancakes\n2 eggs', '\u{1F95E}!', '\u{1F95E}!'],
   ])('reads the title line of %j with the title %j', (text, title, expected) => {
     expect(titleLine(text, title)).toBe(expected)
   })
@@ -103,6 +110,27 @@ describe('title, rows and steps of one paste', () => {
 
   it('cuts a long name without leaving half an emoji', () => {
     expect(ingredientRows(`2 ${'b'.repeat(79)}\u{1F95E}`, 'x')[0].name).toBe('b'.repeat(79))
+  })
+})
+
+describe("the paste's own title under a shorter typed one", () => {
+  const lines = (...l: string[]) => l.join('\n')
+
+  it.each([
+    [
+      'Pancakes',
+      lines('Best Ever Fluffy Pancakes', '2 cups flour', '1 cup milk', 'Mix everything.', 'Cook on a griddle.', 'Serve.'),
+      ['flour', 'milk'], ['Mix everything', 'Cook on a griddle', 'Serve'],
+    ],
+    [
+      'banana bread',
+      lines('Easy Banana Bread', 'Serves 8', '', '3 ripe bananas', '2 cups flour', '', 'Mash the bananas. Mix in the flour. Bake for 50 minutes.'),
+      ['ripe bananas', 'flour'], ['Mash the bananas', 'Mix in the flour', 'Bake for 50 minutes'],
+    ],
+    ['Pancake', lines('fluffy pancakes', '2 eggs', 'Whisk and fry.'), ['eggs'], ['Whisk and fry']],
+  ])('is neither a row nor a step under %j', (title, text, rows, steps) => {
+    expect(ingredientRows(text, title).map((r) => r.name)).toEqual(rows)
+    expect(recipeSteps(text, title).map((s) => s.text)).toEqual(steps)
   })
 })
 

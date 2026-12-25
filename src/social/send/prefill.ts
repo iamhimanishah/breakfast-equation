@@ -24,11 +24,18 @@ export function fillTitle(title: string, text: string): string {
   return cut(spaced(recipeTitleLine(text)), MAX_FILLED_TITLE) || 'My recipe'
 }
 
+/** The words of a title to compare: "Pancakes!" and "pancake" are the same. */
+const wordsOf = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => word.replace(/s$/, ''))
+
 /** What breakDown and ingredientLines take as the title: the whole title line when it starts with
- * the title, since a filled title is that line cut short. */
+ * the title, since a filled title is that line cut short, or when it holds every word of a typed one,
+ * as "Best Ever Fluffy Pancakes" does of "Pancakes". */
 export function titleLine(text: string, title: string): string {
   const line = recipeTitleLine(text)
-  return spaced(line).toLowerCase().startsWith(spaced(title).toLowerCase()) ? line : title
+  const words = wordsOf(title)
+  const inLine = wordsOf(line)
+  const held = words.length > 0 && words.every((word) => inLine.includes(word))
+  return held || spaced(line).toLowerCase().startsWith(spaced(title).toLowerCase()) ? line : title
 }
 
 const newRow = (fields: Omit<IngredientRow, 'id'>): IngredientRow => ({ id: crypto.randomUUID(), ...fields })
