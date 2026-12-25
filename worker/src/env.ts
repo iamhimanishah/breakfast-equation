@@ -10,6 +10,8 @@ export interface Env {
   ALLOWED_ORIGINS: string
   /** AI calls allowed per UTC day, site-wide. */
   DAILY_AI_CAP: string
+  /** AI breakdowns allowed per person per UTC day; 10 when unset. */
+  DAILY_AI_PER_USER?: string
   /** USDA calls allowed per hour, site-wide (USDA blocks the key past 1,000). */
   HOURLY_USDA_CAP: string
   /** 10 AI calls per visitor per 60 s. */

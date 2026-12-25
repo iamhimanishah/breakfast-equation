@@ -11,6 +11,8 @@
     // Pick a reasoning model: every call sends reasoning_effort, which other models may refuse.
     "OPENAI_MODEL": "gpt-6-luna",
     "DAILY_AI_CAP": "300",
+    // AI recipe breakdowns per signed-in person per UTC day.
+    "DAILY_AI_PER_USER": "10",
     "HOURLY_USDA_CAP": "800",
     // Social app. Placeholders until Google sign-in is set up.
     "GOOGLE_CLIENT_ID": "replace-with-your-client-id.apps.googleusercontent.com",

@@ -1,13 +1,18 @@
-/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends and the feed. */
+/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed and the AI breakdown. */
 
 import type { Env } from '../env.ts'
+import { siteCap, visitorLimit } from '../caps.ts'
+import { UnreadableError, UpstreamError } from '../errors.ts'
 import { json } from '../http.ts'
+import { callOpenAI } from '../openai.ts'
+import { BREAKDOWN_SCHEMA, breakdownPrompt, checkBreakdown } from './breakdown.ts'
 import {
   acceptRequest,
   addFeedItem,
   areFriends,
   befriendWithInvite,
   cancelInvite,
+  countAiUses,
   countFriends,
   countRequests,
   createInvite,
@@ -28,6 +33,7 @@ import {
   setFaceKey,
   setName,
   signUpWithInvite,
+  takeAiUse,
   type Invite,
   type Person,
   type User,
@@ -52,6 +58,9 @@ const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
 const MAX_RECIPIENTS = 50
+const MAX_RECIPE_TITLE = 80
+const MAX_RECIPE_TEXT = 4000
+const DAILY_AI_PER_USER = 10
 /** `<createdAt>.<id>`. 15 digits keeps the time a safe integer. */
 const FEED_CURSOR = /^(\d{1,15})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 const FACE_PATH = /^\/api\/faces\/([0-9a-f-]{36})$/
@@ -71,6 +80,8 @@ const SIGNED_OUT = { error: 'signed_out' }
 const BAD_NAME = { error: 'bad_name', message: 'A name is 1 to 40 characters.' }
 const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
 const TOO_LARGE = { error: 'too_large', message: 'The image is over 256 KB.' }
+const AI_FAILED = { error: 'ai_failed', message: 'The AI breakdown is not available right now. Your steps are still here to edit.' }
+const AI_UNREADABLE = { error: 'ai_unreadable', message: 'The AI reply could not be used. Your steps are still here to edit.' }
 const TOO_MANY_INVITES = { error: 'too_many_invites', message: `You have ${MAX_OPEN_INVITES} open invites. Cancel one to make another.` }
 
 export async function handleApi(req: Request, env: Env, now = Date.now(), getKeys: GetKeys = googleKeys): Promise<Response> {
@@ -127,6 +138,7 @@ async function dispatch(
   if (route === 'POST /api/dev-session' && devAuth && local) return devSignIn(req, env, now, secure, cors)
   if (route === 'POST /api/dev-feed-item' && devAuth && local) return devFeedItem(req, env, now, cors)
   if (route === 'GET /api/feed') return feed(req, url, env, now, cors)
+  if (route === 'POST /api/breakdown') return breakdown(req, env, now, cors)
   if (route === 'POST /api/me/name') return changeName(req, env, now, cors, false)
   if (route === 'POST /api/me/onboarded') return changeName(req, env, now, cors, true)
   if (route === 'POST /api/me/face') return uploadFace(req, env, now, cors)
@@ -464,6 +476,46 @@ async function devFeedItem(req: Request, env: Env, now: number, cors: Cors): Pro
   }
   await addFeedItem(env.DB, user.id, title, count, now)
   return new Response(null, { status: 201, headers: cors })
+}
+
+/**
+ * POST /api/breakdown `{title, text}`: the recipe as AI-written steps. The order of the checks keeps a
+ * person at their limit away from the site cap, and counts a use only when OpenAI is about to be called.
+ */
+async function breakdown(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const body = await readBody(req)
+  if (!body) return badRequest(cors)
+  const title = typeof body.title === 'string' ? body.title.trim() : ''
+  const recipe = typeof body.text === 'string' ? body.text.trim() : ''
+  if (!title || title.length > MAX_RECIPE_TITLE || !recipe || recipe.length > MAX_RECIPE_TEXT) return badRequest(cors)
+
+  const busy = await visitorLimit(env, 'ai', req.headers.get('CF-Connecting-IP') ?? 'unknown', cors)
+  if (busy) return busy
+  const day = new Date(now).toISOString().slice(0, 10)
+  const limit = dailyAiPerUser(env)
+  const atLimit = () =>
+    json(429, { error: 'ai_limit', message: `You've used today's ${limit} AI breakdowns. Your steps are still here to edit.` }, cors)
+  if ((await countAiUses(env.DB, user.id, day)) >= limit) return atLimit()
+  const capped = await siteCap(env, 'ai', cors)
+  if (capped) return capped
+  if (!(await takeAiUse(env.DB, user.id, day, limit))) return atLimit()
+
+  const prompt = breakdownPrompt(title, recipe)
+  try {
+    const reply = await callOpenAI<unknown>(env, prompt.system, prompt.user, BREAKDOWN_SCHEMA)
+    return json(200, { steps: checkBreakdown(reply) }, cors)
+  } catch (e) {
+    if (e instanceof UnreadableError) return json(502, AI_UNREADABLE, cors)
+    if (e instanceof UpstreamError) return json(502, AI_FAILED, cors)
+    throw e
+  }
+}
+
+function dailyAiPerUser(env: Env): number {
+  const n = Number(env.DAILY_AI_PER_USER || DAILY_AI_PER_USER)
+  return Number.isFinite(n) && n >= 0 ? n : DAILY_AI_PER_USER
 }
 
 /** An invite as its owner sees it. Never shown to anyone else. */
