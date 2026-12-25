@@ -24,6 +24,7 @@ import {
   pick,
   prepared,
   press,
+  pressed,
   savedDraft,
   sendButton,
   sends,
@@ -86,6 +87,41 @@ describe('a send whose page is left before the answer', () => {
     expect(sends[1].input).toStrictEqual(sends[0].input)
   })
 
+  test('says once why it failed when the page opens again', async () => {
+    await sendAndLeave()
+    await sends[0].fail(new api.ApiError('network'))
+    await visit('Send a recipe')
+    expect(heading('Who gets Eggs?')).toBeTruthy()
+    expect(screen.getByText(/^Can't reach/)).toBeTruthy()
+    expect(pressed()).toEqual(['Ari'])
+    await visit('Feed')
+    await visit('Send a recipe')
+    expect(screen.queryByText(/^Can't reach/)).toBeNull()
+  })
+
+  test('says nothing of that failure after a new press of Send', async () => {
+    await sendAndLeave()
+    await sends[0].fail(new api.ApiError('network'))
+    await visit('Send a recipe')
+    await userEvent.click(sendButton())
+    expect(sends[1].input.id).toBe(sends[0].input.id)
+    expect(screen.queryByText(/^Can't reach/)).toBeNull()
+    await visit('Feed')
+    await visit('Send a recipe')
+    expect(sendButton().textContent).toBe('Sending')
+    expect(screen.queryByText(/^Can't reach/)).toBeNull()
+  })
+
+  test('opens on the steps when it failed because a photo has expired, and they say which one', async () => {
+    await sendAndLeave()
+    const reason = "A step's photo or video could not be found. Attach it again."
+    await sends[0].fail(new api.ApiError('bad_media', reason))
+    await visit('Send a recipe')
+    expect(heading('Your 3 steps')).toBeTruthy()
+    expect(screen.getByText(reason)).toBeTruthy()
+    expect(card(1).getByText("Your photo or video wasn't kept. Add it again.")).toBeTruthy()
+  })
+
   test('is still on its way when the page is opened again, which then says who got it', async () => {
     await sendAndLeave()
     await visit('Send a recipe')
@@ -139,6 +175,10 @@ describe('a send whose page is left before the answer', () => {
     expect(heading(said)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Sending' })).toBeNull()
     expect(kept() === null).toBe(said === 'Sent to Ari.')
+    expect(screen.queryAllByText(/^Can't reach/)).toHaveLength(said === 'Sent to Ari.' ? 0 : 1)
+    await visit('Feed')
+    await visit('Send a recipe')
+    expect(screen.queryByText(/^Can't reach/)).toBeNull()
   })
 
   test('says why it failed when the page is open again by then', async () => {
@@ -242,6 +282,18 @@ describe('with the page open in another tab', () => {
     expect(savedDraft()).toMatchObject(change)
     await userEvent.click(button('Send another'))
     expect(heading(said)).toBeTruthy()
+  })
+
+  test('Start over there is not undone when the send from here fails on an expired photo', async () => {
+    await toFriendsWithPhoto(1)
+    await userEvent.click(sendButton())
+    // Saved, so that this tab has nothing of its own to keep.
+    expect(savedDraft().attempt!.id).toBe(sends[0].input.id)
+    await otherTab(null)
+    await sends[0].fail(new api.ApiError('bad_media'))
+    expect(screen.getByText('Step 1 of 4')).toBeTruthy()
+    expect((screen.getByLabelText('Recipe title') as HTMLInputElement).value).toBe('')
+    expect(localStorage.getItem(KEY)).toBeNull()
   })
 })
 

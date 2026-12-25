@@ -20,6 +20,9 @@ type Running = { id: string; answer: Answer | null; take: Take }
 /** The sends without an answer yet, by id. One can outlast its page, which can even be open again by then. */
 const onTheWay = new Map<string | undefined, Running>()
 
+/** The failures that came after their page was left, by send id. The page says them when it opens again. */
+const unsaid = new Map<string, Answer>()
+
 export const isOnTheWay = ({ attempt }: Draft) => onTheWay.has(attempt?.id)
 
 function start(input: SendInput, take: Take) {
@@ -84,7 +87,12 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
 
   const onOpen = useEffectEvent(() => {
     here.current = true
+    const id = draft.attempt?.id ?? ''
+    const failed = unsaid.get(id)
+    // Said once, also when it came while this page was drawn, and so is in `running` too.
+    unsaid.delete(id)
     if (running) handOver(running, (answer) => take(running.id, answer))
+    else if (failed) take(id, failed)
   })
   const onLeave = useEffectEvent(() => {
     // After useDraft's own cleanup, so the draft is saved and closed by now.
@@ -119,8 +127,9 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
 
   function take(id: string, answer: Answer) {
     if (!here.current) {
-      // What went out is not offered again. After a failure everything stays as it was.
-      if ('to' in answer && dropSentDraft(userId, isSent(id))) clearMedia({ keepUploads: true })
+      // What went out is not offered again. After a failure everything stays as it was, until the page opens again and says why.
+      if ('error' in answer) unsaid.set(id, answer)
+      else if (dropSentDraft(userId, isSent(id))) clearMedia({ keepUploads: true })
       return
     }
     if ('to' in answer) {
@@ -134,7 +143,8 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
     const badMedia = code === 'bad_media'
     if (badMedia) {
       clearMedia()
-      update({ stage: 3 })
+      // Not if another tab has started over since.
+      update(({ attempt }) => (attempt?.id === id ? { stage: 3 } : {}))
     }
     setFailure({ stage: badMedia ? 3 : 4, badRecipients: code === 'bad_recipients', message: messageOf(answer.error) })
   }
