@@ -169,7 +169,7 @@ test('a failed upload shows the error with Try again', async () => {
   mount()
   await userEvent.click(button('Retake my face'))
   await userEvent.click(button('Use this face'))
-  expect(screen.getByText('That photo is too big. Try another one.')).toBeTruthy()
+  expect(screen.getByText('That file is too big. Try another one.')).toBeTruthy()
   await userEvent.click(button('Try again'))
   expect(api.uploadFace).toHaveBeenCalledTimes(2)
   expect(vi.mocked(api.uploadFace).mock.calls[1][0]).toBe(FACE)

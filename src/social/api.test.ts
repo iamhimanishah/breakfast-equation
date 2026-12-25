@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
+  breakdownWithAi,
   devSignIn,
   faceUrl,
   finishOnboarding,
   getFeed,
   getFriends,
   getMe,
+  messageOf,
   openInvite,
+  PlainError,
   removeFace,
+  removeMedia,
+  sendRecipe,
   setName,
   signInWithGoogle,
   signOut,
   uploadFace,
+  uploadMedia,
 } from './api.ts'
 
 const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
@@ -181,7 +187,7 @@ describe('profile and face', () => {
   })
 
   it.each([
-    [413, 'too_large', 'That photo is too big. Try another one.'],
+    [413, 'too_large', 'That file is too big. Try another one.'],
     [415, 'bad_image', "That file isn't a photo we can use. Try a JPEG or PNG photo."],
   ])('maps a %i %s to its sentence', async (status, code, message) => {
     reply(status, { error: code })
@@ -277,5 +283,293 @@ describe('openInvite', () => {
   ])('throws %i %s', async (status, code) => {
     reply(status, { error: code })
     await expect(openInvite('abc')).rejects.toMatchObject({ code })
+  })
+})
+
+/** A request that never answers, and fails when its signal aborts. */
+const hang = () =>
+  fetchMock.mockImplementation(
+    (_url: string, init: RequestInit) =>
+      new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+  )
+
+const AI_FAILED = "The AI couldn't help this time. Your steps are still here to edit."
+const BUSY = 'The AI is busy right now. Try again later.'
+const BAD_MEDIA = "That file isn't a photo or video we can use."
+
+describe('messageOf', () => {
+  it('shows the sentence of any PlainError, and the generic one for anything else', () => {
+    expect(messageOf(new PlainError('Videos can be up to 30 seconds.'))).toBe('Videos can be up to 30 seconds.')
+    expect(messageOf(new ApiError('network'))).toBe(NETWORK)
+    expect(messageOf(new TypeError('x is undefined'))).toBe(SERVER)
+  })
+})
+
+describe('breakdownWithAi', () => {
+  const STEPS = [
+    { text: 'Toast the bread.', action: 'toast' },
+    { text: 'Serve.', action: 'serve' },
+  ]
+  const ask = () => breakdownWithAi({ title: 'Toast', text: 'Toast the bread. Serve.' })
+
+  it('posts the title and text and returns the steps', async () => {
+    reply(200, { steps: STEPS })
+    expect(await ask()).toEqual(STEPS)
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/breakdown')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(JSON.parse(init.body as string)).toEqual({ title: 'Toast', text: 'Toast the bread. Serve.' })
+  })
+
+  it.each([
+    [null],
+    [{}],
+    [{ steps: [] }],
+    [{ steps: [null] }],
+    [{ steps: [{ text: '  ', action: 'toast' }] }],
+    [{ steps: [{ text: 'Wave.', action: 'wave' }] }],
+    [{ steps: [{ action: 'toast' }] }],
+  ])('calls a reply of the wrong shape unreadable: %j', async (body) => {
+    reply(200, body)
+    await expect(ask()).rejects.toMatchObject({ code: 'ai_unreadable', message: AI_FAILED })
+  })
+
+  it('waits 20 seconds before giving up', async () => {
+    vi.useFakeTimers()
+    hang()
+    let failure: unknown
+    void ask().catch((e: unknown) => (failure = e))
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(failure).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(failure).toMatchObject({ code: 'network' })
+  })
+
+  it.each([
+    [429, 'ai_limit', "You've used today's AI breakdowns. Your steps are still here to edit."],
+    [429, 'busy', BUSY],
+    [429, 'paused', BUSY],
+    [502, 'ai_failed', AI_FAILED],
+    [502, 'ai_unreadable', AI_FAILED],
+    [502, 'upstream', AI_FAILED],
+  ])('maps a %i %s without a server message to its sentence', async (status, code, message) => {
+    reply(status, { error: code, message: '' })
+    await expect(ask()).rejects.toMatchObject({ code, message })
+  })
+
+  it.each(['ai_limit', 'busy', 'paused', 'bad_recipe', 'bad_media'])('shows the server message for %s', async (code) => {
+    reply(429, { error: code, message: 'Words from the Worker.' })
+    await expect(ask()).rejects.toMatchObject({ code, message: 'Words from the Worker.' })
+  })
+
+  it.each([
+    ['ai_failed', AI_FAILED],
+    ['server', SERVER],
+    ['constructor', SERVER],
+  ])('never shows the server message for %s', async (code, message) => {
+    reply(502, { error: code, message: 'internal detail' })
+    await expect(ask()).rejects.toMatchObject({ message })
+  })
+})
+
+describe('sendRecipe', () => {
+  const AVA = { id: 'u2', name: 'Ava', faceKey: null }
+  const INPUT = {
+    id: '3f2b8c1a-0000-4000-8000-000000000000',
+    title: 'Toast',
+    ingredients: [{ name: 'Bread', qty: '1', unit: '' }],
+    steps: [{ text: 'Toast the bread.', action: 'toast' as const, media: { key: 'm1', type: 'image' as const } }],
+    servings: 2,
+    recipientIds: ['u2'],
+  }
+
+  it('posts the recipe and returns who it went to', async () => {
+    reply(201, { sentTo: [AVA] })
+    expect(await sendRecipe(INPUT)).toEqual([AVA])
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/recipes')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(JSON.parse(init.body as string)).toEqual(INPUT)
+  })
+
+  it.each([[null], [{}], [{ sentTo: 'u2' }], [{ sentTo: [{ id: 'u2' }] }], [{ sentTo: [null] }]])(
+    'refuses a reply of the wrong shape: %j',
+    async (body) => {
+      reply(201, body)
+      await expect(sendRecipe(INPUT)).rejects.toMatchObject({ code: 'server' })
+    },
+  )
+
+  it('waits 30 seconds before giving up', async () => {
+    vi.useFakeTimers()
+    hang()
+    let failure: unknown
+    void sendRecipe(INPUT).catch((e: unknown) => (failure = e))
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(failure).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(failure).toMatchObject({ code: 'network' })
+  })
+
+  it.each([
+    ['bad_recipe', "Something in the recipe isn't right. Check it and try again."],
+    ['bad_recipients', "Someone you picked isn't a friend anymore. Check the list and try again."],
+    ['bad_media', BAD_MEDIA],
+  ])('maps %s to its sentence', async (code, message) => {
+    reply(400, { error: code })
+    await expect(sendRecipe(INPUT)).rejects.toMatchObject({ code, message })
+  })
+})
+
+describe('removeMedia', () => {
+  it('deletes the upload by its key', async () => {
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }))
+    await expect(removeMedia('a/b')).resolves.toBeUndefined()
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/media/a%2Fb')
+    expect(init.method).toBe('DELETE')
+    expect(init.credentials).toBe('include')
+  })
+})
+
+/** Stands in for XMLHttpRequest: a test drives its progress and answer by hand. */
+class FakeXhr {
+  static last: FakeXhr
+  upload: { onprogress?: (e: { lengthComputable: boolean; loaded: number; total: number }) => void } = {}
+  onload?: () => void
+  onerror?: () => void
+  method = ''
+  url = ''
+  headers: Record<string, string> = {}
+  withCredentials = false
+  body: unknown
+  status = 0
+  responseText = ''
+  aborted = false
+
+  constructor() {
+    FakeXhr.last = this
+  }
+  open(method: string, url: string) {
+    this.method = method
+    this.url = url
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value
+  }
+  send(body: unknown) {
+    this.body = body
+  }
+  abort() {
+    this.aborted = true
+  }
+  progress(loaded: number, total: number) {
+    this.upload.onprogress?.({ lengthComputable: true, loaded, total })
+  }
+  answer(status: number, body: unknown) {
+    this.status = status
+    this.responseText = typeof body === 'string' ? body : JSON.stringify(body)
+    this.onload?.()
+  }
+}
+
+describe('uploadMedia', () => {
+  const BLOB = new Blob(['x'], { type: 'video/mp4' })
+  const MEDIA = { key: '3f2b8c1a', type: 'video' }
+
+  beforeEach(() => {
+    FakeXhr.last = undefined as unknown as FakeXhr
+    vi.stubGlobal('XMLHttpRequest', FakeXhr)
+  })
+
+  it('posts the raw file with the session cookie and its own type, and returns the media', async () => {
+    const result = uploadMedia(BLOB)
+    const xhr = FakeXhr.last
+    expect([xhr.method, xhr.url]).toEqual(['POST', 'https://worker.example/api/media'])
+    expect(xhr.withCredentials).toBe(true)
+    expect(xhr.headers).toEqual({ 'Content-Type': 'video/mp4' })
+    expect(xhr.body).toBe(BLOB)
+    xhr.answer(201, { media: MEDIA })
+    expect(await result).toEqual(MEDIA)
+  })
+
+  it('reports progress from 0 to 1', async () => {
+    const seen: number[] = []
+    const result = uploadMedia(BLOB, (fraction) => seen.push(fraction))
+    FakeXhr.last.progress(0, 200)
+    FakeXhr.last.progress(50, 200)
+    FakeXhr.last.progress(200, 200)
+    FakeXhr.last.answer(201, { media: MEDIA })
+    await result
+    expect(seen).toEqual([0, 0.25, 1])
+  })
+
+  it.each([
+    [413, { error: 'too_large' }, 'too_large', 'That file is too big. Try another one.'],
+    [415, { error: 'bad_media' }, 'bad_media', BAD_MEDIA],
+    [401, { error: 'signed_out' }, 'signed_out', SERVER],
+    [500, '<html>oops</html>', 'server', SERVER],
+    [201, '<html></html>', 'server', SERVER],
+    [201, {}, 'server', SERVER],
+    [201, { media: { key: '', type: 'video' } }, 'server', SERVER],
+    [201, { media: { key: 'k', type: 'audio' } }, 'server', SERVER],
+  ])('turns a %i %j into %s', async (status, body, code, message) => {
+    const result = uploadMedia(BLOB)
+    FakeXhr.last.answer(status, body)
+    await expect(result).rejects.toMatchObject({ code, message })
+  })
+
+  it('calls a failed connection network', async () => {
+    const result = uploadMedia(BLOB)
+    FakeXhr.last.onerror?.()
+    await expect(result).rejects.toMatchObject({ code: 'network' })
+  })
+
+  it('refuses without a Worker address, without sending', async () => {
+    vi.stubEnv('VITE_WORKER_URL', '')
+    await expect(uploadMedia(BLOB)).rejects.toMatchObject({ code: 'unavailable' })
+    expect(FakeXhr.last).toBeUndefined()
+  })
+
+  it('gives up after 30 seconds without progress, however long the upload has run', async () => {
+    vi.useFakeTimers()
+    let failure: unknown
+    void uploadMedia(BLOB).catch((e: unknown) => (failure = e))
+    for (let i = 1; i <= 4; i++) {
+      await vi.advanceTimersByTimeAsync(29_000)
+      FakeXhr.last.progress(i, 10)
+    }
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(failure).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(failure).toMatchObject({ code: 'network' })
+    expect(FakeXhr.last.aborted).toBe(true)
+  })
+
+  it('leaves no timer behind once it is answered', async () => {
+    vi.useFakeTimers()
+    const result = uploadMedia(BLOB)
+    FakeXhr.last.answer(201, { media: MEDIA })
+    await result
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("aborts the request and rejects with the signal's reason", async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const reason = new Error('cancelled by the person')
+    const result = uploadMedia(BLOB, undefined, controller.signal)
+    controller.abort(reason)
+    await expect(result).rejects.toBe(reason)
+    expect(FakeXhr.last.aborted).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not send when the signal is already aborted', async () => {
+    const reason = new Error('cancelled')
+    await expect(uploadMedia(BLOB, undefined, AbortSignal.abort(reason))).rejects.toBe(reason)
+    expect(FakeXhr.last).toBeUndefined()
   })
 })

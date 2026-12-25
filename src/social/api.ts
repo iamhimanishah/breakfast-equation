@@ -1,6 +1,12 @@
 import { workerUrl } from '../worker-client.ts'
+import { STEP_ACTIONS, type DraftStep } from './send/breakdown.ts'
 
 const TIMEOUT_MS = 12_000
+/** Longer than the Worker's own 10 s wait for the AI. */
+const BREAKDOWN_TIMEOUT_MS = 20_000
+const SEND_TIMEOUT_MS = 30_000
+/** An upload has no overall limit (25 MB can take minutes), only this one on standing still. */
+const UPLOAD_STALL_MS = 30_000
 
 export type Me = {
   id: string
@@ -27,6 +33,17 @@ export type InviteUse =
 export type FeedItem = { id: string; sender: Person; title: string; recipientCount: number; createdAt: number }
 /** `next` goes back verbatim as `before` for the following page, or is null at the end. */
 export type FeedPage = { items: FeedItem[]; next: string | null }
+/** An uploaded step photo or video. */
+export type Media = { key: string; type: 'image' | 'video' }
+/** A recipe as sent. `id` is made by the page, so that a retry of the same send doesn't send twice. */
+export type SendInput = {
+  id: string
+  title: string
+  ingredients: { name: string; qty: string; unit: string }[]
+  steps: (DraftStep & { media?: Media })[]
+  servings?: number
+  recipientIds: string[]
+}
 
 type ErrorCode =
   | 'invite_needed'
@@ -39,10 +56,21 @@ type ErrorCode =
   | 'bad_name'
   | 'too_large'
   | 'bad_image'
+  | 'ai_limit'
+  | 'busy'
+  | 'paused'
+  | 'ai_failed'
+  | 'ai_unreadable'
+  | 'upstream'
+  | 'bad_media'
+  | 'bad_recipients'
+  | 'bad_recipe'
   | 'network'
   | 'server'
 
 const SERVER = 'Something went wrong on our side. Try again.'
+const AI_FAILED = "The AI couldn't help this time. Your steps are still here to edit."
+const AI_BUSY = 'The AI is busy right now. Try again later.'
 const MESSAGES: Record<ErrorCode, string> = {
   invite_needed: 'You need an invite from a friend to join.',
   invite_expired: 'This invite has expired. Ask your friend for a new link.',
@@ -54,37 +82,60 @@ const MESSAGES: Record<ErrorCode, string> = {
   // Never shown: getMe turns this into null.
   signed_out: SERVER,
   bad_name: 'Use 1 to 40 characters.',
-  too_large: 'That photo is too big. Try another one.',
+  too_large: 'That file is too big. Try another one.',
   bad_image: "That file isn't a photo we can use. Try a JPEG or PNG photo.",
+  ai_limit: "You've used today's AI breakdowns. Your steps are still here to edit.",
+  busy: AI_BUSY,
+  paused: AI_BUSY,
+  ai_failed: AI_FAILED,
+  ai_unreadable: AI_FAILED,
+  upstream: AI_FAILED,
+  bad_media: "That file isn't a photo or video we can use.",
+  bad_recipients: "Someone you picked isn't a friend anymore. Check the list and try again.",
+  bad_recipe: "Something in the recipe isn't right. Check it and try again.",
   network: "Can't reach Breakfast Equation. Check your connection and try again.",
   server: SERVER,
 }
 
+/** The codes whose sentence is the Worker's own, when it sends one. No other server text reaches the page. */
+const SERVER_WORDED: readonly ErrorCode[] = ['ai_limit', 'busy', 'paused', 'bad_recipe', 'bad_media']
+
 /** An error whose message is the plain sentence to show the person. */
-export class ApiError extends Error {
+export class PlainError extends Error {}
+
+export class ApiError extends PlainError {
   readonly code: ErrorCode
 
-  constructor(code: ErrorCode) {
-    super(MESSAGES[code])
+  constructor(code: ErrorCode, message?: string) {
+    super(message || MESSAGES[code])
     this.code = code
   }
 }
 
 /** The sentence to show for anything a call threw. */
-export const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : SERVER)
+export const messageOf = (e: unknown) => (e instanceof PlainError ? e.message : SERVER)
+
+/** The error a refused request's body stands for. */
+function errorOf(data: unknown): ApiError {
+  const body = data as { error?: unknown; message?: unknown } | null | undefined
+  const name = body?.error
+  const code = typeof name === 'string' && Object.hasOwn(MESSAGES, name) ? (name as ErrorCode) : 'server'
+  const worded = SERVER_WORDED.includes(code) && typeof body?.message === 'string'
+  return new ApiError(code, worded ? (body.message as string) : undefined)
+}
 
 type Method = 'GET' | 'POST' | 'DELETE'
 
 /** The parsed reply, or undefined for a 204. A body is sent as JSON. */
-function call(method: Method, path: string, body?: unknown): Promise<unknown> {
-  return send(method, path, body === undefined ? undefined : { type: 'application/json', data: JSON.stringify(body) })
+function call(method: Method, path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {
+  return send(method, path, body === undefined ? undefined : { type: 'application/json', data: JSON.stringify(body) }, timeoutMs)
 }
 
-async function send(method: Method, path: string, payload?: { type: string; data: BodyInit }): Promise<unknown> {
+async function send(method: Method, path: string, payload?: { type: string; data: BodyInit }, timeoutMs = TIMEOUT_MS): Promise<unknown> {
   const base = workerUrl()
   if (!base) throw new ApiError('unavailable')
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const res = await fetch(`${base}${path}`, {
       method,
@@ -101,8 +152,7 @@ async function send(method: Method, path: string, payload?: { type: string; data
       throw new ApiError(controller.signal.aborted ? 'network' : 'server')
     })
     if (res.ok) return data
-    const code = (data as { error?: unknown } | null)?.error
-    throw new ApiError(typeof code === 'string' && Object.hasOwn(MESSAGES, code) ? (code as ErrorCode) : 'server')
+    throw errorOf(data)
   } finally {
     clearTimeout(timer)
   }
@@ -226,6 +276,96 @@ export async function getFeed(before?: string): Promise<FeedPage> {
     throw new ApiError('server')
   }
   return { items: reply.items, next }
+}
+
+function isDraftStep(x: unknown): x is DraftStep {
+  const s = x as Partial<DraftStep> | null
+  return typeof s?.text === 'string' && s.text.trim() !== '' && STEP_ACTIONS.some((action) => action === s.action)
+}
+
+/** The AI's steps for a recipe's text. */
+export async function breakdownWithAi({ title, text }: { title: string; text: string }): Promise<DraftStep[]> {
+  const reply = await call('POST', '/api/breakdown', { title, text }, BREAKDOWN_TIMEOUT_MS)
+  const steps = (reply as { steps?: unknown } | null | undefined)?.steps
+  if (!Array.isArray(steps) || steps.length === 0 || !steps.every(isDraftStep)) throw new ApiError('ai_unreadable')
+  return steps
+}
+
+function mediaOf(reply: unknown): Media {
+  const media = (reply as { media?: Partial<Media> } | null | undefined)?.media
+  if (typeof media?.key !== 'string' || !media.key || (media.type !== 'image' && media.type !== 'video')) throw new ApiError('server')
+  return { key: media.key, type: media.type }
+}
+
+/**
+ * Sends a step's photo or video as the raw body. XMLHttpRequest, because fetch reports no upload progress.
+ * `onProgress` gets 0 to 1. Aborting `signal` rejects with its reason, so a cancel is not taken for a failure.
+ */
+export function uploadMedia(blob: Blob, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Media> {
+  return new Promise((resolve, reject) => {
+    const base = workerUrl()
+    if (!base) throw new ApiError('unavailable')
+    signal?.throwIfAborted()
+    const xhr = new XMLHttpRequest()
+    let stall: ReturnType<typeof setTimeout>
+    const settle = () => {
+      clearTimeout(stall)
+      signal?.removeEventListener('abort', cancel)
+    }
+    const stop = (reason: unknown) => {
+      settle()
+      reject(reason)
+      xhr.abort()
+    }
+    const cancel = () => stop(signal?.reason)
+    const watch = () => {
+      clearTimeout(stall)
+      stall = setTimeout(() => stop(new ApiError('network')), UPLOAD_STALL_MS)
+    }
+
+    xhr.open('POST', `${base}/api/media`)
+    xhr.withCredentials = true
+    xhr.setRequestHeader('Content-Type', blob.type)
+    xhr.upload.onprogress = (e) => {
+      watch()
+      if (e.lengthComputable) onProgress?.(e.loaded / e.total)
+    }
+    xhr.onerror = () => {
+      settle()
+      reject(new ApiError('network'))
+    }
+    xhr.onload = () => {
+      settle()
+      try {
+        const data: unknown = JSON.parse(xhr.responseText)
+        if (xhr.status < 200 || xhr.status >= 300) throw errorOf(data)
+        resolve(mediaOf(data))
+      } catch (e) {
+        // Anything else thrown here is a body that is not JSON.
+        reject(e instanceof ApiError ? e : new ApiError('server'))
+      }
+    }
+    signal?.addEventListener('abort', cancel)
+    watch()
+    xhr.send(blob)
+  })
+}
+
+/** Deletes an upload that hasn't been sent. */
+export async function removeMedia(key: string): Promise<void> {
+  await call('DELETE', `/api/media/${encodeURIComponent(key)}`)
+}
+
+function isPerson(x: unknown): x is Person {
+  const p = x as Partial<Person> | null
+  return typeof p?.id === 'string' && typeof p.name === 'string'
+}
+
+/** Sends the recipe to the chosen friends and returns them. */
+export async function sendRecipe(input: SendInput): Promise<Person[]> {
+  const sentTo = ((await call('POST', '/api/recipes', input, SEND_TIMEOUT_MS)) as { sentTo?: unknown } | null | undefined)?.sentTo
+  if (!Array.isArray(sentTo) || !sentTo.every(isPerson)) throw new ApiError('server')
+  return sentTo
 }
 
 /** The full address of an invite on this site, to send to the friend. */

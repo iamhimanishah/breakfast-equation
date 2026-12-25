@@ -1,5 +1,6 @@
 /** Step photos and videos: what an upload may be, how large, and where it lives in and goes to and from R2. */
 
+import { videoType } from '../../../src/social/send/video-type.ts'
 import type { Env } from '../env.ts'
 import type { Reader } from './body.ts'
 import { imageType } from './faces.ts'
@@ -23,10 +24,6 @@ const KINDS = new Map<string, MediaKind>([
 ])
 
 const JPEG = [0xff, 0xd8, 0xff]
-/** The EBML header every WebM starts with. */
-const WEBM = [0x1a, 0x45, 0xdf, 0xa3]
-/** Major brands of MP4 video. HEIC and AVIF photos and 3GP videos share the box format, so brands are listed, not guessed. */
-const MP4_BRANDS = ['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'avc1', 'M4V ', 'M4VH', 'M4VP', 'MSNV']
 
 /** The kind an allowed Content-Type stands for, or null for any other type. */
 export function mediaKind(contentType: string): MediaKind | null {
@@ -38,14 +35,8 @@ export function mediaType(bytes: Uint8Array): { kind: MediaKind; contentType: st
   if (startsWith(bytes, JPEG)) return { kind: 'image', contentType: 'image/jpeg' }
   const image = imageType(bytes)
   if (image) return { kind: 'image', contentType: image }
-  if (startsWith(bytes, WEBM)) return { kind: 'video', contentType: 'video/webm' }
-  // MP4 and QuickTime: a 4-byte box size, then the ftyp box's type and its major brand.
-  if (ascii(bytes, 4) === 'ftyp') {
-    const brand = ascii(bytes, 8)
-    if (brand === 'qt  ') return { kind: 'video', contentType: 'video/quicktime' }
-    if (MP4_BRANDS.includes(brand)) return { kind: 'video', contentType: 'video/mp4' }
-  }
-  return null
+  const video = videoType(bytes)
+  return video ? { kind: 'video', contentType: video } : null
 }
 
 /** The R2 key of one of a user's uploads. Clients only ever see `id`. */
@@ -123,9 +114,4 @@ async function pump(reader: Reader, head: Uint8Array, writer: WritableStreamDefa
 
 function startsWith(bytes: Uint8Array, prefix: number[]): boolean {
   return bytes.length >= prefix.length && prefix.every((b, i) => bytes[i] === b)
-}
-
-/** Four bytes from `at` as text; shorter when the bytes run out. */
-function ascii(bytes: Uint8Array, at: number): string {
-  return String.fromCharCode(...bytes.subarray(at, at + 4))
 }
