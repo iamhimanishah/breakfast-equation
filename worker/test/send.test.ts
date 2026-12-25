@@ -112,6 +112,7 @@ const send = (cookie: string | undefined, body: unknown) => call('POST', '/api/r
 
 /** A valid send to `recipientIds`, with `over` replacing top-level fields. */
 const recipe = (recipientIds: string[], over: Record<string, unknown> = {}) => ({
+  id: crypto.randomUUID() as string,
   title: 'Avocado toast',
   ingredients: [{ name: 'ripe avocado', qty: '1', unit: 'whole' }],
   steps: [
@@ -367,6 +368,7 @@ describe('POST /api/recipes', () => {
     const clip = await uploaded(cookie, MP4, 'video/mp4')
 
     const res = await send(cookie, {
+      id: crypto.randomUUID(),
       title: '  Avocado toast  ',
       ingredients: [
         { name: ' ripe avocado ', qty: ' 1 ', unit: 'whole', id: 7 },
@@ -460,6 +462,7 @@ describe('POST /api/recipes', () => {
     const fay = await addUser('g-fay')
     await befriendAll(me, fay)
     const res = await send(await cookieFor(me), {
+      id: crypto.randomUUID(),
       title: `  ${'T'.repeat(80)}  `,
       ingredients: Array.from({ length: 40 }, () => ({ name: 'n'.repeat(80), qty: 'q'.repeat(20), unit: 'u'.repeat(20) })),
       steps: stirSteps(8, 's'.repeat(200)),
@@ -516,6 +519,10 @@ describe('POST /api/recipes', () => {
   const row = { name: 'oats', qty: '1', unit: 'cup' }
 
   it.each([
+    ['no id', { id: undefined }, /^A send needs an id\.$/],
+    ['an id that is not a uuid', { id: 'send-1' }, /^A send needs an id\.$/],
+    ['an uppercase id', { id: 'ABCDEF00-0000-4000-8000-000000000000' }, /^A send needs an id\.$/],
+    ['an id that is not text', { id: 7 }, /^A send needs an id\.$/],
     ['a title of 81 characters', { title: 'T'.repeat(81) }, /title/],
     ['a blank title', { title: '   ' }, /title/],
     ['a title of only a zero-width space', { title: '\u200B' }, /title/],
@@ -603,6 +610,100 @@ describe('POST /api/recipes', () => {
     const res = await send(await cookieFor(me), recipe([fay.id], { pad: 'x'.repeat(64 * 1024) }))
     expect(res.status).toBe(413)
     expect(await res.json()).toMatchObject({ error: 'too_large' })
+    await expectNothingSent()
+  })
+})
+
+describe('POST /api/recipes, sent again', () => {
+  /** Me with two friends, and a send with a photo, so every table a send writes gets rows. */
+  async function ready() {
+    const me = await addUser('g-me')
+    const fay = await addUser('g-fay', 'Fay')
+    const gus = await addUser('g-gus', 'Gus')
+    await befriendAll(me, fay, gus)
+    const cookie = await cookieFor(me)
+    const media = { key: await uploaded(cookie), type: 'image' }
+    const body = recipe([fay.id, gus.id], { steps: [{ text: 'Toast the bread.', action: 'toast', media }] })
+    return { me, fay, gus, cookie, body }
+  }
+
+  async function expectOneSend(id: string, responses: Response[]) {
+    expect(responses.map((res) => res.status)).toEqual([201, 201])
+    const [first, second] = (await Promise.all(responses.map((res) => res.json()))) as { sentTo: { name: string }[] }[]
+    expect(first!.sentTo.map(({ name }) => name).sort()).toEqual(['Fay', 'Gus'])
+    expect(second).toEqual(first)
+    expect((await db.prepare('SELECT id FROM feed_items').all()).results).toEqual([{ id }])
+    expect(await count('recipes')).toBe(2)
+    expect(await db.prepare('SELECT COUNT(DISTINCT recipient_id) AS n FROM recipes').first()).toEqual({ n: 2 })
+    expect(await count('recipe_media')).toBe(2)
+  }
+
+  it('counts the same id once', async () => {
+    const { cookie, body } = await ready()
+    await expectOneSend(body.id, [await send(cookie, body), await send(cookie, body)])
+  })
+
+  /** A database where neither of the first two id lookups returns until both have read, so both requests find no send. */
+  function bothLookFirst() {
+    let lookups = 0
+    let release = () => {}
+    const bothRead = new Promise<void>((resolve) => (release = resolve))
+    return new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'prepare') return Reflect.get(target, prop)
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          if (!sql.includes('FROM feed_items WHERE id')) return statement
+          return {
+            bind: (id: string) => ({
+              first: async () => {
+                const row = await statement.bind(id).first()
+                if (++lookups === 2) release()
+                if (lookups <= 2) await bothRead
+                return row
+              },
+            }),
+          }
+        }
+      },
+    })
+  }
+
+  it('counts the same id once when both arrive together', async () => {
+    const { cookie, body } = await ready()
+    const racing = testEnv({ DB: bothLookFirst(), MEDIA: media as unknown as Env['MEDIA'] })
+    const post = () => call('POST', '/api/recipes', { cookie, body }, racing)
+    await expectOneSend(body.id, await Promise.all([post(), post()]))
+  })
+
+  it('refuses an id that another sender used, and writes nothing of theirs', async () => {
+    const { me, fay, gus, cookie, body } = await ready()
+    expect((await send(cookie, body)).status).toBe(201)
+    const res = await send(await cookieFor(fay), recipe([me.id], { id: body.id }))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'bad_recipe', message: 'That recipe could not be sent. Try again.' })
+    expect(await count('feed_items')).toBe(1)
+    expect(await count('recipes')).toBe(2)
+    expect(await count('recipe_media')).toBe(2)
+    expect((await db.prepare('SELECT DISTINCT recipient_id AS id FROM recipes ORDER BY id').all()).results).toEqual([fay.id, gus.id].sort().map((id) => ({ id })))
+  })
+
+  it('takes the same recipe with a new id as a second send', async () => {
+    const { cookie, body } = await ready()
+    expect((await send(cookie, body)).status).toBe(201)
+    expect((await send(cookie, { ...body, id: crypto.randomUUID() })).status).toBe(201)
+    expect(await count('feed_items')).toBe(2)
+    expect(await count('recipes')).toBe(4)
+    expect(await count('recipe_media')).toBe(4)
+  })
+
+  it('answers 500 and writes nothing when the batch fails for another reason', async () => {
+    const { cookie, body } = await ready()
+    const failing = new Proxy(db, {
+      get: (target, prop) => (prop === 'batch' ? async () => Promise.reject(new Error('D1 batch failed')) : Reflect.get(target, prop)),
+    })
+    const res = await call('POST', '/api/recipes', { cookie, body }, testEnv({ DB: failing, MEDIA: media as unknown as Env['MEDIA'] }))
+    expect(res.status).toBe(500)
     await expectNothingSent()
   })
 })

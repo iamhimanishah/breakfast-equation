@@ -276,10 +276,11 @@ export async function addFeedItem(db: D1Database, senderId: string, title: strin
 /**
  * Writes a sent recipe in one batch (one transaction), so it lands whole or not at all: a recipes row
  * per recipient holding `payload`, the sender's feed item, and a recipe_media row for each copy and file.
+ * `id` becomes the feed item's id, so a second batch for the same send fails on it and writes nothing.
  */
 export async function sendRecipe(
   db: D1Database,
-  send: { senderId: string; title: string; payload: string; recipientIds: string[]; mediaKeys: string[] },
+  send: { id: string; senderId: string; title: string; payload: string; recipientIds: string[]; mediaKeys: string[] },
   now: number,
 ): Promise<void> {
   // Feed and recipe ids must stay lowercase UUIDs, as crypto.randomUUID() makes them: the feed cursor depends on it.
@@ -288,9 +289,15 @@ export async function sendRecipe(
   const link = db.prepare('INSERT INTO recipe_media (recipe_id, media_key) VALUES (?, ?)')
   await db.batch([
     ...recipeIds.map((id, i) => recipe.bind(id, send.senderId, send.recipientIds[i]!, send.title, send.payload, now)),
-    db.prepare(INSERT_FEED_ITEM).bind(crypto.randomUUID(), send.senderId, send.title, send.recipientIds.length, now),
+    db.prepare(INSERT_FEED_ITEM).bind(send.id, send.senderId, send.title, send.recipientIds.length, now),
     ...recipeIds.flatMap((id) => send.mediaKeys.map((key) => link.bind(id, key))),
   ])
+}
+
+/** Who sent the feed item `id`, or null when there is none. */
+export async function findFeedSender(db: D1Database, id: string): Promise<string | null> {
+  const row = await db.prepare('SELECT sender_id AS senderId FROM feed_items WHERE id = ?').bind(id).first<{ senderId: string }>()
+  return row?.senderId ?? null
 }
 
 /** An uploaded step photo or video. `key` is its R2 key. */

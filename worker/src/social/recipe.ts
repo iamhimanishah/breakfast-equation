@@ -15,16 +15,21 @@ const MAX_INGREDIENT_NAME = 80
 /** An ingredient's quantity, or its unit. */
 const MAX_AMOUNT = 20
 const MAX_SERVINGS = 50
+/** A lowercase uuid, which the feed cursor depends on. */
+const SEND_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type SentStep = { text: string; action: (typeof STEP_ACTIONS)[number]; media?: { key: string; type: MediaKind } }
 type Ingredient = { name: string; qty: string; unit: string }
-type Send = { recipe: { title: string; steps: SentStep[]; ingredients: Ingredient[]; servings?: number }; payload: string; recipientIds: string[] }
+type Send = { id: string; recipe: { title: string; steps: SentStep[]; ingredients: Ingredient[]; servings?: number }; payload: string; recipientIds: string[] }
 
 /**
  * The recipe as it will be stored, holding only the checked fields, trimmed, with its payload JSON and who
  * it goes to; or the message naming the first field past a limit. Lengths count UTF-16 units after trimming.
  */
 export function readSend(body: Record<string, unknown>): Send | string {
+  const id = body.id
+  if (typeof id !== 'string' || !SEND_ID.test(id)) return 'A send needs an id.'
+
   const title = trimmed(body.title, 1, MAX_RECIPE_TITLE)
   if (title === null || looksEmpty(title)) return `The title is 1 to ${MAX_RECIPE_TITLE} characters.`
 
@@ -69,7 +74,7 @@ export function readSend(body: Record<string, unknown>): Send | string {
   const recipe = { title, steps, ingredients, ...(servings === undefined ? {} : { servings }) }
   const payload = JSON.stringify(recipe)
   if (new TextEncoder().encode(payload).byteLength > MAX_PAYLOAD) return `The recipe is over ${MAX_PAYLOAD / 1024} KB.`
-  return { recipe, payload, recipientIds: ids as string[] }
+  return { id, recipe, payload, recipientIds: ids as string[] }
 }
 
 /** A string trimmed to `min` to `max` characters, or null. Unlike text(), it measures after trimming. */

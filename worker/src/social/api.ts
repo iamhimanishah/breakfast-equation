@@ -20,6 +20,7 @@ import {
   createUser,
   findUserByGoogleSub,
   findUserById,
+  findFeedSender,
   findInvite,
   findOwnMedia,
   finishOnboarding,
@@ -105,6 +106,7 @@ const MEDIA_TOO_LARGE: Record<MediaKind, { error: string; message: string }> = {
   video: { error: 'too_large', message: `The video is over ${MAX_MEDIA_BYTES.video / 1_048_576} MB.` },
 }
 const MISSING_MEDIA = { error: 'bad_media', message: "A step's photo or video could not be found. Attach it again." }
+const ID_TAKEN = { error: 'bad_recipe', message: 'That recipe could not be sent. Try again.' }
 const BAD_RECIPIENTS = { error: 'bad_recipients', message: 'You can send a recipe only to your friends.' }
 const TOO_MANY_INVITES = { error: 'too_many_invites', message: `You have ${MAX_OPEN_INVITES} open invites. Cancel one to make another.` }
 
@@ -571,10 +573,12 @@ async function dropMedia(req: Request, env: Env, now: number, id: string, cors: 
 }
 
 /**
- * POST /api/recipes `{title, ingredients, steps, servings?, recipientIds}`. Every check runs before any
- * write: the limits (bad_recipe), then that each recipient is an accepted friend (bad_recipients), then
- * that each step's file is the sender's upload of the stated kind (bad_media). One batch then writes a
- * recipe row per recipient, the feed item and the media links, so a refused or failed send leaves nothing.
+ * POST /api/recipes `{id, title, ingredients, steps, servings?, recipientIds}`. `id` is the app's own for
+ * this send: the same id from the same sender is a retry, answered as sent without writing. Otherwise every
+ * check runs before any write: the limits (bad_recipe), then that each recipient is an accepted friend
+ * (bad_recipients), then that each step's file is the sender's upload of the stated kind (bad_media). One
+ * batch then writes a recipe row per recipient, the feed item and the media links, so a refused or failed
+ * send leaves nothing.
  */
 async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -586,14 +590,23 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
 
   const wanted = new Set(send.recipientIds)
   const recipients = (await listFriends(env.DB, user.id)).filter((friend) => wanted.has(friend.id))
+  const sent = () => json(201, { sentTo: recipients.map(publicUser) }, cors)
+  const sender = await findFeedSender(env.DB, send.id)
+  if (sender !== null) return sender === user.id ? sent() : json(400, ID_TAKEN, cors)
   if (recipients.length !== wanted.size) return json(400, BAD_RECIPIENTS, cors)
   const attached = send.recipe.steps.flatMap(({ media }) => (media ? [{ key: mediaObjectKey(user.id, media.key), type: media.type }] : []))
   const keys = [...new Set(attached.map(({ key }) => key))]
   const kinds = new Map((await findOwnMedia(env.DB, user.id, keys)).map(({ key, kind }) => [key, kind]))
   if (!attached.every(({ key, type }) => kinds.get(key) === type)) return json(400, MISSING_MEDIA, cors)
 
-  await sendRecipe(env.DB, { senderId: user.id, title: send.recipe.title, payload: send.payload, recipientIds: send.recipientIds, mediaKeys: keys }, now)
-  return json(201, { sentTo: recipients.map(publicUser) }, cors)
+  const { id, payload, recipientIds } = send
+  try {
+    await sendRecipe(env.DB, { id, senderId: user.id, title: send.recipe.title, payload, recipientIds, mediaKeys: keys }, now)
+  } catch (e) {
+    // The same send arriving twice at once: the other request's batch won.
+    if ((await findFeedSender(env.DB, id)) !== user.id) throw e
+  }
+  return sent()
 }
 
 /** An invite as its owner sees it. Never shown to anyone else. */
