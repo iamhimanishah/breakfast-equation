@@ -105,3 +105,60 @@ describe('title, rows and steps of one paste', () => {
     expect(ingredientRows(`2 ${'b'.repeat(79)}\u{1F95E}`, 'x')[0].name).toBe('b'.repeat(79))
   })
 })
+
+describe('a dish name that opens with a cooking word', () => {
+  const lines = (...l: string[]) => l.join('\n')
+  const roast = lines('Roast chicken', '1 chicken', '2 tbsp oil', 'Rub the oil on. Roast for 1 hour.')
+  const toast = lines('Toast with jam', '2 slices bread', '1 tbsp jam')
+  const rowsAndSteps = (text: string, title: string) => ({
+    rows: ingredientRows(text, title).map((r) => r.name),
+    steps: breakDown(text, titleLine(text, title)).map((s) => s.text),
+  })
+
+  it.each([
+    [toast, '', 'Toast with jam', ['bread', 'jam'], [toast]],
+    [roast, '', 'Roast chicken', ['chicken', 'oil'], ['Rub the oil on', 'Roast for 1 hour']],
+    [roast, 'Roast chicken', 'Roast chicken', ['chicken', 'oil'], ['Rub the oil on', 'Roast for 1 hour']],
+    [
+      lines('Cream cheese frosting', 'Ingredients', '200 g cream cheese', '100 g sugar', 'Method', 'Beat until smooth.'),
+      '', 'Cream cheese frosting', ['cream cheese', 'sugar'], ['Beat until smooth'],
+    ],
+    [
+      lines('Stir fry noodles', 'Serves 2', '200 g noodles', '1 tbsp soy sauce', 'Fry the noodles.'),
+      '', 'Stir fry noodles', ['noodles', 'soy sauce'], ['Fry the noodles'],
+    ],
+  ])('is the title of %j', (text, typed, title, rows, steps) => {
+    expect(fillTitle(typed, text)).toBe(title)
+    expect(rowsAndSteps(text, title)).toEqual({ rows, steps })
+  })
+
+  it.each([
+    ['Toast the bread', lines('Toast the bread', '2 eggs', 'Fry the eggs')],
+    ['Preheat oven to 180C', lines('Preheat oven to 180C', '2 eggs', 'Whisk and bake.')],
+    // One line for each condition of a name.
+    ['- Roast chicken', lines('- Roast chicken', '2 eggs', 'Fry.')],
+    ['Roast chicken.', lines('Roast chicken.', '2 eggs', 'Fry.')],
+    ['Roast chicken for 2', lines('Roast chicken for 2', '2 eggs', 'Fry.')],
+    ['Chill overnight', lines('Chill overnight', '2 eggs', 'Fry.')],
+    ['Bake at gas mark degrees', lines('Bake at gas mark degrees', '2 eggs', 'Fry.')],
+    ['Roast chicken with lemon and thyme butter', lines('Roast chicken with lemon and thyme butter', '2 eggs', 'Fry.')],
+    ['Roast chicken', lines('Roast chicken', 'Fry the eggs.', '2 eggs')],
+    ['Roast chicken', lines('Pasta night', 'Roast chicken', '2 eggs', 'Fry.')],
+  ])('%j is not one in %j', (line, text) => {
+    expect(fillTitle('', text)).not.toBe(line)
+  })
+
+  it('leaves the steps of an instruction first line as they were', () => {
+    const text = lines('Toast the bread', '2 eggs', 'Fry the eggs')
+    expect(rowsAndSteps(text, fillTitle('', text)).steps).toContain('Toast the bread')
+  })
+
+  it('is left out of the steps only when passed as the title', () => {
+    expect(breakDown(roast).map((s) => s.text)[0]).toBe('Roast chicken')
+  })
+
+  it('is found below time metadata that opens with a cooking word', () => {
+    expect(fillTitle('', lines('Cook time: 5 min', 'Pancakes', '2 eggs'))).toBe('Pancakes')
+    expect(fillTitle('', lines('Cook time: 5 min', 'Roast chicken', '1 chicken'))).toBe('Roast chicken')
+  })
+})

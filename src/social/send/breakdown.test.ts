@@ -656,6 +656,8 @@ describe('breakDown on generated pastes', () => {
   const METHOD_HEADINGS = ['Method', 'Directions:', 'Instructions', 'STEPS', 'Preparation', 'method:']
   // A title naming a time ("Overnight oats") starts no method: no row is above it.
   const TITLES = ['Pancakes', 'Oat bowl', 'Berry smoothie', 'Banana bread', 'Fried rice', 'Overnight oats']
+  // Names that open with a cooking word. Always passed as the title.
+  const DISH_NAMES = ['Toast with jam', 'Roast chicken', 'Cream cheese frosting', 'Stir fry noodles']
   // Sentences that start no method: no opening verb, and a time word comes before any row.
   const INTROS = [
     'An easy make-ahead breakfast.', 'Our family favourite!', 'Great for busy mornings.', 'Kids love this one.',
@@ -718,8 +720,9 @@ describe('breakDown on generated pastes', () => {
     if (g.chance(0.3)) lines[0] = { text: g.pick(TERSE), verbLed: true }
     const method = lines.map((l) => l.text)
     const rows = Array.from({ length: g.count(0, 6) }, () => ingredientRow(g))
-    const top = g.chance(0.5) ? [g.pick(TITLES)] : []
-    const title = top.length && g.chance(0.5) ? top[0] : undefined
+    const top = g.chance(0.5) ? [g.pick([...TITLES, ...DISH_NAMES])] : []
+    const dish = DISH_NAMES.includes(top[0])
+    const title = dish || (top.length && g.chance(0.5)) ? top[0] : undefined
     if (g.chance(0.3)) top.push(g.pick(INTROS))
     if (g.chance(0.3)) top.push(g.pick(METADATA_LINES))
     const gap = g.chance(0.5) ? [''] : []
@@ -736,7 +739,9 @@ describe('breakDown on generated pastes', () => {
     const text = [...top, ...before, ...methodBlock(g, method), ...after].join('\n')
     // A method heading or a verb-led first line starts the method, so a tail after it is no step.
     const started = before.some((l) => METHOD_HEADINGS.includes(l)) || lines[0].verbLed
-    return { text, title, method, rows, verbLed: lines.some((l) => l.verbLed), tail: tail.flat(), started }
+    // A dish name is the title line when a row or an Ingredients heading comes next.
+    const named = dish && top.length === (top.some((l) => METADATA_LINES.includes(l)) ? 2 : 1) && before.length > 0
+    return { text, title, method, rows, verbLed: lines.some((l) => l.verbLed), tail: tail.flat(), started, named }
   }
 
   function ingredientPaste(g: Gen) {
@@ -756,7 +761,7 @@ describe('breakDown on generated pastes', () => {
     const g = seeded(SEED)
     const failures: string[] = []
     for (let i = 0; i < 500; i++) {
-      const { text, title, method, rows, verbLed, tail, started } = recipe(g)
+      const { text, title, method, rows, verbLed, tail, started, named } = recipe(g)
       const steps = texts(text, title)
       const out = lower(steps.join(' '))
       const known = new Set(lower(text))
@@ -764,6 +769,8 @@ describe('breakDown on generated pastes', () => {
         ...(steps.length < 1 || steps.length > 8 ? [`${steps.length} steps`] : []),
         ...out.filter((w) => !known.has(w)).map((w) => `made up "${w}"`),
         ...method.filter((m) => !hasRun(out, lower(m))).map((m) => `lost "${m}"`),
+        // With no method at all the one step is the whole paste, title included.
+        ...(named && steps[0] !== text.trim() && hasRun(out, lower(title!)) ? ['kept the title line'] : []),
         // With a verb-led method, the rows above it are never steps.
         ...(verbLed ? rows.filter((r) => hasRun(out, lower(r))).map((r) => `kept the row "${r}"`) : []),
         // Once the method has started, a Notes, Tips or Nutrition section after it is never a step.

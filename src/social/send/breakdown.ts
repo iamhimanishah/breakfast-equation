@@ -227,17 +227,50 @@ function titleIndex(lines: string[], title?: string): number {
   return titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
 }
 
+/** An ingredient row. A timed line is no amount row, but "1 cup oats, soaked overnight" is still one. */
+function isIngredient({ content, row }: Line): boolean {
+  return row || (STARTS_WITH_AMOUNT.test(content) && parseLine(content).unit !== '')
+}
+
+// After a first word, these make it an instruction: "Toast the bread", but "Toast with jam" is a name.
+const AFTER_VERB = new Set('the a an it them your all until for to in into'.split(' '))
+
+/** Opens with a cooking verb but reads like the name of a dish. */
+function readsAsName({ content, marked }: Line): boolean {
+  const words = content.split(/\s+/)
+  return (
+    !marked &&
+    opensWithVerb(content) &&
+    !hasSentence(content) &&
+    !/\d/.test(content) &&
+    !TIME_WORD.test(content) &&
+    !DEGREES.test(content) &&
+    words.length <= 6 &&
+    !AFTER_VERB.has(words[1]?.toLowerCase() ?? '')
+  )
+}
+
+/** Whether the next line that isn't blank or metadata starts a list of ingredients. */
+function listFollows(lines: string[]): boolean {
+  const next = lines.find((l) => /[\p{L}\p{N}]/u.test(l) && !isMetadata(readLine(l, false).content))
+  return next !== undefined && (INGREDIENTS_HEADING.test(next) || isIngredient(readLine(next, false)))
+}
+
 /** Where the recipe's title line is, or -1: the first line that isn't metadata and doesn't read as
- * an instruction. A heading, a step or an ingredient ends the search, so none below it is one. */
+ * an instruction. A heading, a step or an ingredient ends the search, so none below it is one. The
+ * very first line may open with a cooking verb, when it reads as a name and a list follows. */
 function recipeTitleIndex(lines: string[]): number {
+  let first = true
   for (const [i, text] of lines.entries()) {
     if ([METHOD_HEADING, INGREDIENTS_HEADING, NOTES_HEADING, STEP_LABEL].some((re) => re.test(text))) break
     // Blank lines and dividers.
     if (!/[\p{L}\p{N}]/u.test(text)) continue
-    const { content, startsMethod, instruction, row } = readLine(text, false)
-    // A timed line is no amount row, but "1 cup oats, soaked overnight" is still an ingredient.
-    if (startsMethod || row || (STARTS_WITH_AMOUNT.test(content) && parseLine(content).unit !== '')) break
-    if (!instruction && !isMetadata(content) && !DEGREES.test(content)) return i
+    const line = readLine(text, false)
+    if (isMetadata(line.content)) continue
+    if (first && readsAsName(line) && listFollows(lines.slice(i + 1))) return i
+    first = false
+    if (line.startsMethod || isIngredient(line)) break
+    if (!line.instruction && !DEGREES.test(line.content)) return i
   }
   return -1
 }
@@ -254,6 +287,8 @@ export function recipeTitleLine(text: string): string {
  * a title line that isn't an instruction are left out. */
 function methodLines(lines: string[], title?: string): ((Line & { at: number }) | null)[] {
   const titleAt = titleIndex(lines, title)
+  // A title line that reads as an instruction is a step too, unless it is the name of the dish.
+  const named = titleAt >= 0 && titleAt === recipeTitleIndex(lines)
   const headed = lines.some((l) => METHOD_HEADING.test(l))
   // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
   // rows are left out. method: every line counts. notes: under a Notes, Tips or Nutrition heading
@@ -286,7 +321,7 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     const line = readLine(text, stepAbove)
     stepAbove = false
     const isTitle = i === titleAt
-    if (isMetadata(line.content) || (isTitle && !line.instruction)) continue
+    if (isMetadata(line.content) || (isTitle && (named || !line.instruction))) continue
     // That block also ends at the first line that can't be a row.
     if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
