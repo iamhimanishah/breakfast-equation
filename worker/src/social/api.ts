@@ -1,14 +1,15 @@
-/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed and the AI breakdown. */
+/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed, the AI breakdown, step media and sending recipes. */
 
 import type { Env } from '../env.ts'
 import { siteCap, visitorLimit } from '../caps.ts'
 import { UnreadableError, UpstreamError } from '../errors.ts'
 import { json } from '../http.ts'
 import { callOpenAI } from '../openai.ts'
-import { BREAKDOWN_SCHEMA, breakdownPrompt, checkBreakdown } from './breakdown.ts'
+import { BREAKDOWN_SCHEMA, breakdownPrompt, checkBreakdown, STEP_ACTIONS } from './breakdown.ts'
 import {
   acceptRequest,
   addFeedItem,
+  addMedia,
   areFriends,
   befriendWithInvite,
   cancelInvite,
@@ -20,6 +21,7 @@ import {
   findUserByGoogleSub,
   findUserById,
   findInvite,
+  findOwnMedia,
   finishOnboarding,
   friendshipStatus,
   isInviteExpired,
@@ -30,6 +32,8 @@ import {
   listSent,
   MAX_OPEN_INVITES,
   removeFriendship,
+  removeMedia,
+  sendRecipe,
   setFaceKey,
   setName,
   signUpWithInvite,
@@ -40,6 +44,7 @@ import {
 } from './db.ts'
 import { faceObjectKey, faceVersion, imageType } from './faces.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
+import { MAX_MEDIA_BYTES, mediaKind, type MediaKind, mediaObjectKey, mediaType, SNIFF_BYTES } from './media.ts'
 import { cleanName, HIDDEN_CHARS, looksEmpty, MAX_CHOSEN_NAME } from './names.ts'
 import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
@@ -47,6 +52,7 @@ type GetKeys = () => Promise<JsonWebKey[]>
 type Cors = Record<string, string>
 /** Why a request failed, for its log line. Never holds request data. */
 type Note = { why?: string }
+type Reader = ReadableStreamDefaultReader<Uint8Array>
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1']
 const VITE_ORIGIN = 'http://localhost:5173'
@@ -56,14 +62,25 @@ const MAX_EMAIL = 254
 /** The longest name the dev sign-in accepts; like a Google name, it is cleaned and cut to 40 before it is stored. */
 const MAX_NAME = 100
 const MAX_FACE = 262_144
-/** The largest JSON body any route reads. */
+/** The largest JSON body a route reads, except POST /api/recipes. */
 const MAX_BODY = 32_768
+/** POST /api/recipes: a payload of up to MAX_PAYLOAD plus up to MAX_RECIPIENTS ids. */
+const MAX_SEND_BODY = 65_536
+/** The stored recipe payload, as UTF-8 JSON. */
+const MAX_PAYLOAD = 32_768
 const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
 const MAX_RECIPIENTS = 50
 const MAX_RECIPE_TITLE = 80
 const MAX_RECIPE_TEXT = 4000
+const MAX_STEPS = 8
+const MAX_STEP_TEXT = 200
+const MAX_INGREDIENTS = 40
+const MAX_INGREDIENT_NAME = 80
+/** An ingredient's quantity, or its unit. */
+const MAX_AMOUNT = 20
+const MAX_SERVINGS = 50
 const DAILY_AI_PER_USER = 10
 /** `<createdAt>.<id>`. 15 digits keeps the time a safe integer. */
 const FEED_CURSOR = /^(\d{1,15})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
@@ -73,8 +90,11 @@ const INVITE_CODE = /^[A-Za-z0-9_-]{22}$/
 /** Any code shape, so a malformed one gets the same invite_needed as an unknown one. */
 const USE_INVITE_PATH = /^\/api\/invites\/([^/]+)\/use$/
 const FRIEND_PATH = /^\/api\/friends\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/accept)?$/
+const MEDIA_PATH = /^\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 /** Anything after /invites/ may be a code, whether or not it matches a route. */
 const LOGGED_CODE = /(\/invites\/).+/i
+/** Anything after /media/ may be a media key, whether or not it matches a route. */
+const LOGGED_MEDIA = /(\/media\/).+/i
 
 const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite from a friend to join.' }
 const INVITE_EXPIRED = { error: 'invite_expired', message: 'This invite has expired. Ask your friend for a new link.' }
@@ -86,7 +106,13 @@ const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
 const TOO_LARGE = { error: 'too_large', message: 'The image is over 256 KB.' }
 const AI_FAILED = { error: 'ai_failed', message: 'The AI breakdown is not available right now. Your steps are still here to edit.' }
 const AI_UNREADABLE = { error: 'ai_unreadable', message: 'The AI reply could not be used. Your steps are still here to edit.' }
-const BODY_TOO_LARGE = { error: 'too_large', message: 'The request is over 32 KB.' }
+const BAD_MEDIA = { error: 'bad_media', message: 'Send a JPEG, PNG or WebP photo, or an MP4, MOV or WebM video.' }
+const MEDIA_TOO_LARGE: Record<MediaKind, { error: string; message: string }> = {
+  image: { error: 'too_large', message: `The photo is over ${MAX_MEDIA_BYTES.image / 1_048_576} MB.` },
+  video: { error: 'too_large', message: `The video is over ${MAX_MEDIA_BYTES.video / 1_048_576} MB.` },
+}
+const MISSING_MEDIA = { error: 'bad_media', message: "A step's photo or video could not be found. Attach it again." }
+const BAD_RECIPIENTS = { error: 'bad_recipients', message: 'You can send a recipe only to your friends.' }
 const TOO_MANY_INVITES = { error: 'too_many_invites', message: `You have ${MAX_OPEN_INVITES} open invites. Cancel one to make another.` }
 
 export async function handleApi(req: Request, env: Env, now = Date.now(), getKeys: GetKeys = googleKeys): Promise<Response> {
@@ -110,8 +136,8 @@ export async function handleApi(req: Request, env: Env, now = Date.now(), getKey
     // and answered as 4xx, so no request data reaches the log.
     note.why = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'
   }
-  // Method, path, status, timing and why it failed: never an email, name, token, cookie or invite code.
-  const path = url.pathname.replace(LOGGED_CODE, '$1<redacted>')
+  // Method, path, status, timing and why it failed: never an email, name, token, cookie, invite code or media key.
+  const path = url.pathname.replace(LOGGED_CODE, '$1<redacted>').replace(LOGGED_MEDIA, '$1<redacted>')
   console.log(JSON.stringify({ method: req.method, path, status: res.status, ms: Date.now() - started, ...(note.why ? { why: note.why } : {}) }))
   return res
 }
@@ -144,6 +170,10 @@ async function dispatch(
   if (route === 'POST /api/dev-feed-item' && devAuth && local) return devFeedItem(req, env, now, cors)
   if (route === 'GET /api/feed') return feed(req, url, env, now, cors)
   if (route === 'POST /api/breakdown') return breakdown(req, env, now, cors, note)
+  if (route === 'POST /api/media') return uploadMedia(req, env, now, cors)
+  const mediaItem = req.method === 'DELETE' ? MEDIA_PATH.exec(url.pathname) : null
+  if (mediaItem) return dropMedia(req, env, now, mediaItem[1]!, cors)
+  if (route === 'POST /api/recipes') return sendToFriends(req, env, now, cors)
   if (route === 'POST /api/me/name') return changeName(req, env, now, cors, false)
   if (route === 'POST /api/me/onboarded') return changeName(req, env, now, cors, true)
   if (route === 'POST /api/me/face') return uploadFace(req, env, now, cors)
@@ -288,10 +318,10 @@ async function uploadFace(req: Request, env: Env, now: number, cors: Cors): Prom
   try {
     old = await setFaceKey(env.DB, user.id, key)
   } catch (e) {
-    await deleteFaceObject(env, key, user.id)
+    await deleteObject(env, key, `faces/${user.id}`)
     throw e
   }
-  if (old) await deleteFaceObject(env, old, user.id)
+  if (old) await deleteObject(env, old, `faces/${user.id}`)
   return json(200, { user: await ownUser(env.DB, { ...user, faceKey: key }) }, cors)
 }
 
@@ -299,7 +329,7 @@ async function removeFace(req: Request, env: Env, now: number, cors: Cors): Prom
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
   const old = await setFaceKey(env.DB, user.id, null)
-  if (old) await deleteFaceObject(env, old, user.id)
+  if (old) await deleteObject(env, old, `faces/${user.id}`)
   return json(200, { user: await ownUser(env.DB, { ...user, faceKey: null }) }, cors)
 }
 
@@ -332,24 +362,30 @@ async function serveFace(req: Request, env: Env, now: number, userId: string, co
   })
 }
 
-/** Best effort: a leftover object costs storage, not privacy. Logs only `faces/<userId>`, never the key or bytes. */
-async function deleteFaceObject(env: Env, key: string, userId: string): Promise<void> {
+/**
+ * Best effort: a leftover object costs storage, not privacy. Logs only `prefix`, the object's folder and
+ * owner (`faces/<userId>` or `media/<userId>`), never the key or bytes.
+ */
+async function deleteObject(env: Env, key: string, prefix: string): Promise<void> {
   try {
     await env.MEDIA.delete(key)
   } catch (e) {
-    console.error(JSON.stringify({ why: 'face delete failed', prefix: `faces/${userId}`, error: e instanceof Error ? e.name : 'unknown' }))
+    console.error(JSON.stringify({ why: 'R2 delete failed', prefix, error: e instanceof Error ? e.name : 'unknown' }))
   }
 }
 
-/**
- * The body, or null once it passes `max` bytes. Counts bytes as they stream in and stops reading there,
- * so a missing or wrong Content-Length cannot make the Worker hold more than `max` plus one chunk.
- */
+/** The body, or null once it passes `max` bytes. */
 async function readCapped(req: Request, max: number): Promise<Uint8Array | null> {
-  if (!req.body) return new Uint8Array()
-  const reader = req.body.getReader()
-  const chunks: Uint8Array[] = []
-  let size = 0
+  return req.body ? readAll(req.body.getReader(), max) : new Uint8Array()
+}
+
+/**
+ * `chunks` and the rest of the stream as one array, or null once it passes `max` bytes. Counts bytes as
+ * they stream in and stops reading there, so a missing or wrong Content-Length cannot make the Worker
+ * hold more than `max` plus one chunk.
+ */
+async function readAll(reader: Reader, max: number, chunks: Uint8Array[] = []): Promise<Uint8Array | null> {
+  let size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
@@ -360,6 +396,23 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array | null>
     }
     chunks.push(value)
   }
+  return concat(chunks, size)
+}
+
+/** Reads until at least `min` bytes have come or the stream ends, and returns them as one array. */
+async function readHead(reader: Reader, min: number): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  while (size < min) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    size += value.byteLength
+  }
+  return concat(chunks, size)
+}
+
+function concat(chunks: Uint8Array[], size: number): Uint8Array {
   const bytes = new Uint8Array(size)
   let at = 0
   for (const chunk of chunks) {
@@ -525,6 +578,206 @@ function dailyAiPerUser(env: Env): number {
   return Number.isInteger(n) && n >= 0 ? n : DAILY_AI_PER_USER
 }
 
+/**
+ * POST /api/media with a step's raw photo or video as the body. Nothing reaches R2 until the declared
+ * type, the size cap for its kind and the magic bytes pass. The row is written after the object, which is
+ * deleted again if the row cannot be saved. The app only ever sees the uuid at the end of the R2 key.
+ */
+async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const declared = req.headers.get('Content-Type')?.split(';')[0]!.trim().toLowerCase() ?? ''
+  const kind = mediaKind(declared)
+  if (!kind || !req.body) return json(415, BAD_MEDIA, cors)
+  const max = MAX_MEDIA_BYTES[kind]
+  const length = declaredLength(req)
+  if (length !== null && length > max) return json(413, MEDIA_TOO_LARGE[kind], cors)
+
+  const reader: Reader = req.body.getReader()
+  const head = await readHead(reader, SNIFF_BYTES)
+  if (head.byteLength > (length ?? max)) {
+    await reader.cancel()
+    return json(413, MEDIA_TOO_LARGE[kind], cors)
+  }
+  if (mediaType(head)?.contentType !== declared) {
+    await reader.cancel()
+    return json(415, BAD_MEDIA, cors)
+  }
+
+  const id = crypto.randomUUID()
+  const key = mediaObjectKey(user.id, id)
+  const bytes = await storeBody(env, key, declared, reader, head, length, max)
+  if (bytes === null) return json(413, MEDIA_TOO_LARGE[kind], cors)
+  try {
+    await addMedia(env.DB, { key, ownerId: user.id, kind, contentType: declared, bytes }, now)
+  } catch (e) {
+    await deleteObject(env, key, `media/${user.id}`)
+    throw e
+  }
+  return json(201, { media: { key: id, type: kind } }, cors)
+}
+
+/** The body passed its cap or its declared length. */
+class TooLarge extends Error {}
+
+/** The Content-Length, or null when it is missing or not a plain number. */
+function declaredLength(req: Request): number | null {
+  const header = req.headers.get('Content-Length')
+  return header !== null && /^\d+$/.test(header) ? Number(header) : null
+}
+
+/**
+ * Stores the body in R2, starting with `head`, the bytes already read for the magic-byte check. With a
+ * Content-Length the bytes stream straight through, so a 25 MB video is never held in memory: R2 needs a
+ * stream of known length, which FixedLengthStream gives, and it errors on more or fewer bytes than that.
+ * Without a Content-Length the body is read into memory first, up to `max`. Returns the size stored, or
+ * null, with nothing stored, once the body passes `max` or its declared length.
+ */
+async function storeBody(
+  env: Env,
+  key: string,
+  contentType: string,
+  reader: Reader,
+  head: Uint8Array,
+  length: number | null,
+  max: number,
+): Promise<number | null> {
+  const options = { httpMetadata: { contentType } }
+  if (length === null) {
+    const bytes = await readAll(reader, max, [head])
+    if (!bytes) return null
+    await env.MEDIA.put(key, bytes, options)
+    return bytes.byteLength
+  }
+  const { readable, writable } = new FixedLengthStream(length)
+  const [put, pumped] = await Promise.allSettled([
+    env.MEDIA.put(key, readable, options).catch((e: unknown) => {
+      // A put that fails before reading would leave the pump waiting for a reader: cancelling the stream stops it.
+      readable.cancel(e).catch(() => {})
+      throw e
+    }),
+    pump(reader, head, writable.getWriter(), length),
+  ])
+  // The pump errors the stream before any byte past `length`, so R2 stores nothing.
+  if (pumped.status === 'rejected' && pumped.reason instanceof TooLarge) return null
+  if (put.status === 'rejected') throw put.reason
+  if (pumped.status === 'rejected') throw pumped.reason
+  return length
+}
+
+/** Writes `head` and then the rest of the body to `writer`, and closes it. Throws TooLarge past `limit` bytes. */
+async function pump(reader: Reader, head: Uint8Array, writer: WritableStreamDefaultWriter<ArrayBufferView>, limit: number): Promise<void> {
+  try {
+    let size = head.byteLength
+    await writer.write(head)
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > limit) throw new TooLarge()
+      await writer.write(value)
+    }
+    await writer.close()
+  } catch (e) {
+    // Error both ends: R2 gives up on the object, and the rest of the body is not read.
+    await Promise.allSettled([writer.abort(e), reader.cancel()])
+    throw e
+  }
+}
+
+/** DELETE /api/media/:id: the owner takes back an upload that no recipe uses yet. Anything else is the same 404. */
+async function dropMedia(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const key = mediaObjectKey(user.id, id)
+  // The row goes first, in one statement that a send cannot slip into; a leftover object only costs storage.
+  if (!(await removeMedia(env.DB, user.id, key))) return json(404, NOT_FOUND, cors)
+  await deleteObject(env, key, `media/${user.id}`)
+  return new Response(null, { status: 204, headers: cors })
+}
+
+/**
+ * POST /api/recipes `{title, ingredients, steps, servings?, recipientIds}`. Every check runs before any
+ * write: the limits (bad_recipe), then that each recipient is an accepted friend (bad_recipients), then
+ * that each step's file is the sender's upload of the stated kind (bad_media). One batch then writes a
+ * recipe row per recipient, the feed item and the media links, so a refused or failed send leaves nothing.
+ */
+async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const body = await readBody(req, cors, MAX_SEND_BODY)
+  if (body instanceof Response) return body
+  const send = readSend(body)
+  if (typeof send === 'string') return json(400, { error: 'bad_recipe', message: send }, cors)
+
+  const wanted = new Set(send.recipientIds)
+  const recipients = (await listFriends(env.DB, user.id)).filter((friend) => wanted.has(friend.id))
+  if (recipients.length !== wanted.size) return json(400, BAD_RECIPIENTS, cors)
+  const attached = send.recipe.steps.flatMap(({ media }) => (media ? [{ key: mediaObjectKey(user.id, media.key), type: media.type }] : []))
+  const keys = [...new Set(attached.map(({ key }) => key))]
+  const kinds = new Map((await findOwnMedia(env.DB, user.id, keys)).map(({ key, kind }) => [key, kind]))
+  if (!attached.every(({ key, type }) => kinds.get(key) === type)) return json(400, MISSING_MEDIA, cors)
+
+  await sendRecipe(env.DB, { senderId: user.id, title: send.recipe.title, payload: send.payload, recipientIds: send.recipientIds, mediaKeys: keys }, now)
+  return json(201, { sentTo: recipients.map(publicUser) }, cors)
+}
+
+type SentStep = { text: string; action: (typeof STEP_ACTIONS)[number]; media?: { key: string; type: MediaKind } }
+type Ingredient = { name: string; qty: string; unit: string }
+type Send = { recipe: { title: string; steps: SentStep[]; ingredients: Ingredient[]; servings?: number }; payload: string; recipientIds: string[] }
+
+/**
+ * The recipe as it will be stored, holding only the checked fields, trimmed, with its payload JSON and who
+ * it goes to; or the message naming the first field past a limit. Lengths count UTF-16 units after trimming.
+ */
+function readSend(body: Record<string, unknown>): Send | string {
+  const title = trimmed(body.title, 1, MAX_RECIPE_TITLE)
+  if (title === null) return `The title is 1 to ${MAX_RECIPE_TITLE} characters.`
+
+  if (!Array.isArray(body.ingredients) || body.ingredients.length > MAX_INGREDIENTS) return `Ingredients are a list of at most ${MAX_INGREDIENTS} rows.`
+  const ingredients: Ingredient[] = []
+  for (const row of body.ingredients) {
+    const { name, qty, unit } = fields(row)
+    const checked = { name: trimmed(name, 1, MAX_INGREDIENT_NAME), qty: trimmed(qty, 0, MAX_AMOUNT), unit: trimmed(unit, 0, MAX_AMOUNT) }
+    if (checked.name === null || checked.qty === null || checked.unit === null) {
+      return `Each ingredient name is 1 to ${MAX_INGREDIENT_NAME} characters, with a quantity and unit of at most ${MAX_AMOUNT}.`
+    }
+    ingredients.push({ name: checked.name, qty: checked.qty, unit: checked.unit })
+  }
+
+  if (!Array.isArray(body.steps) || body.steps.length < 1 || body.steps.length > MAX_STEPS) return `A recipe has 1 to ${MAX_STEPS} steps.`
+  const steps: SentStep[] = []
+  for (const item of body.steps) {
+    const step = fields(item)
+    const text = trimmed(step.text, 1, MAX_STEP_TEXT)
+    if (text === null) return `Each step is 1 to ${MAX_STEP_TEXT} characters.`
+    const action = STEP_ACTIONS.find((known) => known === step.action)
+    if (!action) return 'Each step needs an action from the list.'
+    if (step.media === undefined || step.media === null) {
+      steps.push({ text, action })
+      continue
+    }
+    const { key, type } = fields(step.media)
+    if (typeof key !== 'string' || (type !== 'image' && type !== 'video')) return "A step's media needs the key of an upload and a type, image or video."
+    steps.push({ text, action, media: { key, type } })
+  }
+
+  const servings = body.servings ?? undefined
+  if (servings !== undefined && (typeof servings !== 'number' || !Number.isInteger(servings) || servings < 1 || servings > MAX_SERVINGS)) {
+    return `Servings is a whole number from 1 to ${MAX_SERVINGS}.`
+  }
+
+  const ids = body.recipientIds
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_RECIPIENTS || !ids.every((id) => typeof id === 'string') || new Set(ids).size !== ids.length) {
+    return `Send to 1 to ${MAX_RECIPIENTS} different friends.`
+  }
+
+  const recipe = { title, steps, ingredients, ...(servings === undefined ? {} : { servings }) }
+  const payload = JSON.stringify(recipe)
+  if (new TextEncoder().encode(payload).byteLength > MAX_PAYLOAD) return `The recipe is over ${MAX_PAYLOAD / 1024} KB.`
+  return { recipe, payload, recipientIds: ids as string[] }
+}
+
 /** An invite as its owner sees it. Never shown to anyone else. */
 function ownInvite({ code, inviteeName, createdAt, expiresAt }: Invite): { code: string; name: string; createdAt: number; expiresAt: number } {
   return { code, name: inviteeName, createdAt, expiresAt }
@@ -549,11 +802,11 @@ async function ownUser(
   return { ...publicUser(user), onboarded: user.onboardedAt !== null, friendsCount, requestCount }
 }
 
-/** The body as a JSON object, or the answer to send back: 413 past MAX_BODY (before any parsing), 400 for anything else. */
-async function readBody(req: Request, cors: Cors): Promise<Record<string, unknown> | Response> {
+/** The body as a JSON object, or the answer to send back: 413 past `max` bytes (before any parsing), 400 for anything else. */
+async function readBody(req: Request, cors: Cors, max = MAX_BODY): Promise<Record<string, unknown> | Response> {
   try {
-    const bytes = await readCapped(req, MAX_BODY)
-    if (!bytes) return json(413, BODY_TOO_LARGE, cors)
+    const bytes = await readCapped(req, max)
+    if (!bytes) return json(413, { error: 'too_large', message: `The request is over ${max / 1024} KB.` }, cors)
     const body: unknown = JSON.parse(new TextDecoder().decode(bytes))
     return typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : badRequest(cors)
   } catch {
@@ -564,6 +817,18 @@ async function readBody(req: Request, cors: Cors): Promise<Record<string, unknow
 /** A non-blank string up to `max` characters, or null. */
 function text(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : null
+}
+
+/** A string trimmed to `min` to `max` characters, or null. Unlike text(), it measures after trimming. */
+function trimmed(value: unknown, min: number, max: number): string | null {
+  if (typeof value !== 'string') return null
+  const s = value.trim()
+  return s.length >= min && s.length <= max ? s : null
+}
+
+/** A value's fields when it is a plain object, or none. */
+function fields(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
 /** A name the user typed: trimmed, 1 to MAX_CHOSEN_NAME characters, something visible, no hidden characters, or null. */

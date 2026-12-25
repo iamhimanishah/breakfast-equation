@@ -10,7 +10,9 @@ const addUser = (db: D1Database, id: string) =>
 describe('D1 schema', () => {
   it('applies the migrations and has every table', async () => {
     const { results } = await testD1().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()
-    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['users', 'sessions', 'invites', 'friendships', 'recipes', 'feed_items']))
+    expect(results.map((r) => r.name)).toEqual(
+      expect.arrayContaining(['users', 'sessions', 'invites', 'friendships', 'recipes', 'feed_items', 'media', 'recipe_media']),
+    )
   })
 
   it('leaves users who signed up before onboarding with onboarded_at NULL', () => {
@@ -75,6 +77,29 @@ describe('D1 schema', () => {
     await db.prepare("INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES ('f', 'a', 'Oats', 1, 0)").run()
     await db.prepare('DELETE FROM users WHERE id = ?').bind('a').run()
     expect(await db.prepare('SELECT * FROM feed_items').first()).toBeNull()
+  })
+
+  const addMediaRow = (db: D1Database, kind = 'image') =>
+    db.prepare("INSERT INTO media (key, owner_id, kind, content_type, bytes, created_at) VALUES ('media/a/m', 'a', ?, 'image/jpeg', 1, 0)").bind(kind).run()
+
+  it('deletes media links with their recipe, and media with their owner', async () => {
+    const db = testD1()
+    await addUser(db, 'a')
+    await addUser(db, 'b')
+    await addMediaRow(db)
+    await db.prepare("INSERT INTO recipes (id, sender_id, recipient_id, title, payload, created_at) VALUES ('r', 'a', 'b', 'Oats', '{}', 0)").run()
+    await db.prepare("INSERT INTO recipe_media (recipe_id, media_key) VALUES ('r', 'media/a/m')").run()
+    await db.prepare("DELETE FROM recipes WHERE id = 'r'").run()
+    expect(await db.prepare('SELECT * FROM recipe_media').first()).toBeNull()
+    expect(await db.prepare('SELECT key FROM media').first()).toEqual({ key: 'media/a/m' })
+    await db.prepare("DELETE FROM users WHERE id = 'a'").run()
+    expect(await db.prepare('SELECT * FROM media').first()).toBeNull()
+  })
+
+  it('refuses a media kind other than image or video', async () => {
+    const db = testD1()
+    await addUser(db, 'a')
+    await expect(addMediaRow(db, 'audio')).rejects.toThrow(/CHECK constraint/)
   })
 
   const insertUser = 'INSERT INTO users (id, google_sub, email, name, created_at) VALUES (?, ?, ?, ?, 0)'

@@ -48,6 +48,34 @@ export const bytes = (...parts: (string | number[])[]) =>
 /** The first bytes of a real PNG and a real lossless WebP: enough for the magic-byte check. */
 export const PNG = bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], [0, 0, 0, 13], 'IHDR')
 export const WEBP = bytes('RIFF', [0x24, 0, 0, 0], 'WEBPVP8L')
+/** The first bytes of a real JPEG and a real WebM. */
+export const JPEG = bytes([0xff, 0xd8, 0xff, 0xe0, 0, 0x10], 'JFIF', [0])
+export const WEBM = bytes([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01])
+/** The file-type box that MP4 and QuickTime files start with: its size, `ftyp`, the major brand, a minor version and one compatible brand. */
+export const ftyp = (brand: string) => bytes([0, 0, 0, 0x14], 'ftyp', brand, [0, 0, 0, 0], brand)
+export const MP4 = ftyp('isom')
+export const MOV = ftyp('qt  ')
+
+/** Readable streams whose length R2 knows: here, only the readable sides of TestFixedLengthStream. */
+const knownLength = new WeakSet<ReadableStream>()
+
+/** The Workers FixedLengthStream, which Node lacks: it passes bytes through and errors when more or fewer than `length` are written. */
+export class TestFixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
+  constructor(length: number) {
+    let seen = 0
+    super({
+      transform(chunk, controller) {
+        seen += chunk.byteLength
+        if (seen > length) throw new TypeError('Attempt to write too many bytes through a FixedLengthStream.')
+        controller.enqueue(chunk)
+      },
+      flush() {
+        if (seen < length) throw new TypeError('FixedLengthStream did not see all expected bytes before close().')
+      },
+    })
+    knownLength.add(this.readable)
+  }
+}
 
 /** An in-memory R2 bucket with the calls the Worker uses. Set failPut or failDelete to make those throw. */
 export function fakeR2() {
@@ -56,9 +84,17 @@ export function fakeR2() {
     objects,
     failPut: false,
     failDelete: false,
-    async put(key: string, value: Uint8Array | ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }) {
+    async put(key: string, value: Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>, options?: { httpMetadata?: { contentType?: string } }) {
       if (bucket.failPut) throw new Error('R2 put failed')
-      objects.set(key, { data: new Uint8Array(value), contentType: options?.httpMetadata?.contentType })
+      let data: Uint8Array
+      if (value instanceof ReadableStream) {
+        // Like R2: a stream needs a known length, and one that errors stores nothing.
+        if (!knownLength.has(value)) throw new TypeError('Provided readable stream must have a known length')
+        data = new Uint8Array(await new Response(value).arrayBuffer())
+      } else {
+        data = new Uint8Array(value)
+      }
+      objects.set(key, { data, contentType: options?.httpMetadata?.contentType })
       return { key }
     },
     async get(key: string) {

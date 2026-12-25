@@ -1,5 +1,7 @@
 /** D1 reads and writes for the social app (tables in migrations/). */
 
+import type { MediaKind } from './media.ts'
+
 export type User = {
   id: string
   googleSub: string
@@ -265,11 +267,59 @@ export async function removeFriendship(db: D1Database, userId: string, otherId: 
 
 export type FeedRow = { id: string; sender: Person; title: string; recipientCount: number; createdAt: number }
 
+const INSERT_FEED_ITEM = 'INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, ?, ?)'
+
 export async function addFeedItem(db: D1Database, senderId: string, title: string, recipientCount: number, now: number): Promise<void> {
+  await db.prepare(INSERT_FEED_ITEM).bind(crypto.randomUUID(), senderId, title, recipientCount, now).run()
+}
+
+/**
+ * Writes a sent recipe in one batch (one transaction), so it lands whole or not at all: a recipes row
+ * per recipient holding `payload`, the sender's feed item, and a recipe_media row for each copy and file.
+ */
+export async function sendRecipe(
+  db: D1Database,
+  send: { senderId: string; title: string; payload: string; recipientIds: string[]; mediaKeys: string[] },
+  now: number,
+): Promise<void> {
+  // Feed and recipe ids must stay lowercase UUIDs, as crypto.randomUUID() makes them: the feed cursor depends on it.
+  const recipeIds = send.recipientIds.map(() => crypto.randomUUID())
+  const recipe = db.prepare('INSERT INTO recipes (id, sender_id, recipient_id, title, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+  const link = db.prepare('INSERT INTO recipe_media (recipe_id, media_key) VALUES (?, ?)')
+  await db.batch([
+    ...recipeIds.map((id, i) => recipe.bind(id, send.senderId, send.recipientIds[i]!, send.title, send.payload, now)),
+    db.prepare(INSERT_FEED_ITEM).bind(crypto.randomUUID(), send.senderId, send.title, send.recipientIds.length, now),
+    ...recipeIds.flatMap((id) => send.mediaKeys.map((key) => link.bind(id, key))),
+  ])
+}
+
+/** An uploaded step photo or video. `key` is its R2 key. */
+export type Media = { key: string; ownerId: string; kind: MediaKind; contentType: string; bytes: number }
+
+export async function addMedia(db: D1Database, media: Media, now: number): Promise<void> {
   await db
-    .prepare('INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), senderId, title, recipientCount, now)
+    .prepare('INSERT INTO media (key, owner_id, kind, content_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(media.key, media.ownerId, media.kind, media.contentType, media.bytes, now)
     .run()
+}
+
+/** The owner's media among `keys`, with their kinds. Keys that are not theirs are left out. */
+export async function findOwnMedia(db: D1Database, ownerId: string, keys: string[]): Promise<{ key: string; kind: MediaKind }[]> {
+  if (keys.length === 0) return []
+  const { results } = await db
+    .prepare(`SELECT key, kind FROM media WHERE owner_id = ? AND key IN (${keys.map(() => '?').join(', ')})`)
+    .bind(ownerId, ...keys)
+    .all<{ key: string; kind: MediaKind }>()
+  return results
+}
+
+/** Deletes the owner's media row while no recipe uses it. One statement, so a send cannot attach the file in between. True when it deleted. */
+export async function removeMedia(db: D1Database, ownerId: string, key: string): Promise<boolean> {
+  const { meta } = await db
+    .prepare('DELETE FROM media WHERE key = ? AND owner_id = ? AND NOT EXISTS (SELECT 1 FROM recipe_media WHERE media_key = ?)')
+    .bind(key, ownerId, key)
+    .run()
+  return meta.changes > 0
 }
 
 const ITEM = 'SELECT fi.id, fi.sender_id, fi.title, fi.recipient_count, fi.created_at'
