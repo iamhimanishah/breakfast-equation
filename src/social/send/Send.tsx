@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useAuth } from '../auth-context.ts'
+import ConfirmDialog from './ConfirmDialog.tsx'
 import IngredientsStage from './IngredientsStage.tsx'
 import RecipeStage from './RecipeStage.tsx'
 import { isFresh, useDraft } from './useDraft.ts'
@@ -17,7 +18,6 @@ export default function Send() {
   const startOver = useRef<HTMLButtonElement>(null)
   const shownStage = useRef(draft.stage)
   const cleared = useRef(false)
-  const titleId = useId()
 
   // After Start over, focus goes to the empty title. After any other change of stage, to its heading.
   useEffect(() => {
@@ -77,32 +77,21 @@ export default function Send() {
         )}
       </div>
 
-      <dialog
+      <ConfirmDialog
         ref={dialog}
-        className="dialog"
-        aria-labelledby={titleId}
+        title="Start over?"
+        text="This clears the recipe on this page."
+        secondary={{ label: 'Keep it' }}
+        primary={{
+          label: 'Start over',
+          run: () => {
+            cleared.current = true
+            clear()
+          },
+        }}
         // Kept: back to the button. Cleared: the button is gone, and the effect above moves focus.
         onClose={() => startOver.current?.focus()}
-      >
-        <h2 id={titleId}>Start over?</h2>
-        <p>This clears the recipe on this page.</p>
-        <div className="onboard-actions">
-          <button type="button" className="btn btn-secondary btn-wide" onClick={() => dialog.current?.close()}>
-            Keep it
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-wide"
-            onClick={() => {
-              cleared.current = true
-              dialog.current?.close()
-              clear()
-            }}
-          >
-            Start over
-          </button>
-        </div>
-      </dialog>
+      />
     </>
   )
 }

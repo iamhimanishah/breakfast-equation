@@ -3,6 +3,8 @@ import { breakDown } from './breakdown.ts'
 import { countIngredients, emptyRow, MAX_ROWS, titleLine } from './prefill.ts'
 import type { Draft, IngredientRow } from './useDraft.ts'
 
+const stepsFrom = (text: string, title: string) => breakDown(text, titleLine(text, title))
+
 const FIELDS = [
   { key: 'name', label: 'Name', hint: 'Ingredient', max: 80 },
   { key: 'qty', label: 'Quantity', hint: 'Qty', max: 20 },
@@ -20,6 +22,9 @@ export default function IngredientsStage({ draft, update }: Props) {
   const focusAfter = useRef<{ row: number; on: 'input' | 'button' } | null>(null)
   const full = rows.length >= MAX_ROWS
   const found = useMemo(() => (draft.ingFrom === null ? 0 : countIngredients(draft.ingFrom, draft.title)), [draft.ingFrom, draft.title])
+
+  const limit =
+    found > MAX_ROWS ? `Only the first ${MAX_ROWS} ingredients fit.` : full ? `A recipe can have up to ${MAX_ROWS} ingredients.` : ''
 
   useEffect(() => {
     const target = focusAfter.current
@@ -45,10 +50,13 @@ export default function IngredientsStage({ draft, update }: Props) {
   }
 
   function onBreakDown() {
-    // Steps already made from this text are kept, with any edits.
-    if (draft.steps.length && draft.stepsFrom === draft.text) return update({ stage: 3 })
-    const steps = breakDown(draft.text, titleLine(draft.text, draft.title))
-    update({ stage: 3, stepsFrom: draft.text, steps: steps.map((s) => ({ ...s, id: crypto.randomUUID() })) })
+    const { text, title, steps } = draft
+    if (steps.length && draft.stepsFrom === text) return update({ stage: 3 })
+    const next = stepsFrom(text, title)
+    // A changed text that gives the same steps keeps the ones held. Steps can't be edited yet, so
+    // different ones replace them without asking.
+    const same = steps.length && draft.stepsFrom !== null && JSON.stringify(next) === JSON.stringify(stepsFrom(draft.stepsFrom, title))
+    update({ stage: 3, stepsFrom: text, ...(!same && { steps: next.map((s) => ({ ...s, id: crypto.randomUUID() })) }) })
   }
 
   return (
@@ -92,7 +100,7 @@ export default function IngredientsStage({ draft, update }: Props) {
         ))}
       </div>
       <p className="friends-hint" aria-live="polite">
-        {found > MAX_ROWS && `Only the first ${MAX_ROWS} ingredients fit.`}
+        {limit}
       </p>
       <div>
         <button ref={addButton} type="button" className="btn btn-quiet btn-sm" aria-disabled={full || undefined} onClick={add}>

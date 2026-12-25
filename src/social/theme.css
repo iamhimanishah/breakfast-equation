@@ -172,6 +172,13 @@
   background: var(--blue-50);
 }
 
+.social-app .btn-quiet[aria-disabled='true'] {
+  background: transparent;
+  color: var(--neutral-600);
+  cursor: not-allowed;
+  transform: none;
+}
+
 /* The prototype has 40px here; raised to the 44px tap target. */
 .social-app .btn-sm {
   min-height: var(--tap-min);

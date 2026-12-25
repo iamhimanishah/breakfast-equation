@@ -227,6 +227,27 @@ function titleIndex(lines: string[], title?: string): number {
   return titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
 }
 
+/** Where the recipe's title line is, or -1: the first line that isn't metadata and doesn't read as
+ * an instruction. A heading, a step or an ingredient ends the search, so none below it is one. */
+function recipeTitleIndex(lines: string[]): number {
+  for (const [i, text] of lines.entries()) {
+    if ([METHOD_HEADING, INGREDIENTS_HEADING, NOTES_HEADING, STEP_LABEL].some((re) => re.test(text))) break
+    // Blank lines and dividers.
+    if (!/[\p{L}\p{N}]/u.test(text)) continue
+    const { content, startsMethod, instruction, row } = readLine(text, false)
+    // A timed line is no amount row, but "1 cup oats, soaked overnight" is still an ingredient.
+    if (startsMethod || row || (STARTS_WITH_AMOUNT.test(content) && parseLine(content).unit !== '')) break
+    if (!instruction && !isMetadata(content) && !DEGREES.test(content)) return i
+  }
+  return -1
+}
+
+/** The recipe's title line, or '' when it has none. */
+export function recipeTitleLine(text: string): string {
+  const lines = text.trim().split('\n').map((l) => l.trim())
+  return lines[recipeTitleIndex(lines)] ?? ''
+}
+
 /** The method lines in order, with null for a gap. With a method heading, the lines under every
  * method heading. Without one, every line that isn't an ingredient row, and none at all if no
  * line reads as an instruction. Metadata, "Step N" lines, Notes, Tips and Nutrition headings, and
@@ -308,19 +329,29 @@ function merge(parts: string[]): string[] {
   return out
 }
 
-/** The ingredient lines of a paste: what parse.ts reads as one, without the title line, the lines
- * the steps use, "Step N" labels, and lines with no amount that read as an instruction. */
+/** The ingredient lines of a paste: what parse.ts reads as one, without the recipe's title line,
+ * the lines the steps use, "Step N" labels and nameless lines. Above the first row or Ingredients
+ * heading, an instruction or sentence that doesn't start with a number is an intro, not a row. */
 export function ingredientLines(text: string, title?: string): ParsedLine[] {
   const lines = text.trim().split('\n').map((l) => l.trim())
   const used = new Set(methodLines(lines, title).map((line) => line?.at))
-  const titleAt = titleIndex(lines, title)
-  let from = 0
-  return parseRecipe(text).lines.filter((parsed) => {
+  const titleAt = recipeTitleIndex(lines)
+  const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
+  const recipe = parseRecipe(text)
+  // parse.ts takes its title by place, so a later line with the same words is still to be found.
+  let from = recipe.title === undefined ? 0 : lines.indexOf(recipe.title) + 1
+  let listed = false
+  return recipe.lines.filter((parsed) => {
     // parse.ts keeps the order of the text, so each line is found after the one before it.
     const at = lines.indexOf(parsed.raw, from)
     from = at + 1
-    if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw)) return false
-    return parsed.name !== '' && (parsed.amount !== undefined || !readLine(parsed.raw, false).instruction)
+    if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw) || parsed.name === '') return false
+    if (!listed && !(headingAt >= 0 && at > headingAt)) {
+      const { instruction, content } = readLine(parsed.raw, false)
+      if (instruction && !STARTS_WITH_AMOUNT.test(content)) return false
+    }
+    listed = true
+    return true
   })
 }
 

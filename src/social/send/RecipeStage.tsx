@@ -1,7 +1,14 @@
 import { useId, useRef, type RefObject } from 'react'
+import { looksEmpty } from '../name.ts'
 import { EXAMPLE } from './breakdown.ts'
+import ConfirmDialog from './ConfirmDialog.tsx'
 import { fillTitle, ingredientRows } from './prefill.ts'
-import type { Draft } from './useDraft.ts'
+import type { Draft, IngredientRow } from './useDraft.ts'
+
+/** Whether two lists of rows say the same, whatever their ids. */
+function sameRows(a: IngredientRow[], b: IngredientRow[]) {
+  return a.length === b.length && a.every((r, i) => r.name === b[i].name && r.qty === b[i].qty && r.unit === b[i].unit)
+}
 
 const MAX_TEXT = 4000
 
@@ -13,16 +20,31 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
   const titleId = useId()
   const textId = useId()
   const messageId = useId()
+  const nextButton = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const blank = looksEmpty(draft.text)
   const { length } = draft.text.trim()
   const tooLong = length > MAX_TEXT
-  const blocked = length === 0 || tooLong
+  const blocked = blank || tooLong
+
+  /** On to stage 2 with the text counted as handled, and with new rows when some are given. */
+  function goOn(ingredients?: IngredientRow[]) {
+    const title = fillTitle(draft.title, draft.text)
+    update({ title, stage: 2, ingFrom: draft.text, ...(ingredients && { ingredients }) })
+  }
+
+  const rowsFromText = () => ingredientRows(draft.text, fillTitle(draft.title, draft.text))
 
   function next() {
     if (blocked) return
-    const title = fillTitle(draft.title, draft.text)
-    // Rows already made from this text are kept, with any edits.
-    if (draft.ingredients.length && draft.ingFrom === draft.text) update({ title, stage: 2 })
-    else update({ title, stage: 2, ingredients: ingredientRows(draft.text, title), ingFrom: draft.text })
+    if (draft.ingFrom === null) return goOn(rowsFromText())
+    if (draft.ingFrom === draft.text) return goOn()
+    // What matters is what the text gives: rows are only replaced when that changed.
+    const before = ingredientRows(draft.ingFrom, fillTitle(draft.title, draft.text))
+    const after = rowsFromText()
+    if (sameRows(before, after)) goOn()
+    else if (sameRows(draft.ingredients, before)) goOn(after)
+    else dialog.current?.showModal()
   }
 
   return (
@@ -51,7 +73,7 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
             Recipe
           </label>
           {/* Only while empty, so it never replaces a typed recipe. */}
-          {length === 0 && (
+          {blank && (
             <button
               type="button"
               className="btn btn-quiet btn-sm"
@@ -82,10 +104,18 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
         </p>
       </div>
       <div className="send-actions send-actions-end">
-        <button type="button" className="btn btn-primary" aria-disabled={blocked || undefined} onClick={next}>
+        <button ref={nextButton} type="button" className="btn btn-primary" aria-disabled={blocked || undefined} onClick={next}>
           Next: ingredients
         </button>
       </div>
+      <ConfirmDialog
+        ref={dialog}
+        title="Update the ingredients?"
+        text="You changed the recipe text. Updating replaces the changes you made to the list."
+        secondary={{ label: 'Keep my list', run: () => goOn() }}
+        primary={{ label: 'Update', run: () => goOn(rowsFromText()) }}
+        onClose={() => nextButton.current?.focus()}
+      />
     </div>
   )
 }

@@ -1,18 +1,13 @@
 // What stages 1 and 2 fill in from the pasted text: the title and the ingredient rows.
 
 import { looksEmpty } from '../name.ts'
-import { EXAMPLE, ingredientLines } from './breakdown.ts'
+import { EXAMPLE, ingredientLines, recipeTitleLine } from './breakdown.ts'
 import type { IngredientRow } from './useDraft.ts'
 
 export const MAX_ROWS = 40
 const MAX_FILLED_TITLE = 40
 const MAX_NAME = 80
 const MAX_AMOUNT = 20
-
-/** The first line with something in it that isn't an Ingredients heading, or ''. */
-function firstLine(text: string): string {
-  return text.split('\n').map((l) => l.trim()).find((l) => l && !looksEmpty(l) && !/^ingredients\s*:?$/i.test(l)) ?? ''
-}
 
 const spaced = (s: string) => s.replace(/\s+/g, ' ')
 
@@ -23,17 +18,17 @@ function cut(s: string, max: number): string {
   return (space > 0 ? s.slice(0, space) : s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')).trimEnd()
 }
 
-/** The typed title, or one from the first line of the recipe. */
+/** The typed title, or the recipe's title line cut short. */
 export function fillTitle(title: string, text: string): string {
-  if (title.trim() && !looksEmpty(title)) return title.trim()
-  return cut(spaced(firstLine(text)), MAX_FILLED_TITLE) || 'My recipe'
+  if (!looksEmpty(title)) return title.trim()
+  return cut(spaced(recipeTitleLine(text)), MAX_FILLED_TITLE) || 'My recipe'
 }
 
-/** What breakDown and ingredientLines take as the title: the whole first line when it starts with
+/** What breakDown and ingredientLines take as the title: the whole title line when it starts with
  * the title, since a filled title is that line cut short. */
 export function titleLine(text: string, title: string): string {
-  const first = firstLine(text)
-  return spaced(first).toLowerCase().startsWith(spaced(title).toLowerCase()) ? first : title
+  const line = recipeTitleLine(text)
+  return spaced(line).toLowerCase().startsWith(spaced(title).toLowerCase()) ? line : title
 }
 
 const newRow = (fields: Omit<IngredientRow, 'id'>): IngredientRow => ({ id: crypto.randomUUID(), ...fields })
@@ -51,7 +46,7 @@ export function ingredientRows(text: string, title: string): IngredientRow[] {
     .slice(0, MAX_ROWS)
     .map(({ name, amount, unit }) =>
       newRow({
-        name: name.slice(0, MAX_NAME),
+        name: cut(name, MAX_NAME),
         qty: amount === undefined ? '' : String(Math.round(amount * 100) / 100).slice(0, MAX_AMOUNT),
         unit: unit.slice(0, MAX_AMOUNT),
       }),

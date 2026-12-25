@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXAMPLE } from './breakdown'
+import { breakDown, EXAMPLE } from './breakdown'
 import { fillTitle, ingredientRows, titleLine } from './prefill'
 
 describe('fillTitle', () => {
@@ -11,7 +11,17 @@ describe('fillTitle', () => {
     ['', 'Pancakes\n2 eggs', 'Pancakes'],
     ['   ', '\n  Pancakes  \n2 eggs', 'Pancakes'],
     ['\u200B', 'Pancakes', 'Pancakes'],
-    ['', 'Ingredients:\n\u200B\n2 eggs', '2 eggs'],
+    ['', 'Ingredients:\n\u200B\n2 eggs', 'My recipe'],
+    ['', 'Serves 4\nPrep time: 5 min\nPancakes\n2 eggs', 'Pancakes'],
+    ['', 'My favourite breakfast.\nPancakes\n2 eggs', 'Pancakes'],
+    ['', '---\nPancakes\n2 eggs', 'Pancakes'],
+    ['', '2 eggs\nblueberries', 'My recipe'],
+    ['', 'a pinch of salt\n2 eggs', 'My recipe'],
+    ['', '1 cup oats, soaked overnight\n2 eggs', 'My recipe'],
+    ['', 'Step 1\nthe pan goes on', 'My recipe'],
+    ['', 'Whisk the eggs\nthen wait', 'My recipe'],
+    ['', 'Method\nthen wait', 'My recipe'],
+    ['', 'Overnight oats\n1 cup oats', 'Overnight oats'],
     ['', 'My\tbest   pancakes', 'My best pancakes'],
     ['', 'ingredients', 'My recipe'],
   ])('fills %j from the first line of %j', (title, text, expected) => {
@@ -30,8 +40,9 @@ describe('fillTitle', () => {
 
 describe('titleLine', () => {
   it.each([
-    ['\nBoil the pasta well\nDrain it', 'boil the PASTA', 'Boil the pasta well'],
-    ['Ingredients\n2 eggs', '2 eggs', '2 eggs'],
+    ['\nPasta night for two\nBoil it.', 'pasta NIGHT', 'Pasta night for two'],
+    ['\nBoil the pasta well\nDrain it', 'boil the PASTA', 'boil the PASTA'],
+    ['Ingredients\nPorridge oats', 'Porridge', 'Porridge'],
     ['My\tpancakes\n2 eggs', 'My pancakes', 'My\tpancakes'],
     ['2 eggs\nFry them.', 'Sunday eggs', 'Sunday eggs'],
   ])('reads the title line of %j with the title %j', (text, title, expected) => {
@@ -70,5 +81,27 @@ describe('ingredientRows', () => {
 
   it('leaves out the line that is the title', () => {
     expect(fields('My pancakes\n2 eggs', 'My pancakes')).toEqual([{ name: 'eggs', qty: '2', unit: '' }])
+  })
+})
+
+describe('title, rows and steps of one paste', () => {
+  const lines = (...l: string[]) => l.join('\n')
+
+  it.each([
+    [lines('Ingredients', '1 cup oats', '1 cup milk', 'Method', 'Stir everything.'), '', 'My recipe', ['oats', 'milk'], ['Stir everything']],
+    [lines('Ingredients', 'Porridge oats', '1 cup milk', 'Method', 'Stir.'), 'Porridge', 'Porridge', ['Porridge oats', 'milk'], ['Stir']],
+    [lines('Granola', 'Ingredients', 'Granola', 'yogurt', 'Method', 'Serve.'), '', 'Granola', ['Granola', 'yogurt'], ['Serve']],
+    [lines('2 eggs', '1 cup milk', 'Whisk and fry.'), '', 'My recipe', ['eggs', 'milk'], ['Whisk and fry']],
+    [lines('Pancakes (serves 4)', '2 eggs', '1 cup milk', 'Whisk and fry.'), '', 'Pancakes (serves 4)', ['eggs', 'milk'], ['Whisk and fry']],
+    ['Heat the oven. Bake the fish for 20 minutes.', '', 'My recipe', [''], ['Heat the oven', 'Bake the fish for 20 minutes']],
+    [lines('My pancakes', '2 eggs', '1 cup milk', 'Heat a pan. Serve.'), '', 'My pancakes', ['eggs', 'milk'], ['Heat a pan', 'Serve']],
+  ])('reads %j', (text, typed, title, rows, steps) => {
+    expect(fillTitle(typed, text)).toBe(title)
+    expect(ingredientRows(text, title).map((r) => r.name)).toEqual(rows)
+    expect(breakDown(text, titleLine(text, title)).map((s) => s.text)).toEqual(steps)
+  })
+
+  it('cuts a long name without leaving half an emoji', () => {
+    expect(ingredientRows(`2 ${'b'.repeat(79)}\u{1F95E}`, 'x')[0].name).toBe('b'.repeat(79))
   })
 })

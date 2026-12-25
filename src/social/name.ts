@@ -10,15 +10,15 @@ const HIDDEN_CHARS = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u
 const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/u
 const ALL_ZERO_WIDTH = new RegExp(ZERO_WIDTH.source, 'gu')
 
-/** Nothing visible once the zero-width characters are gone, as the server checks. */
+/** Blank once the zero-width characters are gone, as the Worker's function of the same name. */
 export function looksEmpty(value: string): boolean {
-  return ZERO_WIDTH.test(value) && value.replace(ALL_ZERO_WIDTH, '').trim() === ''
+  return value.replace(ALL_ZERO_WIDTH, '').trim() === ''
 }
 
 /** Counted as the server counts: String.length after trimming. An empty field shows no message. */
 export function checkName(name: string) {
   const trimmed = name.trim()
-  if (HIDDEN_CHARS.test(trimmed) || looksEmpty(name)) return { trimmed, valid: false, message: HIDDEN_CHARS_NAME }
+  if (HIDDEN_CHARS.test(trimmed) || (ZERO_WIDTH.test(name) && looksEmpty(name))) return { trimmed, valid: false, message: HIDDEN_CHARS_NAME }
   const valid = trimmed.length >= 1 && trimmed.length <= MAX_NAME
   return { trimmed, valid, message: valid || name === '' ? '' : BAD_NAME }
 }

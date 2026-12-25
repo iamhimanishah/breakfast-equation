@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { STEP_ACTIONS, type DraftStep } from './breakdown.ts'
 
 export type IngredientRow = { id: string; name: string; qty: string; unit: string }
@@ -78,53 +78,69 @@ function save(userId: string, draft: Draft) {
   }
 }
 
+/** One person's draft while the page holds it. It takes no change once it is closed. */
+function openDraft(userId: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let unsaved = false
+  const store = {
+    userId,
+    draft: load(userId),
+    closed: false,
+    set(draft: Draft) {
+      store.draft = draft
+      unsaved = true
+      clearTimeout(timer)
+      timer = setTimeout(store.flush, SAVE_AFTER_MS)
+    },
+    flush() {
+      clearTimeout(timer)
+      if (!unsaved) return
+      unsaved = false
+      save(userId, store.draft)
+    },
+    /** Takes changes and saves on pagehide. What it returns saves the rest and closes the draft. */
+    open() {
+      store.closed = false
+      window.addEventListener('pagehide', store.flush)
+      return () => {
+        window.removeEventListener('pagehide', store.flush)
+        store.flush()
+        store.closed = true
+      }
+    },
+  }
+  return store
+}
+
 /** One person's unsent recipe, kept on this device. */
 export function useDraft(userId: string) {
-  const [state, setState] = useState(() => ({ userId, draft: load(userId) }))
-  let shown = state
+  const [held, setStore] = useState(() => openDraft(userId))
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  let store = held
   // Another person: their draft, from this render on.
-  if (state.userId !== userId) {
-    shown = { userId, draft: load(userId) }
-    setState(shown)
+  if (held.userId !== userId) {
+    store = openDraft(userId)
+    setStore(store)
   }
-  // The newest draft with its owner, ahead of the next render, for saving.
-  const latest = useRef(shown)
-  const unsaved = useRef(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  function flush() {
-    clearTimeout(timer.current)
-    if (!unsaved.current) return
-    unsaved.current = false
-    save(latest.current.userId, latest.current.draft)
-  }
+  // Closed when the page goes away or the person changes, so an update or clear held from then
+  // does nothing.
+  useEffect(() => store.open(), [store])
 
   function set(draft: Draft) {
-    latest.current = { userId, draft }
-    setState(latest.current)
-    unsaved.current = true
-    clearTimeout(timer.current)
-    timer.current = setTimeout(flush, SAVE_AFTER_MS)
+    store.set(draft)
+    redraw()
   }
 
-  // The cleanup saves what is left when the page goes away or the person changes.
-  useEffect(() => {
-    // Read again, now that the cleanup below has saved the person before.
-    latest.current = { userId, draft: load(userId) }
-    window.addEventListener('pagehide', flush)
-    return () => {
-      window.removeEventListener('pagehide', flush)
-      flush()
-    }
-    // Only a change of person. flush reads refs, so the one made then stays right.
-  }, [userId])
-
   return {
-    draft: shown.draft,
-    update: (patch: Partial<Draft>) => set({ ...latest.current.draft, ...patch }),
+    draft: store.draft,
+    update(patch: Partial<Draft>) {
+      if (!store.closed) set({ ...store.draft, ...patch })
+    },
     clear() {
+      if (store.closed) return
       set(freshDraft())
-      flush()
+      store.flush()
     },
   }
 }

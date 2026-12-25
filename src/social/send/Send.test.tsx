@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
+import { StrictMode, useLayoutEffect } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Me } from '../api.ts'
@@ -88,6 +88,9 @@ describe('stage 1', () => {
 
   test('Next is blocked while the text is blank', () => {
     mount()
+    type(textField(), '\u200B\u200B')
+    expect(button('Use example')).toBeTruthy()
+    expect(button('Next: ingredients').getAttribute('aria-disabled')).toBe('true')
     type(textField(), '  \n ')
     expect(button('Next: ingredients').getAttribute('aria-disabled')).toBe('true')
     next()
@@ -165,23 +168,21 @@ describe('stage 2', () => {
     expect(rows()).toHaveLength(40)
   })
 
+  test('at 40 rows says why no more can be added', () => {
+    mount()
+    toIngredients(Array.from({ length: 39 }, (_, i) => `${i + 1} g flour`).join('\n'))
+    const region = document.querySelector('.ing-list + [aria-live="polite"]')!
+    expect(region.textContent).toBe('')
+    fireEvent.click(button('Add ingredient'))
+    expect(region.textContent).toBe('A recipe can have up to 40 ingredients.')
+    fireEvent.click(button('Remove ingredient 40'))
+    expect(region.textContent).toBe('')
+  })
+
   test('says nothing about the limit when every ingredient fits', () => {
     mount()
     toIngredients()
     expect(screen.queryByText('Only the first 40 ingredients fit.')).toBeNull()
-  })
-
-  test('keeps edited rows until the text changes', () => {
-    mount()
-    toIngredients()
-    type(within(rows()[0]).getByLabelText('Name'), 'duck eggs')
-    fireEvent.click(button('Back'))
-    next()
-    expect(names()).toEqual(['duck eggs', 'milk'])
-    fireEvent.click(button('Back'))
-    type(textField(), '3 bananas')
-    next()
-    expect(names()).toEqual(['bananas'])
   })
 
   test('changing stage moves focus to the new heading', () => {
@@ -216,6 +217,94 @@ describe('stage 2', () => {
     next()
     fireEvent.click(button('Break it down'))
     expect(heading('Your 1 step')).toBeTruthy()
+  })
+})
+
+describe('a changed text', () => {
+  const TEXT = '2 eggs\n1 cup milk\nWhisk the eggs.'
+  const back = () => fireEvent.click(button('Back'))
+  const dialog = () => screen.queryByRole('dialog', { name: 'Update the ingredients?' })
+  const edit = () => type(within(rows()[0]).getByLabelText('Name'), 'duck eggs')
+
+  function changeText(text: string) {
+    back()
+    type(textField(), text)
+    next()
+  }
+
+  test('keeps edited rows, without asking, when it gives the same rows', () => {
+    mount()
+    toIngredients(TEXT)
+    edit()
+    changeText(`${TEXT}\n\nServe.`)
+    expect(dialog()).toBeNull()
+    expect(names()).toEqual(['duck eggs', 'milk'])
+  })
+
+  test('replaces rows nobody edited, without asking', () => {
+    mount()
+    toIngredients(TEXT)
+    changeText('3 bananas')
+    expect(dialog()).toBeNull()
+    expect(names()).toEqual(['bananas'])
+  })
+
+  test('asks before replacing edited rows, and Update replaces them', async () => {
+    mount()
+    toIngredients(TEXT)
+    edit()
+    changeText('3 bananas')
+    const asked = dialog()!
+    expect(within(asked).getByText('You changed the recipe text. Updating replaces the changes you made to the list.')).toBeTruthy()
+    expect(screen.getByText('Step 1 of 4')).toBeTruthy()
+    await userEvent.click(within(asked).getByRole('button', { name: 'Update' }))
+    expect(names()).toEqual(['bananas'])
+    expect(document.activeElement).toBe(heading('Ingredients for Eggs'))
+  })
+
+  test('Keep my list goes on with the rows, and asks once for each change', async () => {
+    mount()
+    toIngredients(TEXT)
+    edit()
+    changeText('3 bananas')
+    await userEvent.click(within(dialog()!).getByRole('button', { name: 'Keep my list' }))
+    expect(names()).toEqual(['duck eggs', 'milk'])
+    back()
+    next()
+    expect(dialog()).toBeNull()
+    expect(names()).toEqual(['duck eggs', 'milk'])
+    changeText('4 apples')
+    expect(dialog()).not.toBeNull()
+  })
+
+  test('closing the question stays on stage 1 and it is asked again', () => {
+    mount()
+    toIngredients(TEXT)
+    edit()
+    changeText('3 bananas')
+    act(() => (dialog() as HTMLDialogElement).close())
+    expect(screen.getByText('Step 1 of 4')).toBeTruthy()
+    expect(document.activeElement).toBe(button('Next: ingredients'))
+    next()
+    expect(dialog()).not.toBeNull()
+  })
+
+  test('keeps the steps when it gives the same steps, and replaces them when not', () => {
+    mount()
+    const breakIt = () => {
+      fireEvent.click(button('Break it down'))
+      act(() => void window.dispatchEvent(new Event('pagehide')))
+      return stored().steps
+    }
+    toIngredients(TEXT)
+    const first = breakIt()
+    back()
+    changeText(`${TEXT}\n`)
+    expect(breakIt()).toEqual(first)
+    expect(stored().stepsFrom).toBe(`${TEXT}\n`)
+    back()
+    changeText('2 eggs\nFry the eggs.')
+    expect(breakIt().map((s: { text: string }) => s.text)).toEqual(['Fry the eggs'])
   })
 })
 
@@ -364,5 +453,56 @@ describe('useDraft', () => {
     unmount()
     expect(stored()).toEqual({ v: 1, ...FRESH, title: 'Mine' })
     expect(JSON.parse(localStorage.getItem('be-send-draft:u2')!)).toEqual({ v: 1, ...FRESH, title: 'Theirs', text: 'x' })
+  })
+
+  test('an update held from before the page was left changes nothing', () => {
+    const first = renderHook(() => useDraft('u1'))
+    const { update, clear } = first.result.current
+    first.unmount()
+    const second = renderHook(() => useDraft('u1'))
+    act(() => second.result.current.update({ title: 'Newer' }))
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    act(() => update({ title: 'Old' }))
+    act(() => clear())
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    second.unmount()
+    expect(stored().title).toBe('Newer')
+  })
+
+  test('a late update does not bring back a cleared draft', () => {
+    vi.useFakeTimers()
+    const first = renderHook(() => useDraft('u1'))
+    act(() => first.result.current.update({ title: 'Eggs' }))
+    const { update } = first.result.current
+    first.unmount()
+    const second = renderHook(() => useDraft('u1'))
+    act(() => second.result.current.clear())
+    act(() => update({ text: 'x' }))
+    act(() => void vi.advanceTimersByTime(300))
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  test('an update held from before a change of person changes nothing', () => {
+    vi.useFakeTimers()
+    const { result, rerender, unmount } = renderHook(({ id }) => useDraft(id), { initialProps: { id: 'u1' } })
+    const { update } = result.current
+    rerender({ id: 'u2' })
+    act(() => update({ title: 'Theirs' }))
+    act(() => void vi.advanceTimersByTime(300))
+    expect(result.current.draft).toEqual(FRESH)
+    unmount()
+    expect(localStorage.length).toBe(0)
+  })
+
+  test('keeps a change made before the mount effect runs', () => {
+    const { result, unmount } = renderHook(() => {
+      const kept = useDraft('u1')
+      // A layout effect runs before every effect of the hook.
+      useLayoutEffect(() => kept.update({ title: 'Early' }), []) // eslint-disable-line react-hooks/exhaustive-deps
+      return kept
+    })
+    act(() => result.current.update({ text: 'x' }))
+    unmount()
+    expect(stored()).toEqual({ v: 1, ...FRESH, title: 'Early', text: 'x' })
   })
 })

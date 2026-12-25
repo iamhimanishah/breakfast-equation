@@ -845,3 +845,29 @@ describe('ingredientLines', () => {
     expect(names('2 eggs\n1 pinch salt\nMethod\n1 pinch salt\nFry.')).toEqual(['eggs', 'salt'])
   })
 })
+
+describe('ingredientLines under a heading and before one', () => {
+  const names = (text: string) => ingredientLines(text).map((l) => l.name)
+
+  it.each(['cream cheese', 'cream', 'warm milk', 'squeeze of lemon', 'drizzle of honey', 'roast chicken', 'Salt.'])(
+    'keeps the listed ingredient %j',
+    (line) => {
+      const name = line.replace(/\.$/, '')
+      expect(names(`Ingredients\n${line}\n2 eggs\nMethod\nStir.`)).toEqual([name, 'eggs'])
+      expect(names(`Ingredients\n2 eggs\n${line}\nMethod\nStir.`)).toEqual(['eggs', name])
+    },
+  )
+
+  it('keeps a line that opens with a verb after the first row, with no heading', () => {
+    expect(names('2 eggs\ncream cheese\nMethod\nStir.')).toEqual(['eggs', 'cream cheese'])
+  })
+
+  it.each(['A quick and easy breakfast.', 'An easy one for Sundays.', 'One more family favourite!'])(
+    'leaves the intro %j out of the rows',
+    (intro) => {
+      for (const paste of [`${intro}\n2 eggs\nMethod\nStir.`, `Eggs\n${intro}\nIngredients\n2 eggs\nMethod\nStir.`]) {
+        expect(names(paste)).toEqual(['eggs'])
+      }
+    },
+  )
+})
