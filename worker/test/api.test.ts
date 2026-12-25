@@ -378,6 +378,8 @@ describe('origins', () => {
     ['DELETE', `/api/invites/${'c'.repeat(22)}`, 'https://evil.example'],
     ['POST', '/api/friends/00000000-0000-0000-0000-000000000000/accept', 'https://evil.example'],
     ['DELETE', '/api/friends/00000000-0000-0000-0000-000000000000', null],
+    ['POST', '/api/breakdown', 'https://evil.example'],
+    ['POST', '/api/breakdown', null],
   ])('refuses %s %s from origin %s before touching the database', async (method, path, origin) => {
     // testEnv's default DB and MEDIA throw if used.
     const res = await call(method, path, { origin, body: { credential: 'a.b.c' } }, testEnv({ DEV_AUTH: undefined }))
@@ -976,6 +978,14 @@ describe('GET /api/friends', () => {
 })
 
 describe('POST /api/invites', () => {
+  it('answers 413 too_large to a body over 32 KB and makes nothing', async () => {
+    const cookie = await cookieFor(await owner())
+    const res = await call('POST', '/api/invites', { cookie, body: { name: 'Maya', pad: 'x'.repeat(32 * 1024) } })
+    expect(res.status).toBe(413)
+    expect(await res.json()).toMatchObject({ error: 'too_large' })
+    expect(await count('invites')).toBe(0)
+  })
+
   it('makes an invite with a trimmed name that the list then shows', async () => {
     const cookie = await cookieFor(await owner())
     const invite = await makeInvite(cookie, '  Maya  ')

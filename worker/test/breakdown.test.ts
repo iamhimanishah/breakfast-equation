@@ -126,6 +126,7 @@ describe('POST /api/breakdown', () => {
     ['', 10],
     ['lots', 10],
     ['-1', 10],
+    ['2.5', 10],
     ['3', 3],
   ])('reads DAILY_AI_PER_USER %j as a limit of %d', async (value, limit) => {
     await setUsed(limit - 1)
@@ -222,21 +223,48 @@ describe('POST /api/breakdown', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it.each([200, 500])('logs no title, text or reply (OpenAI answers %d)', async (status) => {
-    fetchMock.mockResolvedValue(openAIReply({ steps: steps(5, { text: 'Secret reply' }) }, status))
+  it.each([
+    [200, 200],
+    [500, 502],
+  ])('logs no title, text or reply (OpenAI answers %d)', async (openAIStatus, status) => {
+    fetchMock.mockResolvedValue(openAIReply({ steps: steps(5, { text: 'Secret reply' }) }, openAIStatus))
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { env } = await setup()
-    await call(env)
+    expect((await call(env)).status).toBe(status)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     const lines = [...log.mock.calls, ...error.mock.calls].flat().join('\n')
     expect(lines).toContain('/api/breakdown')
     expect(lines).not.toMatch(/Secret|banana|Ada/)
+  })
+
+  it.each([
+    ['OpenAI answered 500', openAIReply({}, 500)],
+    ['wrong number of steps', openAIReply({ steps: steps(4) })],
+  ])('logs why it answered 502: %s', async (why, reply) => {
+    fetchMock.mockResolvedValue(reply)
+    const { env } = await setup()
+    expect((await call(env)).status).toBe(502)
+    const line = String(log.mock.calls.at(-1)?.[0])
+    expect(line).toContain(why)
+    expect(line).not.toMatch(/Secret|banana|Ada/)
+  })
+
+  it('answers 413 too_large to a body over 32 KB without spending anything', async () => {
+    const { env } = await setup({ AI_LIMITER: untouchable as Env['AI_LIMITER'], CAPS: untouchable as Env['CAPS'] })
+    const res = await call(env, { body: { title: TITLE, text: TEXT, pad: 'x'.repeat(32 * 1024) } })
+    expect(res.status).toBe(413)
+    expect(await res.json()).toMatchObject({ error: 'too_large' })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
 describe('breakdown prompt and schema', () => {
   it("offers exactly the site's actions minus wave", () => {
     expect([...STEP_ACTIONS]).toEqual(ACTIONS.filter((a) => a !== 'wave'))
-    expect(BREAKDOWN_SCHEMA.properties.steps.items.properties.action.enum).toEqual(STEP_ACTIONS)
+    expect(BREAKDOWN_SCHEMA.properties.steps.items.properties.action.enum).toEqual([
+      'chop', 'mash', 'stir', 'pour', 'toast', 'spread', 'crack', 'whisk', 'flip', 'sprinkle', 'serve',
+    ])
     for (const action of STEP_ACTIONS) expect(breakdownPrompt(TITLE, TEXT).system).toContain(action)
+    expect(breakdownPrompt(TITLE, TEXT).system).toContain('never drop one')
   })
 })

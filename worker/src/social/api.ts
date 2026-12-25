@@ -45,6 +45,8 @@ import { clearCookie, endSession, pruneExpiredSessions, readSession, readSession
 
 type GetKeys = () => Promise<JsonWebKey[]>
 type Cors = Record<string, string>
+/** Why a request failed, for its log line. Never holds request data. */
+type Note = { why?: string }
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1']
 const VITE_ORIGIN = 'http://localhost:5173'
@@ -54,6 +56,8 @@ const MAX_EMAIL = 254
 /** The longest name the dev sign-in accepts; like a Google name, it is cleaned and cut to 40 before it is stored. */
 const MAX_NAME = 100
 const MAX_FACE = 262_144
+/** The largest JSON body any route reads. */
+const MAX_BODY = 32_768
 const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
@@ -82,6 +86,7 @@ const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
 const TOO_LARGE = { error: 'too_large', message: 'The image is over 256 KB.' }
 const AI_FAILED = { error: 'ai_failed', message: 'The AI breakdown is not available right now. Your steps are still here to edit.' }
 const AI_UNREADABLE = { error: 'ai_unreadable', message: 'The AI reply could not be used. Your steps are still here to edit.' }
+const BODY_TOO_LARGE = { error: 'too_large', message: 'The request is over 32 KB.' }
 const TOO_MANY_INVITES = { error: 'too_many_invites', message: `You have ${MAX_OPEN_INVITES} open invites. Cancel one to make another.` }
 
 export async function handleApi(req: Request, env: Env, now = Date.now(), getKeys: GetKeys = googleKeys): Promise<Response> {
@@ -95,19 +100,19 @@ export async function handleApi(req: Request, env: Env, now = Date.now(), getKey
   const cors: Cors = allowed ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true', Vary: 'Origin' } : { Vary: 'Origin' }
 
   let res: Response
-  let why: string | undefined
+  const note: Note = {}
   try {
-    res = await dispatch(req, url, env, now, getKeys, { local, devAuth, secure, allowed, cors })
+    res = await dispatch(req, url, env, now, getKeys, { local, devAuth, secure, allowed, cors, note })
   } catch (e) {
     // With the CORS headers, so the app can read the failure instead of seeing a network error.
     res = json(500, { error: 'server' }, cors)
     // Only D1 or logic errors get here: body and token parse errors are caught where they happen
     // and answered as 4xx, so no request data reaches the log.
-    why = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'
+    note.why = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error'
   }
   // Method, path, status, timing and why it failed: never an email, name, token, cookie or invite code.
   const path = url.pathname.replace(LOGGED_CODE, '$1<redacted>')
-  console.log(JSON.stringify({ method: req.method, path, status: res.status, ms: Date.now() - started, ...(why ? { why } : {}) }))
+  console.log(JSON.stringify({ method: req.method, path, status: res.status, ms: Date.now() - started, ...(note.why ? { why: note.why } : {}) }))
   return res
 }
 
@@ -117,7 +122,7 @@ async function dispatch(
   env: Env,
   now: number,
   getKeys: GetKeys,
-  { local, devAuth, secure, allowed, cors }: { local: boolean; devAuth: boolean; secure: boolean; allowed: boolean; cors: Cors },
+  { local, devAuth, secure, allowed, cors, note }: { local: boolean; devAuth: boolean; secure: boolean; allowed: boolean; cors: Cors; note: Note },
 ): Promise<Response> {
   // Anything that can change state must come from the app: refuse before any database work.
   if (req.method !== 'GET' && !allowed) return json(403, { error: 'forbidden', message: 'This origin may not call the API.' }, cors)
@@ -138,7 +143,7 @@ async function dispatch(
   if (route === 'POST /api/dev-session' && devAuth && local) return devSignIn(req, env, now, secure, cors)
   if (route === 'POST /api/dev-feed-item' && devAuth && local) return devFeedItem(req, env, now, cors)
   if (route === 'GET /api/feed') return feed(req, url, env, now, cors)
-  if (route === 'POST /api/breakdown') return breakdown(req, env, now, cors)
+  if (route === 'POST /api/breakdown') return breakdown(req, env, now, cors, note)
   if (route === 'POST /api/me/name') return changeName(req, env, now, cors, false)
   if (route === 'POST /api/me/onboarded') return changeName(req, env, now, cors, true)
   if (route === 'POST /api/me/face') return uploadFace(req, env, now, cors)
@@ -158,8 +163,8 @@ async function dispatch(
 }
 
 async function googleSignIn(req: Request, env: Env, now: number, getKeys: GetKeys, secure: boolean, cors: Cors): Promise<Response> {
-  const body = await readBody(req)
-  if (!body) return badRequest(cors)
+  const body = await readBody(req, cors)
+  if (body instanceof Response) return body
   const credential = text(body.credential, MAX_CREDENTIAL)
   const invite = optionalText(body.invite, MAX_INVITE)
   if (!credential || invite === false) return badRequest(cors)
@@ -177,8 +182,8 @@ async function googleSignIn(req: Request, env: Env, now: number, getKeys: GetKey
 
 /** Local testing only: the caller says who they are. handleApi checks DEV_AUTH and the host first. */
 async function devSignIn(req: Request, env: Env, now: number, secure: boolean, cors: Cors): Promise<Response> {
-  const body = await readBody(req)
-  if (!body) return badRequest(cors)
+  const body = await readBody(req, cors)
+  if (body instanceof Response) return body
   const email = text(body.email, MAX_EMAIL)
   const name = text(body.name, MAX_NAME)
   const invite = optionalText(body.invite, MAX_INVITE)
@@ -251,8 +256,8 @@ async function me(req: Request, env: Env, now: number, secure: boolean, cors: Co
 async function changeName(req: Request, env: Env, now: number, cors: Cors, onboard: boolean): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
-  const body = await readBody(req)
-  if (!body) return badRequest(cors)
+  const body = await readBody(req, cors)
+  if (body instanceof Response) return body
   const name = chosenName(body.name)
   if (!name) return json(400, BAD_NAME, cors)
   if (onboard) {
@@ -411,8 +416,8 @@ async function openInvite(req: Request, env: Env, now: number, code: string, cor
 async function makeInvite(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
-  const body = await readBody(req)
-  if (!body) return badRequest(cors)
+  const body = await readBody(req, cors)
+  if (body instanceof Response) return body
   const name = chosenName(body.name)
   if (!name) return json(400, BAD_NAME, cors)
   const invite = await createInvite(env.DB, user.id, name, now)
@@ -467,8 +472,8 @@ async function feed(req: Request, url: URL, env: Env, now: number, cors: Cors): 
 async function devFeedItem(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
-  const body = await readBody(req)
-  if (!body) return badRequest(cors)
+  const body = await readBody(req, cors)
+  if (body instanceof Response) return body
   const title = typeof body.title === 'string' ? body.title.trim() : ''
   const count = body.recipientCount
   if (!title || title.length > MAX_TITLE || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > MAX_RECIPIENTS) {
@@ -482,11 +487,12 @@ async function devFeedItem(req: Request, env: Env, now: number, cors: Cors): Pro
  * POST /api/breakdown `{title, text}`: the recipe as AI-written steps. The order of the checks keeps a
  * person at their limit away from the site cap, and counts a use only when OpenAI is about to be called.
  */
-async function breakdown(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+async function breakdown(req: Request, env: Env, now: number, cors: Cors, note: Note): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
-  const body = await readBody(req)
-  if (!body) return badRequest(cors)
+  const body = await readBody(req, cors)
+  if (body instanceof Response) return body
+  // Both are measured after trimming on purpose, unlike text(): padding does not count against the limits.
   const title = typeof body.title === 'string' ? body.title.trim() : ''
   const recipe = typeof body.text === 'string' ? body.text.trim() : ''
   if (!title || title.length > MAX_RECIPE_TITLE || !recipe || recipe.length > MAX_RECIPE_TEXT) return badRequest(cors)
@@ -507,15 +513,16 @@ async function breakdown(req: Request, env: Env, now: number, cors: Cors): Promi
     const reply = await callOpenAI<unknown>(env, prompt.system, prompt.user, BREAKDOWN_SCHEMA)
     return json(200, { steps: checkBreakdown(reply) }, cors)
   } catch (e) {
-    if (e instanceof UnreadableError) return json(502, AI_UNREADABLE, cors)
-    if (e instanceof UpstreamError) return json(502, AI_FAILED, cors)
-    throw e
+    if (!(e instanceof UnreadableError || e instanceof UpstreamError)) throw e
+    // These messages hold an error name, an HTTP status or a fixed phrase: never the recipe or the reply.
+    note.why = `${e.name}: ${e.message}`
+    return json(502, e instanceof UnreadableError ? AI_UNREADABLE : AI_FAILED, cors)
   }
 }
 
 function dailyAiPerUser(env: Env): number {
   const n = Number(env.DAILY_AI_PER_USER || DAILY_AI_PER_USER)
-  return Number.isFinite(n) && n >= 0 ? n : DAILY_AI_PER_USER
+  return Number.isInteger(n) && n >= 0 ? n : DAILY_AI_PER_USER
 }
 
 /** An invite as its owner sees it. Never shown to anyone else. */
@@ -542,12 +549,15 @@ async function ownUser(
   return { ...publicUser(user), onboarded: user.onboardedAt !== null, friendsCount, requestCount }
 }
 
-async function readBody(req: Request): Promise<Record<string, unknown> | null> {
+/** The body as a JSON object, or the answer to send back: 413 past MAX_BODY (before any parsing), 400 for anything else. */
+async function readBody(req: Request, cors: Cors): Promise<Record<string, unknown> | Response> {
   try {
-    const body: unknown = await req.json()
-    return typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null
+    const bytes = await readCapped(req, MAX_BODY)
+    if (!bytes) return json(413, BODY_TOO_LARGE, cors)
+    const body: unknown = JSON.parse(new TextDecoder().decode(bytes))
+    return typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : badRequest(cors)
   } catch {
-    return null
+    return badRequest(cors)
   }
 }
 
