@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PAUSED } from '../../worker/src/messages.ts'
 import {
   ApiError,
   breakdownWithAi,
@@ -295,6 +296,7 @@ const hang = () =>
 
 const AI_FAILED = "The AI couldn't help this time. Your steps are still here to edit."
 const BUSY = 'The AI is busy right now. Try again later.'
+const AI_PAUSED = 'AI help is paused until tomorrow. Your steps are still here to edit.'
 const BAD_MEDIA = "That file isn't a photo or video we can use."
 
 describe('messageOf', () => {
@@ -349,7 +351,7 @@ describe('breakdownWithAi', () => {
   it.each([
     [429, 'ai_limit', "You've used today's AI breakdowns. Your steps are still here to edit."],
     [429, 'busy', BUSY],
-    [429, 'paused', BUSY],
+    [429, 'paused', AI_PAUSED],
     [502, 'ai_failed', AI_FAILED],
     [502, 'ai_unreadable', AI_FAILED],
     [502, 'upstream', AI_FAILED],
@@ -358,9 +360,14 @@ describe('breakdownWithAi', () => {
     await expect(ask()).rejects.toMatchObject({ code, message })
   })
 
-  it.each(['ai_limit', 'busy', 'paused', 'bad_recipe', 'bad_media'])('shows the server message for %s', async (code) => {
+  it.each(['ai_limit', 'busy', 'bad_recipe', 'bad_media'])('shows the server message for %s', async (code) => {
     reply(429, { error: code, message: 'Words from the Worker.' })
     await expect(ask()).rejects.toMatchObject({ code, message: 'Words from the Worker.' })
+  })
+
+  it('says in its own words that AI help is paused', async () => {
+    reply(429, { error: 'paused', message: PAUSED.ai })
+    await expect(ask()).rejects.toMatchObject({ code: 'paused', message: AI_PAUSED })
   })
 
   it.each([

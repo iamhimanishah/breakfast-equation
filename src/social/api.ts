@@ -70,7 +70,6 @@ type ErrorCode =
 
 const SERVER = 'Something went wrong on our side. Try again.'
 const AI_FAILED = "The AI couldn't help this time. Your steps are still here to edit."
-const AI_BUSY = 'The AI is busy right now. Try again later.'
 const MESSAGES: Record<ErrorCode, string> = {
   invite_needed: 'You need an invite from a friend to join.',
   invite_expired: 'This invite has expired. Ask your friend for a new link.',
@@ -85,8 +84,9 @@ const MESSAGES: Record<ErrorCode, string> = {
   too_large: 'That file is too big. Try another one.',
   bad_image: "That file isn't a photo we can use. Try a JPEG or PNG photo.",
   ai_limit: "You've used today's AI breakdowns. Your steps are still here to edit.",
-  busy: AI_BUSY,
-  paused: AI_BUSY,
+  busy: 'The AI is busy right now. Try again later.',
+  // The Worker's sentence is for the recipe tool, where people pick a food by hand.
+  paused: 'AI help is paused until tomorrow. Your steps are still here to edit.',
   ai_failed: AI_FAILED,
   ai_unreadable: AI_FAILED,
   upstream: AI_FAILED,
@@ -98,7 +98,7 @@ const MESSAGES: Record<ErrorCode, string> = {
 }
 
 /** The codes whose sentence is the Worker's own, when it sends one. No other server text reaches the page. */
-const SERVER_WORDED: readonly ErrorCode[] = ['ai_limit', 'busy', 'paused', 'bad_recipe', 'bad_media']
+const SERVER_WORDED: readonly ErrorCode[] = ['ai_limit', 'busy', 'bad_recipe', 'bad_media']
 
 /** An error whose message is the plain sentence to show the person. */
 export class PlainError extends Error {}
