@@ -105,10 +105,6 @@ function bothLookFirst(db: D1Database): D1Database {
 const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite from a friend to join.' }
 
 describe('POST /api/session', () => {
-  beforeEach(freshApp)
-
-afterEach(() => vi.restoreAllMocks())
-
   it('creates the owner on first sign-in, whatever the email case, and returns only their own public fields', async () => {
     const res = await signIn({ sub: 'g-1', email: 'Owner@Example.COM', name: 'Himani' })
     expect(res.status).toBe(200)
@@ -492,10 +488,6 @@ describe('routing', () => {
 })
 
 describe('failures and logs', () => {
-  beforeEach(freshApp)
-
-afterEach(() => vi.restoreAllMocks())
-
   it('answers a readable 500 with CORS headers when the database throws', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     // testEnv's default DB throws if used.
