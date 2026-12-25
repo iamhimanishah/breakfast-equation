@@ -1,7 +1,7 @@
 // Rules for "Break it down": pasted recipe text to at most 8 steps, each with a figure action.
 // Never makes up a step.
 
-import { parseLine } from '../../engine/parse'
+import { parseLine, readUnit } from '../../engine/parse'
 import { ACTIONS, type Action } from '../figure/actions'
 
 export type StepAction = Exclude<Action, 'wave'>
@@ -87,7 +87,7 @@ const COOKING_VERBS = new Set(
     'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
     'sprinkle squeeze steam stir toast top toss transfer wash warm whisk ' +
     'bring discard divide dust fill finish grease line marinate meanwhile press reduce refrigerate return sear ' +
-    'shake sift spray strain sweeten thicken turn wrap').split(' '),
+    'shake sift spray strain sweeten thicken turn wrap cream').split(' '),
 )
 // List markers: "1." "2)" "3:" (also right before a letter, "1.Boil"), "4 - " (but "1 - 2 cups" is
 // a range), "Step 5" alone or with any of those, or a bullet: - * • · or an en or em dash.
@@ -97,10 +97,17 @@ const MARKER =
 // "Step 2" alone on a line is the marker of the next line.
 const STEP_LABEL = /^step\s*\d+\s*[-\u2013\u2014.):]?$/i
 const STARTS_WITH_AMOUNT = /^[\d½¼¾⅓⅔⅛]/
-// A line naming a time unit (or degrees) anywhere is never a row: "2 more minutes on low heat".
-const NEVER_ROW = /(?<![a-z])(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|overnight|degrees?)\b/i
-// A period after these ("1 Tbsp. oil", "approx. 2 cups") does not end a sentence.
-const ABBREVIATION = /\b(tbsps?|tsps?|tbs|oz|lbs?|c|pt|qt|pkg|approx|fl|st|dr|mrs?|ms|no)\./gi
+// A line naming a time unit anywhere is never a row ("2 more minutes on low heat"), and it starts
+// the method. A line naming degrees is never a row either.
+const TIME_WORD = /(?<![a-z])(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|overnight)\b/i
+const DEGREES = /(?<![a-z])degrees?\b/i
+// A period after one of these, or after a word parse.ts reads as a unit ("1 t. vanilla", "1 c.
+// flour"), does not end a sentence.
+const ABBREVIATIONS = new Set(
+  'approx doz dr e.g env etc fl gal i.e lg med mr mrs ms no pkg pkgs pt pts qt qts sm st tbl tblsp'.split(' '),
+)
+// After a leading number, a cooking verb counts only if it ends the line or one of these follows.
+const AFTER_NUMBER_VERB = /^[\d½¼¾⅓⅔⅛]\S*\s+([a-z]+)(?=[.!?]*$|\s+(?:the|a|an|it|them|into|in|on|over|with|until|to)\b)/i
 // Servings, yield and time lines. They aren't instructions. parse.ts's time pattern isn't used
 // here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
@@ -113,16 +120,18 @@ function isMetadata(content: string): boolean {
 
 const isVerb = (word?: string) => COOKING_VERBS.has(word?.toLowerCase() ?? '')
 
-/** Opens with a cooking verb, also right after a number ("2 Bring the water to a boil"), unless
- * parse.ts reads that word as a unit ("1 slice bread"). */
+/** Opens with a cooking verb, also right after a number: "1 Slice the onion" or "2 Drain" does,
+ * "1 slice bread" and "1 drizzle honey" don't. */
 function opensWithVerb(content: string): boolean {
-  if (isVerb(/^[a-z]+/i.exec(content)?.[0])) return true
-  return isVerb(/^[\d½¼¾⅓⅔⅛]\S*\s+([a-z]+)/i.exec(content)?.[1]) && parseLine(content).unit === ''
+  return isVerb(/^[a-z]+/i.exec(content)?.[0]) || isVerb(AFTER_NUMBER_VERB.exec(content)?.[1])
 }
 
-/** Ends or holds a sentence, as "Boil it." or "Boil it. Drain" do. "1 Tbsp. oil" does neither. */
+/** Ends or holds a sentence, as "Boil it." or "Boil it. Drain" do. "1 t. vanilla" and
+ * "2 cups vegetables (carrots, peas, etc.)" do neither. */
 function hasSentence(content: string): boolean {
-  const text = content.replace(ABBREVIATION, '$1')
+  const text = content.replace(/\b(?:e\.g|i\.e|[a-z]+)\./gi, (word) =>
+    ABBREVIATIONS.has(word.slice(0, -1).toLowerCase()) || readUnit(word) ? word.replaceAll('.', '') : word,
+  )
   return /[.!?]["')\]]*$/.test(text) || /[.!?]\s+\S/.test(text)
 }
 
@@ -141,7 +150,9 @@ type Line = {
   marked: boolean
   /** A "Step N" marker, an opening cooking verb, or a sentence. */
   instruction: boolean
-  /** Neither an instruction nor naming a time: under an Ingredients heading, a row. */
+  /** A "Step N" marker, an opening cooking verb, or a time word: no line after it is a row. */
+  startsMethod: boolean
+  /** Neither an instruction nor naming a time or degrees: under an Ingredients heading, a row. */
   mayBeRow: boolean
   /** Also reads as an amount row, so it is a row anywhere before the method starts. */
   row: boolean
@@ -150,10 +161,12 @@ type Line = {
 function readLine(text: string, stepAbove: boolean): Line {
   const marker = MARKER.exec(text)?.[0] ?? ''
   const content = text.slice(marker.length)
-  const instruction = stepAbove || /^step/i.test(marker) || opensWithVerb(content) || hasSentence(content)
-  const mayBeRow = !instruction && !NEVER_ROW.test(content)
+  const stepOrVerb = stepAbove || /^step/i.test(marker) || opensWithVerb(content)
+  const timed = TIME_WORD.test(content)
+  const instruction = stepOrVerb || hasSentence(content)
+  const mayBeRow = !instruction && !timed && !DEGREES.test(content)
   const row = mayBeRow && isAmountRow(marker, content)
-  return { content, marked: stepAbove || marker !== '', instruction, mayBeRow, row }
+  return { content, marked: stepAbove || marker !== '', instruction, startsMethod: stepOrVerb || timed, mayBeRow, row }
 }
 
 /** Rejoins wrapped lines: a line that starts in lowercase, has no list marker and isn't an
@@ -208,11 +221,11 @@ function methodLines(lines: string[], title?: string): (Line | null)[] {
     if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
     out.push(kept ? line : null)
-    // The first instruction starts the method, and no line after it is a row. A title alone
-    // doesn't make a method.
-    if (kept && section === 'free' && line.instruction && !isTitle) {
-      section = 'method'
-      hasMethod = true
+    // Any instruction makes a method. Only an opening verb, "Step N" or a time word starts it, so
+    // no later line is a row: an intro sentence ("An easy breakfast.") doesn't. Nor does a title.
+    if (kept && !isTitle) {
+      if (line.instruction) hasMethod = true
+      if (section === 'free' && line.startsMethod) section = 'method'
     }
   }
   return hasMethod ? out : []

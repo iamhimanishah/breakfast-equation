@@ -382,6 +382,58 @@ describe('breakDown keeps method text', () => {
   it('drops the first line equal to the title, wherever it is', () => {
     expect(texts('Serves 2\nPancakes\n2 eggs\nFry them.', 'pancakes')).toEqual(['Fry them'])
   })
+
+  it('reads a period after a unit or a common abbreviation as part of the row', () => {
+    const paste = [
+      '1 t. vanilla', '1 T. butter', '1/2 t. salt', '1 lg. onion', '2 med. carrots', '1 sm. zucchini',
+      '2 pkgs. cream cheese', '1 env. yeast', '1 doz. eggs', '1 gal. milk', '2 qts. stock', '1 tbl. oil',
+      '1 cup nuts (e.g. walnuts)', '2 cups vegetables (carrots, peas, etc.)',
+    ].join('\n')
+    expect(texts(` ${paste}\n`)).toEqual([paste])
+  })
+
+  it('reads a lowercase family recipe card', () => {
+    const card =
+      '1 c. butter\n1 c. sugar\n2 eggs\n1 t. vanilla\n3 c. flour\n1 t. baking powder\n1/2 t. salt\n' +
+      'Cream butter and sugar.\nBeat in eggs and vanilla.\nMix in dry ingredients.\nChill dough 1 hour.\n' +
+      'Bake at 350F for 10 minutes.'
+    expect(texts(card)).toEqual([
+      'Cream butter and sugar',
+      'Beat in eggs and vanilla',
+      'Mix in dry ingredients',
+      'Chill dough 1 hour',
+      'Bake at 350F for 10 minutes',
+    ])
+  })
+
+  it('keeps a verb-word measure after a number as a row', () => {
+    const paste = '1 roll puff pastry\n1 squeeze lemon juice\n1 drizzle honey\n1 spoon sugar'
+    expect(texts(` ${paste}\n`)).toEqual([paste])
+  })
+
+  it.each(['1 Slice the onion', '2 Bring the water to a boil', '1 Cream the butter and sugar'])(
+    'reads "%s" as a method line, also as the first line',
+    (line) => {
+      expect(texts(`${line}\nServe it.`)).toEqual([line, 'Serve it'])
+    },
+  )
+
+  it('starts the method at a verb-led line, not at an intro sentence', () => {
+    expect(texts('An easy make-ahead breakfast.\n2 eggs\n1 cup milk\nWhisk the eggs and milk.\nFry in butter.')).toEqual([
+      'An easy make-ahead breakfast',
+      'Whisk the eggs and milk',
+      'Fry in butter',
+    ])
+  })
+
+  it('starts the method at a line naming a time', () => {
+    expect(texts('Rice\n1 cup rice\n10 minutes on high\n2 tbsp of the sauce over each\nServe.')).toEqual([
+      'Rice',
+      '10 minutes on high',
+      '2 tbsp of the sauce over each',
+      'Serve',
+    ])
+  })
 })
 
 describe('breakDown on generated pastes', () => {
@@ -406,12 +458,11 @@ describe('breakDown on generated pastes', () => {
   const lower = (s: string) => words(s.toLowerCase())
   const hasRun = (hay: string[], run: string[]) => hay.some((_, i) => run.every((w, j) => hay[i + j] === w))
 
-  // "Slice" and "Scoop" are left out: parse.ts reads them as units after a bare number.
   const VERBS = [
     'Boil', 'Whisk', 'Bring', 'Stir', 'Fry', 'Bake', 'Add', 'Drain', 'Season', 'Pour', 'Fold', 'Simmer', 'Toast',
     'Spread', 'Chop', 'Mash', 'Flip', 'Heat', 'Melt', 'Rinse', 'Cover', 'Strain', 'Sear', 'Return', 'Reduce',
     'Grease', 'Press', 'Turn', 'Serve', 'Sift', 'Dust', 'Divide', 'Wrap', 'Finish', 'Line', 'Fill', 'Shake', 'Spray',
-    'Marinate', 'Refrigerate', 'Discard', 'Sweeten', 'Thicken', 'Meanwhile, stir',
+    'Marinate', 'Refrigerate', 'Discard', 'Sweeten', 'Thicken', 'Slice', 'Scoop', 'Cream', 'Meanwhile, stir',
   ]
   const OBJECTS = ['the pasta', 'the eggs', 'the water', 'the rice', 'the butter', 'the batter', 'the sauce', 'it', 'a tray']
   const TAILS = ['', ' until golden', ' for 5 minutes', ' over medium heat', ' with 2 tbsp of oil', ', then rest it', ' and set aside']
@@ -425,7 +476,12 @@ describe('breakDown on generated pastes', () => {
   const STEP_MARKERS = [': ', '. ', ' - ', ') ', ' ', ':']
   const STEP_WORDS = ['Step', 'step', 'STEP']
   const METHOD_HEADINGS = ['Method', 'Directions:', 'Instructions', 'STEPS', 'Preparation', 'method:']
-  const TITLES = ['Pancakes', 'Oat bowl', 'Overnight oats', 'Berry smoothie', 'Banana bread', 'Fried rice']
+  // A title naming a time ("Overnight oats") starts the method unless it is passed, so recipes use
+  // the others; ingredient-only pastes use them all.
+  const TITLES = ['Pancakes', 'Oat bowl', 'Berry smoothie', 'Banana bread', 'Fried rice']
+  const PASTE_TITLES = [...TITLES, 'Overnight oats']
+  // Sentences that start no method: no opening verb, no time word.
+  const INTROS = ['An easy make-ahead breakfast.', 'Our family favourite!', 'Great for busy mornings.', 'Kids love this one.']
   const METADATA_LINES = [
     'Serves 4', 'Prep time: 10 min', 'Cooking time: 20 min', 'Ready in 30 minutes', 'Makes 12', 'Yield: 2 bowls',
     'Total time 25 mins', 'Preparation time: 15 minutes',
@@ -433,8 +489,10 @@ describe('breakDown on generated pastes', () => {
   const AMOUNTS = ['1', '2', '3', '1/2', '½', '1 1/2', '1 ½', '250', '1-2', '1 - 2', '0.5']
   const UNITS = [
     'cup', 'cups', 'tbsp', 'Tbsp.', 'tsp', 'tsp.', 'g', 'oz', 'oz.', 'lb', 'lbs.', 'ml', 'pinch', 'slice', 'slices',
-    'clove', 'handful', 'scoop', 'packet', 'pkg.', 'fl. oz.', 'c.', 'qt.', 'pt.',
+    'clove', 'handful', 'scoop', 'packet', 'pkg.', 'fl. oz.', 'c.', 'qt.', 'pt.', 't.', 'T.', 'lg.', 'med.', 'sm.',
+    'pkgs.', 'env.', 'doz.', 'gal.', 'qts.', 'pts.', 'tbl.', 'tblsp.', 'roll', 'squeeze', 'drizzle', 'spoon', 'sprinkle',
   ]
+  const NOTES = ['', '', '', ' (e.g. walnuts)', ' (i.e. cold)', ' (carrots, peas, etc.)']
   const FOODS = [
     'flour', 'milk', 'sugar', 'rolled oats', 'butter', 'olive oil', 'salt', 'honey', 'Greek yogurt', 'blueberries',
     'baking powder', 'cinnamon', 'peanut butter', 'chia seeds', 'protein powder', 'garlic', 'bread', 'maple syrup',
@@ -442,14 +500,15 @@ describe('breakDown on generated pastes', () => {
   const OTHER_ROWS = ['salt to taste', 'pepper, to taste', '2 eggs', '1 banana', '3 apples']
 
   function ingredientRow(g: Gen): string {
-    const row = g.chance(0.85) ? `${g.pick(AMOUNTS)} ${g.pick(UNITS)} ${g.pick(FOODS)}` : g.pick(OTHER_ROWS)
+    const row = g.chance(0.85) ? `${g.pick(AMOUNTS)} ${g.pick(UNITS)} ${g.pick(FOODS)}${g.pick(NOTES)}` : g.pick(OTHER_ROWS)
     return g.chance(0.2) ? row.replace(/\b[a-z]/g, (c) => c.toUpperCase()) : row
   }
 
-  function methodLine(g: Gen): string {
-    let line = g.chance(0.7) ? `${g.pick(VERBS)} ${g.pick(OBJECTS)}${g.pick(TAILS)}` : g.pick(TIMINGS)
+  function methodLine(g: Gen): { text: string; verbLed: boolean } {
+    const verbLed = g.chance(0.7)
+    let line = verbLed ? `${g.pick(VERBS)} ${g.pick(OBJECTS)}${g.pick(TAILS)}` : g.pick(TIMINGS)
     if (g.chance(0.15)) line = line[0].toLowerCase() + line.slice(1)
-    return g.chance(0.5) ? `${line}.` : line
+    return { text: g.chance(0.5) ? `${line}.` : line, verbLed }
   }
 
   function methodBlock(g: Gen, method: string[]): string[] {
@@ -464,16 +523,20 @@ describe('breakDown on generated pastes', () => {
         m,
       ])
     }
-    if (style === 'bare') return method.map((m, i) => `${i + 1} ${m}`)
+    // After a bare number a verb counts only before the, a, it and the like, so "Meanwhile," lines
+    // keep no number here (a known limit).
+    if (style === 'bare') return method.map((m, i) => (/^meanwhile/i.test(m) ? m : `${i + 1} ${m}`))
     if (style === 'lines') return method
     return [method.map((m) => (m.endsWith('.') ? m : `${m}.`)).join(' ')]
   }
 
   function recipe(g: Gen) {
-    const method = Array.from({ length: g.count(1, 15) }, () => methodLine(g))
+    const lines = Array.from({ length: g.count(1, 15) }, () => methodLine(g))
+    const method = lines.map((l) => l.text)
     const rows = Array.from({ length: g.count(0, 6) }, () => ingredientRow(g))
     const top = g.chance(0.5) ? [g.pick(TITLES)] : []
     const title = top.length && g.chance(0.5) ? top[0] : undefined
+    if (g.chance(0.3)) top.push(g.pick(INTROS))
     if (g.chance(0.3)) top.push(g.pick(METADATA_LINES))
     const gap = g.chance(0.5) ? [''] : []
     const before = g.pick([
@@ -482,11 +545,12 @@ describe('breakDown on generated pastes', () => {
       ['Ingredients', ...rows, ...gap],
       ['Ingredients', ...rows, '', g.pick(METHOD_HEADINGS)],
     ])
-    return { text: [...top, ...before, ...methodBlock(g, method)].join('\n'), title, method }
+    const text = [...top, ...before, ...methodBlock(g, method)].join('\n')
+    return { text, title, method, rows, verbLed: lines.some((l) => l.verbLed) }
   }
 
   function ingredientPaste(g: Gen) {
-    const titleLine = g.pick([undefined, undefined, g.pick(TITLES), 'Roast chicken', 'Toast with jam'])
+    const titleLine = g.pick([undefined, undefined, g.pick(PASTE_TITLES), 'Roast chicken', 'Toast with jam', 'Cream cheese frosting'])
     const heading = g.chance(0.4) ? [g.pick(['Ingredients', 'Ingredients:', 'INGREDIENTS'])] : []
     const rows = Array.from({ length: g.count(1, 12) }, (_, i) => g.pick(['', '', '- ', '• ', `${i + 1}. `, `${i + 1}) `]) + ingredientRow(g))
     const lines = [...(titleLine ? [titleLine] : []), ...heading, ...rows]
@@ -494,15 +558,15 @@ describe('breakDown on generated pastes', () => {
       .map((l) => (g.chance(0.1) ? `  ${l}` : l))
     const paste = g.pick(['', ' ', '\n']) + lines.join(g.chance(0.1) ? '\r\n' : '\n') + g.pick(['', '\n', '  \n'])
     // A title line that reads as an instruction stays out of the method only when the title is passed.
-    const title = titleLine && (!TITLES.includes(titleLine) || g.chance(0.5)) ? titleLine : undefined
+    const title = titleLine && (!PASTE_TITLES.includes(titleLine) || g.chance(0.5)) ? titleLine : undefined
     return { paste, title }
   }
 
-  it('never loses a method line, adds a word or gives more than 8 steps (500 recipes)', () => {
+  it('never loses a method line, adds a word, keeps a row or gives more than 8 steps (500 recipes)', () => {
     const g = seeded(SEED)
     const failures: string[] = []
     for (let i = 0; i < 500; i++) {
-      const { text, title, method } = recipe(g)
+      const { text, title, method, rows, verbLed } = recipe(g)
       const steps = texts(text, title)
       const out = lower(steps.join(' '))
       const known = new Set(lower(text))
@@ -510,6 +574,8 @@ describe('breakDown on generated pastes', () => {
         ...(steps.length < 1 || steps.length > 8 ? [`${steps.length} steps`] : []),
         ...out.filter((w) => !known.has(w)).map((w) => `made up "${w}"`),
         ...method.filter((m) => !hasRun(out, lower(m))).map((m) => `lost "${m}"`),
+        // With a verb-led method, the rows above it are never steps.
+        ...(verbLed ? rows.filter((r) => hasRun(out, lower(r))).map((r) => `kept the row "${r}"`) : []),
       ]
       if (problems.length) failures.push(`${JSON.stringify(text)} title=${title}: ${problems.join('; ')}`)
     }

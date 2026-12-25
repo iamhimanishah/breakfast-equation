@@ -82,7 +82,7 @@ function normalizeText(raw: string): string {
 }
 
 /** Reads a unit at the start of `rest`, if one is there. */
-function readUnit(rest: string): { unit: string; rest: string } | undefined {
+export function readUnit(rest: string): { unit: string; rest: string } | undefined {
   // Single-letter T and t are case-sensitive cookbook shorthands.
   const short = /^([Tt])(?=\s|\.|$)\.?\s*/.exec(rest)
   if (short) return { unit: short[1] === 'T' ? 'tbsp' : 'tsp', rest: rest.slice(short[0].length) }
