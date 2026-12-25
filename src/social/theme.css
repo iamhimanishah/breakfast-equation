@@ -1190,10 +1190,12 @@
   margin-top: 8px;
 }
 
-/* Off while the AI is asked, or its button while a step is being edited. */
+/* Off while the AI is asked, its button while a step is being edited, and Back and Start over while the recipe is sent. */
 .social-app .step-set:disabled .btn,
 .social-app .step-set:disabled .link-btn,
-.social-app .ai-offer .btn[aria-disabled='true'] {
+.social-app .ai-offer .btn[aria-disabled='true'],
+.social-app .send-actions .btn-secondary[aria-disabled='true'],
+.social-app .send-bar .send-reset[aria-disabled='true'] {
   background: transparent;
   color: var(--neutral-600);
   cursor: not-allowed;
@@ -1373,9 +1375,127 @@
   color: var(--neutral-600);
 }
 
+/* Send, stage 4: the friends to pick, and the confirmation after it */
+.social-app .chips-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.social-app .chips-head .send-hint {
+  margin: 0;
+}
+
+/* Its 44px reach over the gaps above and below, so the row is as tall as the text. */
+.social-app .chips-head .btn {
+  flex: none;
+  margin: -13px 0;
+}
+
+.social-app .chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.social-app .chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 1.5px solid var(--neutral-200);
+  border-radius: 16px;
+  background: var(--neutral-0);
+  color: var(--neutral-800);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.social-app .chip:hover {
+  border-color: var(--blue-100);
+}
+
+.social-app .chip-on,
+.social-app .chip-on:hover {
+  border-color: var(--blue-600);
+  background: var(--blue-50);
+}
+
+.social-app .chip[aria-disabled='true'] {
+  color: var(--neutral-600);
+  cursor: not-allowed;
+}
+
+.social-app .chip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The prototype's ring is paler; this gray keeps 3:1. */
+.social-app .check {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  box-sizing: border-box;
+  margin-left: auto;
+  border: 1.5px solid var(--neutral-600);
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: transparent;
+}
+
+.social-app .chip-on .check {
+  border-color: var(--blue-600);
+  background: var(--blue-600);
+  color: var(--neutral-0);
+}
+
+.social-app .sent {
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.social-app .sent-title {
+  margin: 0;
+  font-weight: 800;
+  font-size: 28px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Focused by script once it is sent. Not a control. */
+.social-app .sent-title:focus {
+  outline: none;
+}
+
+.social-app .sent p {
+  margin: 0;
+  font-size: 16px;
+  color: var(--neutral-600);
+}
+
+.social-app .sent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
 /* A narrow screen shows the name of the current stage only; the others stay for screen readers.
    An ingredient takes two lines: name and Remove, then quantity and unit. A step's figure sits
-   above its text, and the reason Next is blocked above the buttons. */
+   above its text, and the reason Next or Send is blocked above the buttons. Friends are in one column. */
 @media (max-width: 639px) {
   .social-app .stepper {
     gap: 12px;
@@ -1426,6 +1546,14 @@
   .social-app .send-why:not(:empty) {
     order: -1;
     flex-basis: 100%;
+  }
+
+  .social-app .chips {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .social-app .sent {
+    padding: 24px;
   }
 }
 

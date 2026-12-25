@@ -33,7 +33,7 @@ export const SERVE = step('s3', 'Serve', { action: 'serve' })
 export function open(steps: StepRow[] = [WHISK, FRY, SERVE], over: Partial<Draft> = {}) {
   const { title = 'Eggs', text = TEXT } = over
   const from = { text, title }
-  const draft: Draft = { stage: 3, title, text, ingredients: ingredientRows(text, title), ingFrom: from, steps, stepsFrom: from, recipients: [], ...over }
+  const draft: Draft = { stage: 3, title, text, ingredients: ingredientRows(text, title), ingFrom: from, steps, stepsFrom: from, recipients: [], sendId: null, ...over }
   localStorage.setItem(KEY, JSON.stringify({ v: 1, ...draft }))
   return render(page())
 }
@@ -53,6 +53,16 @@ export function saved(): StepRow[] {
   act(() => void window.dispatchEvent(new Event('pagehide')))
   return JSON.parse(localStorage.getItem(KEY)!).steps
 }
+
+/** Runs `run` right after the next change of the page is shown, before React has run its effects. */
+export const inTheGap = (run: () => void) =>
+  new Promise<void>((done) => {
+    new MutationObserver((_, observer) => {
+      observer.disconnect()
+      run()
+      done()
+    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
+  })
 
 export const PHOTO = new File(['photo'], 'toast.jpg', { type: 'image/jpeg' })
 export const CLIP = new File(['video'], 'fry.mp4', { type: 'video/mp4' })

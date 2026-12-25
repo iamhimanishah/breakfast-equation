@@ -150,7 +150,7 @@ function StepText({ step: { text, edit }, onChange, onRemove }: Pick<Props, 'ste
   )
 }
 
-/** What a step's file is doing, in words. `lost` is a file from before the page reloaded. */
+/** What a step's file is doing, in words. `lost` is a file that went with a reload, or expired before the send. */
 function statusOf(file: StepMedia | undefined, lost: boolean): string {
   switch (file?.status) {
     case 'preparing':
@@ -162,7 +162,7 @@ function statusOf(file: StepMedia | undefined, lost: boolean): string {
     case 'failed':
       return file.message
     default:
-      return lost ? "Your photo or video wasn't kept after the page reloaded. Add it again." : ''
+      return lost ? "Your photo or video wasn't kept. Add it again." : ''
   }
 }
 

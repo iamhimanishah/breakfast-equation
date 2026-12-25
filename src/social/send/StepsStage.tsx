@@ -11,16 +11,22 @@ import type { Draft, DraftChange, StepRow } from './useDraft.ts'
 const ENOUGH_STEPS = 5
 const EDITING = "Save or cancel the step you're editing."
 
-type Props = { draft: Draft; update(change: DraftChange): void }
+type Props = {
+  draft: Draft
+  update(change: DraftChange): void
+  /** Why the person was sent back here. */
+  notice?: string
+}
 
 /** Stage 3: the steps as cards to change, and the AI's help when there are few. */
-export default function StepsStage({ draft, update }: Props) {
+export default function StepsStage({ draft, update, notice = '' }: Props) {
   const me = useAuth().me!
   const { media, remove, busy } = useStepMedia()
   const { steps } = draft
   const [asking, setAsking] = useState(false)
   // Why the AI didn't help, or why it can't be asked yet.
   const [aiNote, setAiNote] = useState('')
+  const [shownNotice, setShownNotice] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -42,6 +48,9 @@ export default function StepsStage({ draft, update }: Props) {
       here.current = false
     }
   }, [])
+
+  // Put in once its region is on the page, so that it is announced.
+  useEffect(() => queueMicrotask(() => setShownNotice(notice)), [notice])
 
   // A layout effect: a plain one of an earlier render (uploads cause many) could run after a click
   // and use up its focus before the change is on the page.
@@ -121,6 +130,9 @@ export default function StepsStage({ draft, update }: Props) {
         </h2>
         <p>Change any action with its dropdown.</p>
       </div>
+      <p className="friends-error" aria-live="polite">
+        {shownNotice}
+      </p>
       <details className="card recipe-text">
         <summary>Your recipe text</summary>
         <p>{draft.text}</p>

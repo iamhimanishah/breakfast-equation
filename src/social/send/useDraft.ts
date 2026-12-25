@@ -20,6 +20,8 @@ export type Draft = {
   steps: StepRow[]
   stepsFrom: MadeFrom | null
   recipients: string[]
+  /** Made by the first press of Send and kept for a retry, so that the Worker takes both for one send. */
+  sendId: string | null
 }
 
 /** A change to the draft. As a function it builds on the newest draft, where the one last shown may be behind. */
@@ -37,9 +39,16 @@ const freshDraft = (): Draft => ({
   steps: [],
   stepsFrom: null,
   recipients: [],
+  sendId: null,
 })
 
 export const isFresh = (draft: Draft) => JSON.stringify(draft) === JSON.stringify(freshDraft())
+
+/** The recipe in the draft and who gets it. What is typed in an open editor, or in a new step, counts once it is saved. */
+function recipeOf({ title, text, ingredients, steps, recipients }: Draft) {
+  const saved = steps.filter((step) => step.text !== '').map((step) => ({ ...step, edit: null }))
+  return JSON.stringify([title, text, ingredients, saved, recipients])
+}
 
 type Check = (value: unknown) => boolean
 const isString: Check = (v) => typeof v === 'string'
@@ -74,6 +83,7 @@ const isStored = shaped({
   ),
   stepsFrom: isMadeFromOrNull,
   recipients: listOf(isString),
+  sendId: isStringOrNull,
 })
 
 const keyFor = (userId: string) => `be-send-draft:${userId}`
@@ -99,13 +109,20 @@ function save(userId: string, draft: Draft) {
   }
 }
 
+/** Removes the kept draft if it is the one sent under this id, for a send whose page was left before the answer. */
+export function dropSentDraft(userId: string, sendId: string): boolean {
+  if (load(userId).sendId !== sendId) return false
+  save(userId, freshDraft())
+  return true
+}
+
 /** One person's draft while the page holds it. It takes no change once it is closed. */
-function openDraft(userId: string) {
+function openDraft(userId: string, opening: Opening) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let unsaved = false
   const store = {
     userId,
-    draft: load(userId),
+    draft: opening(load(userId)),
     closed: false,
     set(draft: Draft) {
       store.draft = draft
@@ -133,14 +150,17 @@ function openDraft(userId: string) {
   return store
 }
 
+/** How a kept draft is to open, for a page that can't open it as it was. */
+type Opening = (kept: Draft) => Draft
+
 /** One person's unsent recipe, kept on this device. */
-export function useDraft(userId: string) {
-  const [held, setStore] = useState(() => openDraft(userId))
+export function useDraft(userId: string, opening: Opening = (kept) => kept) {
+  const [held, setStore] = useState(() => openDraft(userId, opening))
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   let store = held
   // Another person: their draft, from this render on.
   if (held.userId !== userId) {
-    store = openDraft(userId)
+    store = openDraft(userId, opening)
     setStore(store)
   }
 
@@ -156,7 +176,13 @@ export function useDraft(userId: string) {
   return {
     draft: store.draft,
     update(change: DraftChange) {
-      if (!store.closed) set({ ...store.draft, ...(typeof change === 'function' ? change(store.draft) : change) })
+      if (store.closed) return
+      const before = store.draft
+      const patch = typeof change === 'function' ? change(before) : change
+      const after = { ...before, ...patch }
+      // A changed recipe is another send: under the old id the Worker could drop the change, as it may have that one already.
+      if (before.sendId !== null && !('sendId' in patch) && recipeOf(after) !== recipeOf(before)) after.sendId = null
+      set(after)
     },
     clear() {
       if (store.closed) return

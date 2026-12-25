@@ -8,7 +8,7 @@ import type { Me } from '../api.ts'
 import { AuthContext } from '../auth-context.ts'
 import { AppRoutes } from '../SocialApp.tsx'
 import { EXAMPLE } from './breakdown.ts'
-import { useDraft } from './useDraft.ts'
+import { useDraft, type Draft } from './useDraft.ts'
 
 const ME: Me = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 1, requestCount: 0 }
 const KEY = 'be-send-draft:u1'
@@ -406,7 +406,7 @@ describe('the draft', () => {
 })
 
 describe('useDraft', () => {
-  const FRESH = { stage: 1, title: '', text: '', ingredients: [], ingFrom: null, steps: [], stepsFrom: null, recipients: [] }
+  const FRESH = { stage: 1, title: '', text: '', ingredients: [], ingFrom: null, steps: [], stepsFrom: null, recipients: [], sendId: null }
   const FULL = {
     stage: 4,
     title: 'Eggs',
@@ -416,6 +416,7 @@ describe('useDraft', () => {
     steps: [{ id: 'b', text: 'Fry', action: 'stir', media: true, edit: 'Fry it' }],
     stepsFrom: { text: '2 eggs', title: 'Brunch' },
     recipients: ['f1'],
+    sendId: 'id-1',
   } as const
 
   test('saves 300 ms after the last change', () => {
@@ -471,9 +472,44 @@ describe('useDraft', () => {
     ['a wrong photo mark', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], media: 'x' }] })],
     ['a wrong open edit', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], edit: 3 }] })],
     ['a wrong recipient', JSON.stringify({ v: 1, ...FULL, recipients: [1] })],
+    ['a wrong send id', JSON.stringify({ v: 1, ...FULL, sendId: 1 })],
   ])('starts fresh from %s', (_, raw) => {
     localStorage.setItem(KEY, raw)
     expect(renderHook(() => useDraft('u1')).result.current.draft).toEqual(FRESH)
+  })
+
+  describe('the send id', () => {
+    /** The send id of a draft that has one, after this change. */
+    function after(change: Partial<Draft>) {
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, ...FULL }))
+      const { result } = renderHook(() => useDraft('u1'))
+      act(() => result.current.update(change))
+      return result.current.draft.sendId
+    }
+    const [row] = FULL.ingredients
+    const [fry] = FULL.steps
+
+    test.each<[string, Partial<Draft>]>([
+      ['the title', { title: 'Ham' }],
+      ['the text', { text: '3 eggs' }],
+      ['a row', { ingredients: [{ ...row, qty: '3' }] }],
+      ['the text of a step', { steps: [{ ...fry, text: 'Boil' }] }],
+      ['the action of a step', { steps: [{ ...fry, action: 'flip' }] }],
+      ['the photo of a step', { steps: [{ ...fry, media: false }] }],
+      ['the recipients', { recipients: ['f1', 'f2'] }],
+    ])('goes with a change of %s, since that is another recipe to send', (_what, change) => {
+      expect(after(change)).toBeNull()
+    })
+
+    test.each<[string, Partial<Draft>]>([
+      ['the stage', { stage: 3 }],
+      ['nothing', { title: 'Eggs', steps: [{ ...fry }], recipients: ['f1'] }],
+      ['what is typed in an open editor', { steps: [{ ...fry, edit: null }] }],
+      ['a step that is not saved yet', { steps: [fry, { id: 'c', text: '', action: 'stir', media: false, edit: 'Serve' }] }],
+      ['the recipients by an update that keeps it', { recipients: [], sendId: 'id-1' }],
+    ])('stays with a change of %s', (_what, change) => {
+      expect(after(change)).toBe('id-1')
+    })
   })
 
   test('removes a fresh draft instead of saving it', () => {

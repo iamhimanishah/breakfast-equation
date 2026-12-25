@@ -14,6 +14,7 @@ import {
   FRY,
   heading,
   inCard,
+  inTheGap,
   ME,
   open,
   page,
@@ -423,16 +424,6 @@ describe('a photo or video', () => {
 /** Uploads change the page at any time, so a key or click can come after a change is shown and before
  * React runs its effects. act runs both at once, so these tests do without it. */
 describe('at the moment an upload changes the page', () => {
-  /** Runs `press` in that gap, the next time the page changes. */
-  const inTheGap = (press: () => void) =>
-    new Promise<void>((done) => {
-      new MutationObserver((_, observer) => {
-        observer.disconnect()
-        press()
-        done()
-      }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
-    })
-
   test('a key pressed as it fails is kept', async () => {
     open()
     await press(1, 'Edit')
@@ -508,7 +499,7 @@ describe('photos away from the page', () => {
     expect(uploads[0].signal.aborted).toBe(true)
   })
 
-  const LOST = "Your photo or video wasn't kept after the page reloaded. Add it again."
+  const LOST = "Your photo or video wasn't kept. Add it again."
 
   test('after a reload the card says its photo is gone, until one is added', async () => {
     open([{ ...WHISK, media: true }, FRY])
@@ -625,7 +616,7 @@ describe('the AI offer', () => {
     open([{ ...WHISK, media: true }, FRY])
     await userEvent.click(button('Use AI'))
     await answer(six)
-    expect(status(1)).toMatch(/wasn't kept after the page reloaded/)
+    expect(status(1)).toBe("Your photo or video wasn't kept. Add it again.")
     expect(status(2)).toBe('')
   })
 
