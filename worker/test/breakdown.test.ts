@@ -187,12 +187,15 @@ describe('POST /api/breakdown', () => {
     const res = await call(env)
     expect(res.status).toBe(502)
     expect(await res.json()).toMatchObject({ error: 'ai_unreadable' })
-    // The reply could not be used, so the person gets the use back.
-    expect(await used()).toBe(0)
+    // OpenAI answered and was paid, so the use counts.
+    expect(await used()).toBe(1)
   })
 
-  it('answers 502 ai_failed when OpenAI answers 500, and gives the use back', async () => {
-    fetchMock.mockResolvedValue(openAIReply({}, 500))
+  it.each([
+    ['OpenAI answers 500', () => fetchMock.mockResolvedValue(openAIReply({}, 500))],
+    ['OpenAI is unreachable', () => fetchMock.mockRejectedValue(new TypeError('fetch failed'))],
+  ])('answers 502 ai_failed and gives the use back when %s', async (_, fail) => {
+    fail()
     const { env } = await setup()
     const res = await call(env)
     expect(res.status).toBe(502)
@@ -200,14 +203,13 @@ describe('POST /api/breakdown', () => {
     expect(await used()).toBe(0)
   })
 
-  it('lets a person at 9 still make a 10th breakdown after failed calls', async () => {
+  it('at 9 used, gives the use back when OpenAI fails but not for an unusable reply', async () => {
     await setUsed(9)
     fetchMock.mockResolvedValueOnce(openAIReply({}, 500)).mockResolvedValueOnce(openAIReply({ steps: steps(4) }))
     const { env } = await setup()
     expect((await call(env)).status).toBe(502)
-    expect((await call(env)).status).toBe(502)
     expect(await used()).toBe(9)
-    expect((await call(env)).status).toBe(200)
+    expect((await call(env)).status).toBe(502)
     expect(await used()).toBe(10)
     expect((await call(env)).status).toBe(429)
   })

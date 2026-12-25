@@ -488,7 +488,7 @@ async function devFeedItem(req: Request, env: Env, now: number, cors: Cors): Pro
 /**
  * POST /api/breakdown `{title, text}`: the recipe as AI-written steps. The order of the checks keeps a
  * person at their limit away from the site cap, and counts a use only when OpenAI is about to be called.
- * A failed call or an unusable reply gives the use back.
+ * A failed OpenAI call gives the use back; an unusable reply keeps it.
  */
 async function breakdown(req: Request, env: Env, now: number, cors: Cors, note: Note): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -520,9 +520,11 @@ async function breakdown(req: Request, env: Env, now: number, cors: Cors, note: 
     if (!(e instanceof UnreadableError || e instanceof UpstreamError)) throw e
     // These messages hold an error name, an HTTP status or a fixed phrase: never the recipe or the reply.
     note.why = `${e.name}: ${e.message}`
-    // A failed call costs the person none of their uses.
+    // OpenAI answered and was paid, and the recipe may be written to get such replies: the use counts.
+    if (e instanceof UnreadableError) return json(502, AI_UNREADABLE, cors)
+    // OpenAI failed, so the call costs the person none of their uses.
     await giveBackAiUse(env.DB, user.id, day)
-    return json(502, e instanceof UnreadableError ? AI_UNREADABLE : AI_FAILED, cors)
+    return json(502, AI_FAILED, cors)
   }
 }
 
