@@ -5,7 +5,7 @@ import { siteCap, visitorLimit } from '../caps.ts'
 import { UnreadableError, UpstreamError } from '../errors.ts'
 import { json } from '../http.ts'
 import { callOpenAI } from '../openai.ts'
-import { BREAKDOWN_SCHEMA, breakdownPrompt, checkBreakdown, STEP_ACTIONS } from './breakdown.ts'
+import { BREAKDOWN_SCHEMA, breakdownPrompt, checkBreakdown } from './breakdown.ts'
 import {
   acceptRequest,
   addFeedItem,
@@ -43,17 +43,18 @@ import {
   type Person,
   type User,
 } from './db.ts'
+import { declaredLength, readCapped, readHead, type Reader } from './body.ts'
 import { faceObjectKey, faceVersion, imageType } from './faces.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
-import { MAX_MEDIA_BYTES, mediaKind, type MediaKind, mediaObjectKey, mediaType, SNIFF_BYTES } from './media.ts'
+import { deleteObject, MAX_MEDIA_BYTES, mediaKind, type MediaKind, mediaObjectKey, mediaType, SNIFF_BYTES, storeBody } from './media.ts'
 import { cleanName, HIDDEN_CHARS, looksEmpty, MAX_CHOSEN_NAME } from './names.ts'
+import { MAX_RECIPE_TITLE, MAX_RECIPIENTS, readSend } from './recipe.ts'
 import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
 type GetKeys = () => Promise<JsonWebKey[]>
 type Cors = Record<string, string>
 /** Why a request failed, for its log line. Never holds request data. */
 type Note = { why?: string }
-type Reader = ReadableStreamDefaultReader<Uint8Array>
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1']
 const VITE_ORIGIN = 'http://localhost:5173'
@@ -67,21 +68,10 @@ const MAX_FACE = 262_144
 const MAX_BODY = 32_768
 /** POST /api/recipes: a payload of up to MAX_PAYLOAD plus up to MAX_RECIPIENTS ids. */
 const MAX_SEND_BODY = 65_536
-/** The stored recipe payload, as UTF-8 JSON. */
-const MAX_PAYLOAD = 32_768
 const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
-const MAX_RECIPIENTS = 50
-const MAX_RECIPE_TITLE = 80
 const MAX_RECIPE_TEXT = 4000
-const MAX_STEPS = 8
-const MAX_STEP_TEXT = 200
-const MAX_INGREDIENTS = 40
-const MAX_INGREDIENT_NAME = 80
-/** An ingredient's quantity, or its unit. */
-const MAX_AMOUNT = 20
-const MAX_SERVINGS = 50
 const DAILY_AI_PER_USER = 10
 /** `<createdAt>.<id>`. 15 digits keeps the time a safe integer. */
 const FEED_CURSOR = /^(\d{1,15})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
@@ -364,66 +354,6 @@ async function serveFace(req: Request, env: Env, now: number, userId: string, co
   })
 }
 
-/**
- * Best effort: a leftover object costs storage, not privacy. Logs only `prefix`, the object's folder and
- * owner (`faces/<userId>` or `media/<userId>`), never the key or bytes.
- */
-async function deleteObject(env: Env, key: string, prefix: string): Promise<void> {
-  try {
-    await env.MEDIA.delete(key)
-  } catch (e) {
-    console.error(JSON.stringify({ why: 'R2 delete failed', prefix, error: e instanceof Error ? e.name : 'unknown' }))
-  }
-}
-
-/** The body, or null once it passes `max` bytes. */
-async function readCapped(req: Request, max: number): Promise<Uint8Array | null> {
-  return req.body ? readAll(req.body.getReader(), max) : new Uint8Array()
-}
-
-/**
- * `chunks` and the rest of the stream as one array, or null once it passes `max` bytes. Counts bytes as
- * they stream in and stops reading there, so a missing or wrong Content-Length cannot make the Worker
- * hold more than `max` plus one chunk.
- */
-async function readAll(reader: Reader, max: number, chunks: Uint8Array[] = []): Promise<Uint8Array | null> {
-  let size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > max) {
-      await reader.cancel()
-      return null
-    }
-    chunks.push(value)
-  }
-  return concat(chunks, size)
-}
-
-/** Reads until at least `min` bytes have come or the stream ends, and returns them as one array. */
-async function readHead(reader: Reader, min: number): Promise<Uint8Array> {
-  const chunks: Uint8Array[] = []
-  let size = 0
-  while (size < min) {
-    const { done, value } = await reader.read()
-    if (done) break
-    chunks.push(value)
-    size += value.byteLength
-  }
-  return concat(chunks, size)
-}
-
-function concat(chunks: Uint8Array[], size: number): Uint8Array {
-  const bytes = new Uint8Array(size)
-  let at = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, at)
-    at += chunk.byteLength
-  }
-  return bytes
-}
-
 async function friendsPage(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
@@ -626,74 +556,6 @@ async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Pro
   return json(201, { media: { key: id, type: kind } }, cors)
 }
 
-/** The body passed its cap or its declared length. */
-class TooLarge extends Error {}
-
-/** The Content-Length, or null when it is missing or not a plain number. */
-function declaredLength(req: Request): number | null {
-  const header = req.headers.get('Content-Length')
-  return header !== null && /^\d+$/.test(header) ? Number(header) : null
-}
-
-/**
- * Stores the body in R2, starting with `head`, the bytes already read for the magic-byte check. With a
- * Content-Length the bytes stream straight through, so a 25 MB video is never held in memory: R2 needs a
- * stream of known length, which FixedLengthStream gives, and it errors on more or fewer bytes than that.
- * Without a Content-Length the body is read into memory first, up to `max`. Returns the size stored, or
- * null, with nothing stored, once the body passes `max` or its declared length.
- */
-async function storeBody(
-  env: Env,
-  key: string,
-  contentType: string,
-  reader: Reader,
-  head: Uint8Array,
-  length: number | null,
-  max: number,
-): Promise<number | null> {
-  const options = { httpMetadata: { contentType } }
-  if (length === null) {
-    const bytes = await readAll(reader, max, [head])
-    if (!bytes) return null
-    await env.MEDIA.put(key, bytes, options)
-    return bytes.byteLength
-  }
-  const { readable, writable } = new FixedLengthStream(length)
-  const [put, pumped] = await Promise.allSettled([
-    env.MEDIA.put(key, readable, options).catch((e: unknown) => {
-      // A put that fails before reading would leave the pump waiting for a reader: cancelling the stream stops it.
-      readable.cancel(e).catch(() => {})
-      throw e
-    }),
-    pump(reader, head, writable.getWriter(), length),
-  ])
-  // The pump errors the stream before any byte past `length`, so R2 stores nothing.
-  if (pumped.status === 'rejected' && pumped.reason instanceof TooLarge) return null
-  if (put.status === 'rejected') throw put.reason
-  if (pumped.status === 'rejected') throw pumped.reason
-  return length
-}
-
-/** Writes `head` and then the rest of the body to `writer`, and closes it. Throws TooLarge past `limit` bytes. */
-async function pump(reader: Reader, head: Uint8Array, writer: WritableStreamDefaultWriter<ArrayBufferView>, limit: number): Promise<void> {
-  try {
-    let size = head.byteLength
-    await writer.write(head)
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.byteLength
-      if (size > limit) throw new TooLarge()
-      await writer.write(value)
-    }
-    await writer.close()
-  } catch (e) {
-    // Error both ends: R2 gives up on the object, and the rest of the body is not read.
-    await Promise.allSettled([writer.abort(e), reader.cancel()])
-    throw e
-  }
-}
-
 /** DELETE /api/media/:id: the owner takes back an upload that no recipe uses yet. Anything else is the same 404. */
 async function dropMedia(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -729,62 +591,6 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
 
   await sendRecipe(env.DB, { senderId: user.id, title: send.recipe.title, payload: send.payload, recipientIds: send.recipientIds, mediaKeys: keys }, now)
   return json(201, { sentTo: recipients.map(publicUser) }, cors)
-}
-
-type SentStep = { text: string; action: (typeof STEP_ACTIONS)[number]; media?: { key: string; type: MediaKind } }
-type Ingredient = { name: string; qty: string; unit: string }
-type Send = { recipe: { title: string; steps: SentStep[]; ingredients: Ingredient[]; servings?: number }; payload: string; recipientIds: string[] }
-
-/**
- * The recipe as it will be stored, holding only the checked fields, trimmed, with its payload JSON and who
- * it goes to; or the message naming the first field past a limit. Lengths count UTF-16 units after trimming.
- */
-function readSend(body: Record<string, unknown>): Send | string {
-  const title = trimmed(body.title, 1, MAX_RECIPE_TITLE)
-  if (title === null) return `The title is 1 to ${MAX_RECIPE_TITLE} characters.`
-
-  if (!Array.isArray(body.ingredients) || body.ingredients.length > MAX_INGREDIENTS) return `Ingredients are a list of at most ${MAX_INGREDIENTS} rows.`
-  const ingredients: Ingredient[] = []
-  for (const row of body.ingredients) {
-    const { name, qty, unit } = fields(row)
-    const checked = { name: trimmed(name, 1, MAX_INGREDIENT_NAME), qty: trimmed(qty, 0, MAX_AMOUNT), unit: trimmed(unit, 0, MAX_AMOUNT) }
-    if (checked.name === null || checked.qty === null || checked.unit === null) {
-      return `Each ingredient name is 1 to ${MAX_INGREDIENT_NAME} characters, with a quantity and unit of at most ${MAX_AMOUNT}.`
-    }
-    ingredients.push({ name: checked.name, qty: checked.qty, unit: checked.unit })
-  }
-
-  if (!Array.isArray(body.steps) || body.steps.length < 1 || body.steps.length > MAX_STEPS) return `A recipe has 1 to ${MAX_STEPS} steps.`
-  const steps: SentStep[] = []
-  for (const item of body.steps) {
-    const step = fields(item)
-    const text = trimmed(step.text, 1, MAX_STEP_TEXT)
-    if (text === null) return `Each step is 1 to ${MAX_STEP_TEXT} characters.`
-    const action = STEP_ACTIONS.find((known) => known === step.action)
-    if (!action) return 'Each step needs an action from the list.'
-    if (step.media === undefined || step.media === null) {
-      steps.push({ text, action })
-      continue
-    }
-    const { key, type } = fields(step.media)
-    if (typeof key !== 'string' || (type !== 'image' && type !== 'video')) return "A step's media needs the key of an upload and a type, image or video."
-    steps.push({ text, action, media: { key, type } })
-  }
-
-  const servings = body.servings ?? undefined
-  if (servings !== undefined && (typeof servings !== 'number' || !Number.isInteger(servings) || servings < 1 || servings > MAX_SERVINGS)) {
-    return `Servings is a whole number from 1 to ${MAX_SERVINGS}.`
-  }
-
-  const ids = body.recipientIds
-  if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_RECIPIENTS || !ids.every((id) => typeof id === 'string') || new Set(ids).size !== ids.length) {
-    return `Send to 1 to ${MAX_RECIPIENTS} different friends.`
-  }
-
-  const recipe = { title, steps, ingredients, ...(servings === undefined ? {} : { servings }) }
-  const payload = JSON.stringify(recipe)
-  if (new TextEncoder().encode(payload).byteLength > MAX_PAYLOAD) return `The recipe is over ${MAX_PAYLOAD / 1024} KB.`
-  return { recipe, payload, recipientIds: ids as string[] }
 }
 
 /** An invite as its owner sees it. Never shown to anyone else. */
@@ -826,18 +632,6 @@ async function readBody(req: Request, cors: Cors, max = MAX_BODY): Promise<Recor
 /** A non-blank string up to `max` characters, or null. */
 function text(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : null
-}
-
-/** A string trimmed to `min` to `max` characters, or null. Unlike text(), it measures after trimming. */
-function trimmed(value: unknown, min: number, max: number): string | null {
-  if (typeof value !== 'string') return null
-  const s = value.trim()
-  return s.length >= min && s.length <= max ? s : null
-}
-
-/** A value's fields when it is a plain object, or none. */
-function fields(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
 /** A name the user typed: trimmed, 1 to MAX_CHOSEN_NAME characters, something visible, no hidden characters, or null. */

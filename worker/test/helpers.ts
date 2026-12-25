@@ -1,4 +1,9 @@
+import { expect, vi } from 'vitest'
 import type { Env } from '../src/env.ts'
+import { handleApi } from '../src/social/api.ts'
+import { createUser, type User } from '../src/social/db.ts'
+import { SESSION_COOKIE, startSession } from '../src/social/session.ts'
+import { testD1 } from './d1.ts'
 
 export const PAGES = 'https://iamhimanishah.github.io'
 
@@ -195,3 +200,48 @@ export async function requestFriendship(db: D1Database, from: string, to: string
     .bind(a, b, from, now)
     .run()
 }
+
+export const NOW = 1_800_000_000_000
+export const WORKER = 'https://worker.example'
+export const UNKNOWN_ID = '00000000-0000-0000-0000-000000000000'
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+/** The database, bucket and env of the running test, set by freshApp(). */
+export let db: D1Database
+export let media: ReturnType<typeof fakeR2>
+export let env: Env
+
+/** For beforeEach: an empty database and bucket, and a quiet log. */
+export function freshApp() {
+  db = testD1()
+  media = fakeR2()
+  env = testEnv({ DB: db, MEDIA: media as unknown as Env['MEDIA'] })
+  // Every request writes a log line; keep test output quiet. Tests that read the lines spy again.
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+}
+
+export type Call = { body?: unknown; origin?: string | null; cookie?: string; base?: string }
+
+export function request(method: string, path: string, { body, origin = PAGES, cookie, base = WORKER }: Call = {}): Request {
+  const headers: Record<string, string> = {}
+  if (origin) headers.Origin = origin
+  if (cookie) headers.Cookie = cookie
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  return new Request(`${base}${path}`, { method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
+}
+
+export const call = (method: string, path: string, opts: Call = {}, e: Env = env, getKeys?: () => Promise<JsonWebKey[]>) =>
+  handleApi(request(method, path, opts), e, NOW, getKeys)
+
+export const count = async (table: string) => (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n
+
+export const addUser = (sub: string, name = sub) => createUser(db, { googleSub: sub, email: `${sub}@example.com`, name }, NOW)
+export const cookieFor = async (user: User) => `${SESSION_COOKIE}=${await startSession(db, user.id, NOW)}`
+
+export async function expectNotFound(res: Response) {
+  expect(res.status).toBe(404)
+  expect(await res.json()).toEqual({ error: 'not_found' })
+}
+
+export const ask = (from: User, to: User) => requestFriendship(db, from.id, to.id, NOW)
