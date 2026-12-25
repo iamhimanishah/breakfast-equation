@@ -818,6 +818,15 @@ describe('breakDown on generated pastes', () => {
         ].filter(Boolean)
         if (places.length !== 1) failures.push(`${JSON.stringify(text)}: "${line}" in [${places.join(', ')}]`)
       }
+      // Once more with a typed title that matches nothing: nothing may be hidden behind it.
+      const typed = 'Zzz typed'
+      const typedSteps = texts(text, typed)
+      const typedOut = typedSteps.length === 1 && typedSteps[0] === text.trim() ? [] : lower(typedSteps.join(' '))
+      const typedRows = ingredientLines(text, typed).map((l) => l.raw)
+      for (const line of 'paste' in made ? made.rows : made.listed) {
+        const inStep = typedOut.length > 0 && hasRun(typedOut, lower(line.replace(/^(?:[-•]|\d+[.)]) /, '')))
+        if (!inStep && !typedRows.some((raw) => raw.endsWith(line))) failures.push(`typed ${JSON.stringify(text)}: "${line}" lost`)
+      }
     }
     expect(failures).toEqual([])
   })
@@ -937,4 +946,30 @@ describe('no ingredient becomes the title, no byline becomes an ingredient', () 
       expect(fillTitle('', lines(line, 'Pancakes', '2 eggs'))).toBe('My recipe')
     },
   )
+})
+
+describe('a typed title', () => {
+  const lines = (...l: string[]) => l.join('\n')
+  const names = (text: string, title?: string) => ingredientLines(text, title).map((l) => l.name)
+  const flour = lines('flour', '2 eggs', '1 cup milk', 'Method', 'Whisk.')
+
+  it('does not hide a bare first ingredient', () => {
+    expect(names(flour, titleLine(flour, 'Crepes'))).toEqual(['flour', 'eggs', 'milk'])
+    expect(texts(flour, titleLine(flour, 'Crepes'))).toEqual(['Whisk'])
+  })
+
+  it('leaves the first line as the title when none is typed', () => {
+    expect(fillTitle('', flour)).toBe('flour')
+    expect(names(flour, titleLine(flour, 'flour'))).toEqual(['eggs', 'milk'])
+  })
+
+  it('leaves out a heading that is not the typed title', () => {
+    const text = lines('Pancakes', '2 eggs', '1 cup milk', 'Method', 'Whisk.')
+    expect(names(text, titleLine(text, "Mum's pancakes"))).toEqual(['eggs', 'milk'])
+  })
+
+  it.each(['Makes about 12', 'Yield: about 2'])('makes no row of "%s"', (servings) => {
+    const text = lines(servings, 'Pancakes', '2 eggs', 'Whisk.')
+    expect(names(text, titleLine(text, fillTitle('', text)))).toEqual(['eggs'])
+  })
 })

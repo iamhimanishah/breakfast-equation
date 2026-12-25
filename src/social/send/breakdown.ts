@@ -374,13 +374,16 @@ function merge(parts: string[]): string[] {
 }
 
 /** The ingredient lines of a paste: what parse.ts reads as one, without the recipe's title line,
- * the lines the steps use, "Step N" labels and nameless lines. Above an Ingredients heading only an
+ * the lines the steps use, metadata, "Step N" labels and nameless lines. When the title passed isn't
+ * that line, it stays out only if it starts with a capital or a number, as a heading does. Above an Ingredients heading only an
  * ingredient row counts. With no heading, an instruction or sentence that doesn't start with a
  * number is an intro until the first ingredient row. */
 export function ingredientLines(text: string, title?: string): ParsedLine[] {
   const lines = text.trim().split('\n').map((l) => l.trim())
   const used = new Set(methodLines(lines, title).map((line) => line?.at))
-  const titleAt = recipeTitleIndex(lines)
+  let titleAt = recipeTitleIndex(lines)
+  // Under another title, a lowercase first line ("flour") is more likely an ingredient.
+  if (titleAt >= 0 && titleAt !== titleIndex(lines, title) && !/^[^\p{L}\p{N}]*[\p{Lu}\p{Lt}\p{N}]/u.test(lines[titleAt])) titleAt = -1
   const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
   const recipe = parseRecipe(text)
   // parse.ts takes a first line with no amount as its title. That can be an ingredient here.
@@ -393,6 +396,7 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
     from = at + 1
     if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw) || parsed.name === '') return false
     const line = readLine(parsed.raw, false)
+    if (isMetadata(line.content)) return false
     if (at < headingAt) return isIngredient(line)
     if (headingAt < 0 && !listed) {
       listed = isIngredient(line)
