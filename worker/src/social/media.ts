@@ -2,7 +2,6 @@
 
 import { videoType } from '../../../src/social/send/video-type.ts'
 import type { Env } from '../env.ts'
-import type { Reader } from './body.ts'
 import { imageType } from './faces.ts'
 
 export type MediaKind = 'image' | 'video'
@@ -56,60 +55,51 @@ export async function deleteObject(env: Env, key: string, prefix: string): Promi
   }
 }
 
-/** The body passed its cap or its declared length. */
-class TooLarge extends Error {}
-
 /**
- * Stores the body in R2, starting with `head`, the bytes already read for the magic-byte check. The bytes
+ * Stores the body in R2: `head`, the bytes already read for the magic-byte check, then `rest`. The bytes
  * stream straight through, so a 25 MB video is never held in memory: R2 needs a stream of known length
  * (the Content-Length), which FixedLengthStream gives, and it errors on more or fewer bytes than that.
- * Returns the size stored, or null once the body passes its declared length. A failed upload leaves no object.
+ * Throws when anything fails. A failed upload leaves no object.
  */
 export async function storeBody(
   env: Env,
   key: string,
   contentType: string,
-  reader: Reader,
   head: Uint8Array,
+  rest: ReadableStream<Uint8Array>,
   length: number,
-): Promise<number | null> {
+): Promise<void> {
   const options = { httpMetadata: { contentType } }
   const { readable, writable } = new FixedLengthStream(length)
-  const [put, pumped] = await Promise.allSettled([
+  const [put, piped] = await Promise.allSettled([
     env.MEDIA.put(key, readable, options).catch((e: unknown) => {
-      // A put that fails before reading would leave the pump waiting for a reader: cancelling the stream stops it.
+      // A put that fails before reading would leave the write waiting for a reader: cancelling the stream stops it.
       readable.cancel(e).catch(() => {})
       throw e
     }),
-    pump(reader, head, writable.getWriter(), length),
+    pipe(head, rest, writable),
   ])
-  // R2 can resolve the put before the pump fails. That object would get no row, so no row-based cleanup finds it.
-  if (pumped.status === 'rejected' && put.status === 'fulfilled') await deleteObject(env, key, key.slice(0, key.lastIndexOf('/')))
-  // The pump errors the stream before any byte past `length`, so R2 stores nothing.
-  if (pumped.status === 'rejected' && pumped.reason instanceof TooLarge) return null
+  // R2 can resolve the put before the body fails. That object would get no row, so no row-based cleanup finds it.
+  if (piped.status === 'rejected' && put.status === 'fulfilled') await deleteObject(env, key, key.slice(0, key.lastIndexOf('/')))
   if (put.status === 'rejected') throw put.reason
-  if (pumped.status === 'rejected') throw pumped.reason
-  return length
+  if (piped.status === 'rejected') throw piped.reason
 }
 
-/** Writes `head` and then the rest of the body to `writer`, and closes it. Throws TooLarge past `limit` bytes. */
-async function pump(reader: Reader, head: Uint8Array, writer: WritableStreamDefaultWriter<ArrayBufferView>, limit: number): Promise<void> {
+/**
+ * Writes `head` and then `rest` to `writable`, and closes it. The runtime moves `rest` itself: a loop here
+ * would run for every chunk, and Cloudflare's free plan allows 10 ms of Worker code per request.
+ */
+async function pipe(head: Uint8Array, rest: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array>): Promise<void> {
+  const writer = writable.getWriter()
   try {
-    let size = head.byteLength
     await writer.write(head)
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.byteLength
-      if (size > limit) throw new TooLarge()
-      await writer.write(value)
-    }
-    await writer.close()
   } catch (e) {
-    // Error both ends: R2 gives up on the object, and the rest of the body is not read.
-    await Promise.allSettled([writer.abort(e), reader.cancel()])
+    // pipeTo would cancel the rest of the body, but it hasn't started yet.
+    await rest.cancel(e)
     throw e
   }
+  writer.releaseLock()
+  await rest.pipeTo(writable)
 }
 
 function startsWith(bytes: Uint8Array, prefix: number[]): boolean {

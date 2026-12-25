@@ -195,9 +195,10 @@ describe('POST /api/media', () => {
   })
 
   it.each([
-    ['in later chunks', 50],
-    ['in its first chunk', 150],
-  ])('answers 413 when the body holds more than its Content-Length %s, and writes nothing', async (_where, chunk) => {
+    ['more than its Content-Length, in later chunks', 50, 100],
+    ['more than its Content-Length, in its first chunk', 150, 100],
+    ['less than its Content-Length', 50, 200],
+  ])('stores nothing when the body holds %s', async (_what, chunk, length) => {
     const me = await addUser('g-1')
     const file = fileOf(JPEG, 150)
     const body = new ReadableStream({
@@ -206,8 +207,8 @@ describe('POST /api/media', () => {
         controller.close()
       },
     })
-    const res = await postMedia(await cookieFor(me), body, 'image/jpeg', 100)
-    expect(res.status).toBe(413)
+    const res = await postMedia(await cookieFor(me), body, 'image/jpeg', length)
+    expect(res.status).toBe(500)
     expect(media.objects.size).toBe(0)
     expect(await count('media')).toBe(0)
   })
@@ -260,9 +261,9 @@ describe('POST /api/media', () => {
   })
 
   it.each([
-    ['holds more than its Content-Length', 413, false],
-    ['breaks off', 500, true],
-  ])('leaves no object when the put resolves and then the body %s', async (_why, status, fails) => {
+    ['holds more than its Content-Length', false],
+    ['breaks off', true],
+  ])('leaves no object when the put resolves and then the body %s', async (_why, fails) => {
     const me = await addUser('g-1')
     // Stores and resolves at once, and drains the stream afterwards.
     media.put = async (key, value) => {
@@ -272,7 +273,7 @@ describe('POST /api/media', () => {
     }
     const body = chunked([fileOf(JPEG, 80), new Uint8Array(80)], fails)
     const res = await postMedia(await cookieFor(me), body, 'image/jpeg', fails ? 200 : 100)
-    expect(res.status).toBe(status)
+    expect(res.status).toBe(500)
     expect(media.objects.size).toBe(0)
     expect(await count('media')).toBe(0)
   })
@@ -291,6 +292,24 @@ describe('POST /api/media', () => {
     expect(await res.json()).toEqual({ error: 'server' })
     expect(media.objects.size).toBe(0)
     expect(await count('media')).toBe(0)
+  })
+
+  it.each([
+    ['at once', 0],
+    ['after a part of it', 2],
+  ])('reads no more of the body once R2 fails %s', async (_when, reads) => {
+    const me = await addUser('g-1')
+    media.put = async (_key, value) => {
+      const reader = (value as ReadableStream).getReader()
+      for (let i = 0; i < reads; i++) await reader.read()
+      reader.releaseLock()
+      throw new Error('R2 put failed')
+    }
+    const cancel = vi.fn()
+    const body = new ReadableStream({ pull: (controller) => controller.enqueue(fileOf(JPEG, 80)), cancel })
+    const res = await postMedia(await cookieFor(me), body, 'image/jpeg', MAX_IMAGE)
+    expect(res.status).toBe(500)
+    expect(cancel).toHaveBeenCalledOnce()
   })
 
   it('answers 401 when signed out and writes nothing', async () => {

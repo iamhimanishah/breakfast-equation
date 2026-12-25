@@ -539,21 +539,17 @@ async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Pro
 
   const reader: Reader = req.body.getReader()
   const head = await readHead(reader, SNIFF_BYTES)
-  if (head.byteLength > length) {
-    await reader.cancel()
-    return json(413, MEDIA_TOO_LARGE[kind], cors)
-  }
   if (mediaType(head)?.contentType !== declared) {
     await reader.cancel()
     return json(415, BAD_MEDIA, cors)
   }
+  reader.releaseLock()
 
   const id = crypto.randomUUID()
   const key = mediaObjectKey(user.id, id)
-  const bytes = await storeBody(env, key, declared, reader, head, length)
-  if (bytes === null) return json(413, MEDIA_TOO_LARGE[kind], cors)
+  await storeBody(env, key, declared, head, req.body, length)
   try {
-    await addMedia(env.DB, { key, ownerId: user.id, kind, contentType: declared, bytes }, now)
+    await addMedia(env.DB, { key, ownerId: user.id, kind, contentType: declared, bytes: length }, now)
   } catch (e) {
     await deleteObject(env, key, `media/${user.id}`)
     throw e
