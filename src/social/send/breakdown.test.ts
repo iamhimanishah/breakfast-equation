@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ACTIONS } from '../figure/actions'
+import { fillTitle, titleLine } from './prefill'
 import { actionFor, breakDown, EXAMPLE, ingredientLines, STEP_ACTIONS } from './breakdown'
 
 const texts = (text: string, title?: string) => breakDown(text, title).map((s) => s.text)
@@ -741,7 +742,8 @@ describe('breakDown on generated pastes', () => {
     const started = before.some((l) => METHOD_HEADINGS.includes(l)) || lines[0].verbLed
     // A dish name is the title line when a row or an Ingredients heading comes next.
     const named = dish && top.length === (top.some((l) => METADATA_LINES.includes(l)) ? 2 : 1) && before.length > 0
-    return { text, title, method, rows, verbLed: lines.some((l) => l.verbLed), tail: tail.flat(), started, named }
+    const listed = before.length ? rows : []
+    return { text, title, method, rows, listed, verbLed: lines.some((l) => l.verbLed), tail: tail.flat(), started, named }
   }
 
   function ingredientPaste(g: Gen) {
@@ -754,7 +756,7 @@ describe('breakDown on generated pastes', () => {
     const paste = g.pick(['', ' ', '\n']) + lines.join(g.chance(0.1) ? '\r\n' : '\n') + g.pick(['', '\n', '  \n'])
     // A title line that reads as an instruction stays out of the method only when the title is passed.
     const title = titleLine && (!TITLES.includes(titleLine) || g.chance(0.5)) ? titleLine : undefined
-    return { paste, title }
+    return { paste, title, rows }
   }
 
   it('never loses a method line, adds a word, keeps a row or a notes line, or gives more than 8 steps (500 recipes)', () => {
@@ -792,6 +794,30 @@ describe('breakDown on generated pastes', () => {
       const out = lower(steps.join(' '))
       const both = ingredientLines(text, title).filter((r) => hasRun(out, lower(r.raw)))
       if (both.length) failures.push(`${JSON.stringify(text)} title=${title}: ${both.map((r) => r.raw).join('; ')}`)
+    }
+    expect(failures).toEqual([])
+  })
+
+  it('puts each ingredient line in one place: the rows, a step or the title (1500 pastes)', () => {
+    const g = seeded(SEED + 3)
+    const failures: string[] = []
+    for (let i = 0; i < 1500; i++) {
+      const made = i % 3 === 0 ? ingredientPaste(g) : recipe(g)
+      const text = 'paste' in made ? made.paste : made.text
+      const title = titleLine(text, fillTitle('', text))
+      const steps = texts(text, title)
+      // With no method at all the one step is the whole paste, so only the rows and title count.
+      const out = steps.length === 1 && steps[0] === text.trim() ? [] : lower(steps.join(' '))
+      const found = ingredientLines(text, title).map((l) => l.raw)
+      for (const line of 'paste' in made ? made.rows : made.listed) {
+        const places = [
+          found.some((raw) => raw.endsWith(line)) && 'rows',
+          // A step has no list marker.
+          out.length > 0 && hasRun(out, lower(line.replace(/^(?:[-•]|\d+[.)]) /, ''))) && 'steps',
+          title.endsWith(line) && 'title',
+        ].filter(Boolean)
+        if (places.length !== 1) failures.push(`${JSON.stringify(text)}: "${line}" in [${places.join(', ')}]`)
+      }
     }
     expect(failures).toEqual([])
   })
@@ -875,6 +901,40 @@ describe('ingredientLines under a heading and before one', () => {
       for (const paste of [`${intro}\n2 eggs\nMethod\nStir.`, `Eggs\n${intro}\nIngredients\n2 eggs\nMethod\nStir.`]) {
         expect(names(paste)).toEqual(['eggs'])
       }
+    },
+  )
+})
+
+describe('no ingredient becomes the title, no byline becomes an ingredient', () => {
+  const lines = (...l: string[]) => l.join('\n')
+
+  it.each([
+    [lines('2 eggs, chilled overnight', '1 cup milk', 'Whisk and fry.'), 'My recipe', ['milk'], ['2 eggs, chilled overnight', 'Whisk and fry']],
+    [lines('1 banana.', 'blueberries', '1 cup milk', 'Blend.'), 'My recipe', ['milk'], ['1 banana', 'blueberries', 'Blend']],
+    [lines('Salt.', 'flour', '2 eggs', 'Whisk.'), 'My recipe', ['eggs'], ['Salt', 'flour', 'Whisk']],
+    [lines('The best breakfast ever.', 'Pancakes', '2 eggs', 'Whisk.'), 'Pancakes', ['eggs'], ['The best breakfast ever', 'Whisk']],
+    [lines('my pancakes', '2 eggs', 'Whisk.'), 'my pancakes', ['eggs'], ['Whisk']],
+    [
+      lines('Pancakes', 'From my grandma', 'A quick and easy breakfast.', 'Ingredients', '2 eggs', 'Method', 'Stir.'),
+      'Pancakes', ['eggs'], ['Stir'],
+    ],
+    [lines('Smoothie', 'banana', 'spinach', '1 cup milk', 'Method', 'Blend.'), 'Smoothie', ['banana', 'spinach', 'milk'], ['Blend']],
+    [lines('Great with coffee.', 'salt to taste', '2 eggs', 'Method', 'Fry.'), 'My recipe', ['salt', 'eggs'], ['Fry']],
+  ])('reads %j', (text, title, rows, steps) => {
+    const filled = fillTitle('', text)
+    expect(filled).toBe(title)
+    expect(ingredientLines(text, titleLine(text, filled)).map((l) => l.name)).toEqual(rows)
+    expect(texts(text, titleLine(text, filled))).toEqual(steps)
+  })
+
+  it.each(['30 minute chili', '20-min noodles', '5-minute pancakes'])('takes "%s" as a title', (title) => {
+    expect(fillTitle('', lines(title, '2 eggs', 'Fry.'))).toBe(title)
+  })
+
+  it.each(['2 more minutes on low heat', '½ cup oats soaked overnight', '- 2 eggs, chilled overnight', '1. flour'])(
+    'takes no title from or below "%s"',
+    (line) => {
+      expect(fillTitle('', lines(line, 'Pancakes', '2 eggs'))).toBe('My recipe')
     },
   )
 })

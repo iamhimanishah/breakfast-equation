@@ -102,6 +102,8 @@ const STARTS_WITH_AMOUNT = /^[\d½¼¾⅓⅔⅛]/
 // A line naming a time unit anywhere is never a row ("2 more minutes on low heat"), and below a row
 // or a heading it starts the method. A line naming degrees is never a row either.
 const TIME_WORD = /(?<![a-z])(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|overnight)\b/i
+// A number with a time word straight after it: "20-min noodles".
+const NAMES_A_TIME = /^\d+[\s-]*(?:secs?|seconds?|mins?|minutes?|hrs?|hours?)\b/i
 const DEGREES = /(?<![a-z])degrees?\b/i
 // A period after one of these, or after a word parse.ts reads as a unit ("1 t. vanilla", "1 c.
 // flour"), does not end a sentence.
@@ -261,6 +263,8 @@ function listFollows(lines: string[]): boolean {
  * very first line may open with a cooking verb, when it reads as a name and a list follows. */
 function recipeTitleIndex(lines: string[]): number {
   let first = true
+  // An intro line has been passed over.
+  let passed = false
   for (const [i, text] of lines.entries()) {
     if ([METHOD_HEADING, INGREDIENTS_HEADING, NOTES_HEADING, STEP_LABEL].some((re) => re.test(text))) break
     // Blank lines and dividers.
@@ -269,8 +273,13 @@ function recipeTitleIndex(lines: string[]): number {
     if (isMetadata(line.content)) continue
     if (first && readsAsName(line) && listFollows(lines.slice(i + 1))) return i
     first = false
-    if (line.startsMethod || isIngredient(line)) break
-    if (!line.instruction && !DEGREES.test(line.content)) return i
+    // A number opens an ingredient or a step, unless it names a time: "30 minute chili".
+    const numbered = [text, line.content].some((t) => STARTS_WITH_AMOUNT.test(t) && !NAMES_A_TIME.test(t))
+    if (numbered || line.startsMethod || isIngredient(line)) break
+    // Below an intro, a lowercase line is more likely an ingredient ("flour") than a title.
+    const lowercase = /^[^\p{L}\p{N}]*\p{Ll}/u.test(line.content)
+    if (!line.instruction && !DEGREES.test(line.content) && !(passed && lowercase)) return i
+    passed = true
   }
   return -1
 }
@@ -365,27 +374,30 @@ function merge(parts: string[]): string[] {
 }
 
 /** The ingredient lines of a paste: what parse.ts reads as one, without the recipe's title line,
- * the lines the steps use, "Step N" labels and nameless lines. Above the first row or Ingredients
- * heading, an instruction or sentence that doesn't start with a number is an intro, not a row. */
+ * the lines the steps use, "Step N" labels and nameless lines. Above an Ingredients heading only an
+ * ingredient row counts. With no heading, an instruction or sentence that doesn't start with a
+ * number is an intro until the first ingredient row. */
 export function ingredientLines(text: string, title?: string): ParsedLine[] {
   const lines = text.trim().split('\n').map((l) => l.trim())
   const used = new Set(methodLines(lines, title).map((line) => line?.at))
   const titleAt = recipeTitleIndex(lines)
   const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
   const recipe = parseRecipe(text)
-  // parse.ts takes its title by place, so a later line with the same words is still to be found.
-  let from = recipe.title === undefined ? 0 : lines.indexOf(recipe.title) + 1
+  // parse.ts takes a first line with no amount as its title. That can be an ingredient here.
+  const parsedLines = recipe.title !== undefined && lines.includes(recipe.title) ? [parseLine(recipe.title), ...recipe.lines] : recipe.lines
+  let from = 0
   let listed = false
-  return recipe.lines.filter((parsed) => {
+  return parsedLines.filter((parsed) => {
     // parse.ts keeps the order of the text, so each line is found after the one before it.
     const at = lines.indexOf(parsed.raw, from)
     from = at + 1
     if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw) || parsed.name === '') return false
-    if (!listed && !(headingAt >= 0 && at > headingAt)) {
-      const { instruction, content } = readLine(parsed.raw, false)
-      if (instruction && !STARTS_WITH_AMOUNT.test(content)) return false
+    const line = readLine(parsed.raw, false)
+    if (at < headingAt) return isIngredient(line)
+    if (headingAt < 0 && !listed) {
+      listed = isIngredient(line)
+      return listed || !line.instruction || STARTS_WITH_AMOUNT.test(line.content)
     }
-    listed = true
     return true
   })
 }

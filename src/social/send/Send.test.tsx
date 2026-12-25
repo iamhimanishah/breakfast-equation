@@ -179,6 +179,13 @@ describe('stage 2', () => {
     expect(region.textContent).toBe('')
   })
 
+  test('says nothing about the limit while the list is short', () => {
+    mount()
+    toIngredients(Array.from({ length: 41 }, (_, i) => `${i + 1} g flour`).join('\n'))
+    fireEvent.click(within(rows()[39]).getByRole('button'))
+    expect(screen.queryByText(/40 ingredients/)).toBeNull()
+  })
+
   test('says nothing about the limit when every ingredient fits', () => {
     mount()
     toIngredients()

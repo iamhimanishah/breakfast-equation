@@ -23,8 +23,8 @@ export default function IngredientsStage({ draft, update }: Props) {
   const full = rows.length >= MAX_ROWS
   const found = useMemo(() => (draft.ingFrom === null ? 0 : countIngredients(draft.ingFrom, draft.title)), [draft.ingFrom, draft.title])
 
-  const limit =
-    found > MAX_ROWS ? `Only the first ${MAX_ROWS} ingredients fit.` : full ? `A recipe can have up to ${MAX_ROWS} ingredients.` : ''
+  // Both say why the list is full: more were found than fit, or no more can be added.
+  const atLimit = found > MAX_ROWS ? `Only the first ${MAX_ROWS} ingredients fit.` : `A recipe can have up to ${MAX_ROWS} ingredients.`
 
   useEffect(() => {
     const target = focusAfter.current
@@ -100,7 +100,7 @@ export default function IngredientsStage({ draft, update }: Props) {
         ))}
       </div>
       <p className="friends-hint" aria-live="polite">
-        {limit}
+        {full && atLimit}
       </p>
       <div>
         <button ref={addButton} type="button" className="btn btn-quiet btn-sm" aria-disabled={full || undefined} onClick={add}>
