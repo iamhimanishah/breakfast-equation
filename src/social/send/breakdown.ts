@@ -106,8 +106,14 @@ const DEGREES = /(?<![a-z])degrees?\b/i
 const ABBREVIATIONS = new Set(
   'approx doz dr e.g env etc fl gal i.e lg med mr mrs ms no pkg pkgs pt pts qt qts sm st tbl tblsp'.split(' '),
 )
-// After a leading number, a cooking verb counts only if it ends the line or one of these follows.
-const AFTER_NUMBER_VERB = /^[\d½¼¾⅓⅔⅛]\S*\s+([a-z]+)(?=[.!?]*$|\s+(?:the|a|an|it|them|into|in|on|over|with|until|to)\b)/i
+// Words that are also measures ("1 roll puff pastry", "1 slice bread"), as is any word parse.ts
+// reads as a unit. After a leading number such a verb counts only before sentence punctuation,
+// at the end of the line, or before one of the words in AFTER_MEASURE.
+const MEASURE_WORDS = new Set(
+  ('roll squeeze drizzle spoon slice splash dash sprinkle scoop dust spray cube wedge sheet knob dollop pinch ' +
+    'stick can bunch clove head sprig piece dab').split(' '),
+)
+const AFTER_MEASURE = /^(?:[.!?]|$|\s+(?:the|a|an|it|them|into|in|on|over|with|until|to)\b)/i
 // Servings, yield and time lines. They aren't instructions. parse.ts's time pattern isn't used
 // here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
@@ -120,10 +126,15 @@ function isMetadata(content: string): boolean {
 
 const isVerb = (word?: string) => COOKING_VERBS.has(word?.toLowerCase() ?? '')
 
-/** Opens with a cooking verb, also right after a number: "1 Slice the onion" or "2 Drain" does,
- * "1 slice bread" and "1 drizzle honey" don't. */
+/** Opens with a cooking verb, also right after a number: "1 Preheat oven to 180C" and "1 Slice the
+ * onion" do, "1 slice bread" and "1 drizzle honey" don't. */
 function opensWithVerb(content: string): boolean {
-  return isVerb(/^[a-z]+/i.exec(content)?.[0]) || isVerb(AFTER_NUMBER_VERB.exec(content)?.[1])
+  if (isVerb(/^[a-z]+/i.exec(content)?.[0])) return true
+  const afterNumber = /^[\d½¼¾⅓⅔⅛]\S*\s+([a-z]+)(.*)/i.exec(content)
+  if (!afterNumber || !isVerb(afterNumber[1])) return false
+  const [, word, rest] = afterNumber
+  const measure = MEASURE_WORDS.has(word.toLowerCase()) || readUnit(word) !== undefined
+  return !measure || AFTER_MEASURE.test(rest)
 }
 
 /** Ends or holds a sentence, as "Boil it." or "Boil it. Drain" do. "1 t. vanilla" and

@@ -418,6 +418,20 @@ describe('breakDown keeps method text', () => {
     },
   )
 
+  it.each([
+    ['1 Preheat oven to 180C\n2 Cook 2 eggs\n3 Serve', ['1 Preheat oven to 180C', '2 Cook 2 eggs', '3 Serve']],
+    ['1 Meanwhile, boil the water\nDrain it.', ['1 Meanwhile, boil the water', 'Drain it']],
+    ['1 Cook 2 eggs\nServe.', ['1 Cook 2 eggs', 'Serve']],
+    ['1 Slice the onion\nFry it.', ['1 Slice the onion', 'Fry it']],
+  ])('needs no "the" after a bare number unless the verb is also a measure: %j', (text, expected) => {
+    expect(texts(text)).toEqual(expected)
+  })
+
+  it('keeps measure-word rows next to a plain row as one step', () => {
+    const paste = '1 roll puff pastry\n1 squeeze lemon juice\n1 drizzle honey\n2 eggs'
+    expect(texts(` ${paste}\n`)).toEqual([paste])
+  })
+
   it('starts the method at a verb-led line, not at an intro sentence', () => {
     expect(texts('An easy make-ahead breakfast.\n2 eggs\n1 cup milk\nWhisk the eggs and milk.\nFry in butter.')).toEqual([
       'An easy make-ahead breakfast',
@@ -465,6 +479,11 @@ describe('breakDown on generated pastes', () => {
     'Marinate', 'Refrigerate', 'Discard', 'Sweeten', 'Thicken', 'Slice', 'Scoop', 'Cream', 'Meanwhile, stir',
   ]
   const OBJECTS = ['the pasta', 'the eggs', 'the water', 'the rice', 'the butter', 'the batter', 'the sauce', 'it', 'a tray']
+  // Terse first lines: a verb that is no measure word needs no "the" after a bare number.
+  const TERSE = [
+    'Preheat oven to 180C', 'Cook 4 eggs', 'Boil water', 'Heat oil in a large pan', 'Mix flour and sugar',
+    'Whisk eggs and milk', 'Season chicken with salt', 'Meanwhile, boil the water',
+  ]
   const TAILS = ['', ' until golden', ' for 5 minutes', ' over medium heat', ' with 2 tbsp of oil', ', then rest it', ' and set aside']
   const TIMINGS = [
     '2 more minutes on low heat', '5 more minutes, then serve', '375F for 12 minutes', '180C for 20 minutes',
@@ -523,15 +542,14 @@ describe('breakDown on generated pastes', () => {
         m,
       ])
     }
-    // After a bare number a verb counts only before the, a, it and the like, so "Meanwhile," lines
-    // keep no number here (a known limit).
-    if (style === 'bare') return method.map((m, i) => (/^meanwhile/i.test(m) ? m : `${i + 1} ${m}`))
+    if (style === 'bare') return method.map((m, i) => `${i + 1} ${m}`)
     if (style === 'lines') return method
     return [method.map((m) => (m.endsWith('.') ? m : `${m}.`)).join(' ')]
   }
 
   function recipe(g: Gen) {
     const lines = Array.from({ length: g.count(1, 15) }, () => methodLine(g))
+    if (g.chance(0.3)) lines[0] = { text: g.pick(TERSE), verbLed: true }
     const method = lines.map((l) => l.text)
     const rows = Array.from({ length: g.count(0, 6) }, () => ingredientRow(g))
     const top = g.chance(0.5) ? [g.pick(TITLES)] : []
