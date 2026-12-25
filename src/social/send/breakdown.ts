@@ -121,6 +121,8 @@ const MEASURE_WORDS = new Set(
     'stick can bunch clove head sprig piece dab').split(' '),
 )
 const AFTER_MEASURE = /^(?:[.!?]|$|\s+(?:the|a|an|it|them|into|in|on|over|with|until|to)\b)/i
+// Here a cooking word names a food or a measure: "Cream cheese", "Cream, to serve", "Squeeze of lemon".
+const NAMES_A_FOOD = /^(?:cream(?:\s+cheese\b|\s*,|$)|[a-z]+\s+of\b)/i
 // Servings, yield and time lines. They aren't instructions. parse.ts's time pattern isn't used
 // here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
@@ -136,15 +138,17 @@ function isMetadata(content: string): boolean {
   return METADATA.test(content) && !/[.!?]\s+\S/.test(content)
 }
 
-const isVerb = (word?: string) => COOKING_VERBS.has(word?.toLowerCase() ?? '')
+/** Its first word is a cooking verb. */
+const isVerbLed = (text: string) =>
+  COOKING_VERBS.has(/^[a-z]+/i.exec(text)?.[0].toLowerCase() ?? '') && !NAMES_A_FOOD.test(text)
 
 /** Opens with a cooking verb, also right after a number: "1 Preheat oven to 180C" and "1 Slice the
  * onion" do, "1 slice bread" and "1 drizzle honey" don't. */
 function opensWithVerb(content: string): boolean {
-  if (isVerb(/^[a-z]+/i.exec(content)?.[0])) return true
-  const afterNumber = /^[\d½¼¾⅓⅔⅛]\S*\s+([a-z]+)(.*)/i.exec(content)
-  if (!afterNumber || !isVerb(afterNumber[1])) return false
-  const [, word, rest] = afterNumber
+  if (isVerbLed(content)) return true
+  const afterNumber = /^[\d½¼¾⅓⅔⅛]\S*\s+(([a-z]+)(.*))/i.exec(content)
+  if (!afterNumber || !isVerbLed(afterNumber[1])) return false
+  const [, , word, rest] = afterNumber
   const measure = MEASURE_WORDS.has(word.toLowerCase()) || readUnit(word) !== undefined
   return !measure || AFTER_MEASURE.test(rest)
 }

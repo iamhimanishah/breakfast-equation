@@ -962,6 +962,38 @@ describe('a Notes or Nutrition heading that parse.ts does not know', () => {
   })
 })
 
+describe('a cooking word that names a food', () => {
+  const names = (text: string) => ingredientLines(text, 'Bagels').map((l) => l.name)
+  const bagels = (line: string) =>
+    ['Bagels', '2 bagels', line, '4 slices smoked salmon', '1 tbsp capers', 'Toast the bagels.', 'Spread the cream cheese.', 'Top with salmon.'].join('\n')
+  const STEPS = ['Toast the bagels', 'Spread the cream cheese', 'Top with salmon']
+
+  // With no amount and no heading it can't be told from a step, but the ingredients below it are kept.
+  it.each(['Cream cheese', 'cream cheese, softened', 'Cream', 'Cream, to serve', 'Cream of tartar', 'Squeeze of lemon', 'Drizzle of honey'])(
+    'starts no method: "%s"',
+    (line) => {
+      expect(names(bagels(line))).toEqual(['bagels', 'smoked salmon', 'capers'])
+      expect(texts(bagels(line), 'Bagels')).toEqual([line, ...STEPS])
+    },
+  )
+
+  it.each([
+    ['200g cream cheese', 'cream cheese'],
+    ['100ml cream', 'cream'],
+    ['100ml cream, to serve', 'cream, to serve'],
+    ['1 squeeze of lemon', 'squeeze of lemon'],
+  ])('is a row after an amount: "%s"', (line, name) => {
+    expect(names(bagels(line))).toEqual(['bagels', name, 'smoked salmon', 'capers'])
+    expect(texts(bagels(line), 'Bagels')).toEqual(STEPS)
+  })
+
+  it.each(['Cream the butter and sugar', 'Cream butter and sugar', '1 Cream the butter and sugar'])('is still a verb in "%s"', (line) => {
+    // No line below the start of the method is a row.
+    expect(names(bagels(line))).toEqual(['bagels'])
+    expect(texts(bagels(line), 'Bagels')).toEqual([line, '4 slices smoked salmon', '1 tbsp capers', ...STEPS])
+  })
+})
+
 describe('no ingredient becomes the title, no byline becomes an ingredient', () => {
   const lines = (...l: string[]) => l.join('\n')
 
