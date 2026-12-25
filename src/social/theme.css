@@ -959,6 +959,187 @@
   text-align: center;
 }
 
+/* Send: the stepper, the stage cards and the ingredient rows */
+.social-app .send-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 16px;
+}
+
+.social-app .stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 24px;
+}
+
+.social-app .stp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap-min);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--neutral-600);
+}
+
+.social-app .stp-num {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--neutral-0);
+  box-shadow: inset 0 0 0 1.5px var(--neutral-200);
+}
+
+.social-app .stp-on {
+  color: var(--blue-800);
+  font-weight: 600;
+}
+
+.social-app .stp-on .stp-num {
+  background: var(--blue-600);
+  color: var(--neutral-0);
+  box-shadow: none;
+}
+
+.social-app .stp-done .stp-num {
+  background: var(--blue-50);
+  color: var(--blue-800);
+  box-shadow: none;
+}
+
+.social-app .send-reset {
+  margin-left: auto;
+}
+
+.social-app .send-card {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.social-app .send-heading {
+  margin: 0;
+  font-weight: 600;
+  font-size: 19px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Focused by script after a stage change. Not a control. */
+.social-app .send-heading:focus {
+  outline: none;
+}
+
+.social-app .send-hint {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--neutral-600);
+}
+
+.social-app .send-text-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap-min);
+}
+
+.social-app .send-text-head .lbl {
+  margin: 0;
+}
+
+.social-app .send-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.social-app .send-actions-end {
+  justify-content: flex-end;
+}
+
+.social-app .ing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.social-app .ing-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px 104px var(--tap-min);
+  grid-template-areas: 'name qty unit remove';
+  align-items: center;
+  gap: 8px;
+}
+
+.social-app .ing-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--neutral-600);
+}
+
+.social-app .ing-name {
+  grid-area: name;
+}
+
+.social-app .ing-qty {
+  grid-area: qty;
+}
+
+.social-app .ing-unit {
+  grid-area: unit;
+}
+
+.social-app .ing-remove {
+  grid-area: remove;
+}
+
+/* A narrow screen shows the name of the current stage only; the others stay for screen readers.
+   An ingredient takes two lines: name and Remove, then quantity and unit. */
+@media (max-width: 639px) {
+  .social-app .stepper {
+    gap: 12px;
+  }
+
+  .social-app .stp:not(.stp-on) .stp-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .social-app .send-card {
+    padding: 16px;
+  }
+
+  .social-app .ing-list {
+    gap: 16px;
+  }
+
+  .social-app .ing-head {
+    display: none;
+  }
+
+  .social-app .ing-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--tap-min);
+    grid-template-areas:
+      'name name remove'
+      'qty unit .';
+  }
+}
+
 /* Phones: a top bar with the logo and Sign out, and the five nav items in a fixed bottom bar */
 @media (max-width: 759px) {
   .social-app .shell {

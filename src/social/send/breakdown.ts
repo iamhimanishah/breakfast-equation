@@ -1,7 +1,7 @@
 // Rules for "Break it down": pasted recipe text to at most 8 steps, each with a figure action.
 // Never makes up a step.
 
-import { parseLine, readUnit } from '../../engine/parse'
+import { parseLine, parseRecipe, readUnit, type ParsedLine } from '../../engine/parse'
 import { ACTIONS, type Action } from '../figure/actions'
 
 export type StepAction = Exclude<Action, 'wave'>
@@ -221,13 +221,18 @@ function unwrap(lines: (Line | null)[]): string[] {
   return out
 }
 
+/** Where the title line is in the text, or -1. */
+function titleIndex(lines: string[], title?: string): number {
+  const titled = title?.trim().toLowerCase()
+  return titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
+}
+
 /** The method lines in order, with null for a gap. With a method heading, the lines under every
  * method heading. Without one, every line that isn't an ingredient row, and none at all if no
  * line reads as an instruction. Metadata, "Step N" lines, Notes, Tips and Nutrition headings, and
  * a title line that isn't an instruction are left out. */
-function methodLines(lines: string[], title?: string): (Line | null)[] {
-  const titled = title?.trim().toLowerCase()
-  const titleAt = titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
+function methodLines(lines: string[], title?: string): ((Line & { at: number }) | null)[] {
+  const titleAt = titleIndex(lines, title)
   const headed = lines.some((l) => METHOD_HEADING.test(l))
   // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
   // rows are left out. method: every line counts. notes: under a Notes, Tips or Nutrition heading
@@ -237,7 +242,7 @@ function methodLines(lines: string[], title?: string): (Line | null)[] {
   let hasMethod = headed
   // A row or a heading has been seen, so the intro is over.
   let pastIntro = false
-  const out: (Line | null)[] = []
+  const out: ((Line & { at: number }) | null)[] = []
   for (const [i, text] of lines.entries()) {
     // Once the method has started, a Notes heading ends it. Before that only the heading line is
     // left out, so no method line can be lost to it.
@@ -264,7 +269,7 @@ function methodLines(lines: string[], title?: string): (Line | null)[] {
     // That block also ends at the first line that can't be a row.
     if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
-    out.push(kept ? line : null)
+    out.push(kept ? { ...line, at: i } : null)
     // Any instruction makes a method. Only an opening verb, "Step N" or a time word past the intro
     // starts it, so no later line is a row: an intro sentence ("An easy breakfast.", "Quick 5-minute
     // pancakes.") doesn't. Nor does a title.
@@ -301,6 +306,22 @@ function merge(parts: string[]): string[] {
     out.splice(best, 2, `${out[best]}; ${out[best + 1]}`)
   }
   return out
+}
+
+/** The ingredient lines of a paste: what parse.ts reads as one, without the title line, the lines
+ * the steps use, "Step N" labels, and lines with no amount that read as an instruction. */
+export function ingredientLines(text: string, title?: string): ParsedLine[] {
+  const lines = text.trim().split('\n').map((l) => l.trim())
+  const used = new Set(methodLines(lines, title).map((line) => line?.at))
+  const titleAt = titleIndex(lines, title)
+  let from = 0
+  return parseRecipe(text).lines.filter((parsed) => {
+    // parse.ts keeps the order of the text, so each line is found after the one before it.
+    const at = lines.indexOf(parsed.raw, from)
+    from = at + 1
+    if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw)) return false
+    return parsed.name !== '' && (parsed.amount !== undefined || !readLine(parsed.raw, false).instruction)
+  })
 }
 
 export function breakDown(text: string, title?: string): DraftStep[] {

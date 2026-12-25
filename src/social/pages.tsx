@@ -5,7 +5,7 @@ import FaceStep from './face/FaceStep.tsx'
 import Figure from './figure/Figure.tsx'
 import { checkName } from './name.ts'
 
-// Inbox and Send are empty states until S5 and S6 fill them.
+// Inbox is an empty state until S6 fills it.
 
 function Page({ title, lede, children }: { title: string; lede: ReactNode; children: ReactNode }) {
   return (
@@ -23,16 +23,6 @@ export function Inbox() {
       <div className="card empty">
         <h2 className="empty-title">All caught up</h2>
         <p>No recipes waiting.</p>
-      </div>
-    </Page>
-  )
-}
-
-export function Send() {
-  return (
-    <Page title="Send a recipe" lede="Your chef acts out each step. Friends get one watch.">
-      <div className="card empty">
-        <p>Coming soon.</p>
       </div>
     </Page>
   )

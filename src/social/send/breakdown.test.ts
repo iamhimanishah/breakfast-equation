@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ACTIONS } from '../figure/actions'
-import { actionFor, breakDown, EXAMPLE, STEP_ACTIONS } from './breakdown'
+import { actionFor, breakDown, EXAMPLE, ingredientLines, STEP_ACTIONS } from './breakdown'
 
 const texts = (text: string, title?: string) => breakDown(text, title).map((s) => s.text)
 const words = (s: string) => s.match(/[a-z0-9]+/gi) ?? []
@@ -774,6 +774,21 @@ describe('breakDown on generated pastes', () => {
     expect(failures).toEqual([])
   })
 
+  it('never makes a line both an ingredient row and part of a step (500 recipes)', () => {
+    const g = seeded(SEED + 2)
+    const failures: string[] = []
+    for (let i = 0; i < 500; i++) {
+      const { text, title } = recipe(g)
+      const steps = texts(text, title)
+      // With no method at all, the one step is the whole paste, rows included.
+      if (steps.length === 1 && steps[0] === text.trim()) continue
+      const out = lower(steps.join(' '))
+      const both = ingredientLines(text, title).filter((r) => hasRun(out, lower(r.raw)))
+      if (both.length) failures.push(`${JSON.stringify(text)} title=${title}: ${both.map((r) => r.raw).join('; ')}`)
+    }
+    expect(failures).toEqual([])
+  })
+
   it('keeps every ingredient-only paste as one step equal to it (200 pastes)', () => {
     const g = seeded(SEED + 1)
     const failures: string[] = []
@@ -785,5 +800,48 @@ describe('breakDown on generated pastes', () => {
       }
     }
     expect(failures).toEqual([])
+  })
+})
+
+describe('ingredientLines', () => {
+  const names = (text: string, title?: string) => ingredientLines(text, title).map((l) => l.name)
+
+  it('gives exactly the six ingredients of the example text', () => {
+    // The trailing space keeps the hand-written shortcut out of it.
+    expect(names(`${EXAMPLE.text} `)).toEqual(EXAMPLE.ingredients.map((i) => i.name))
+  })
+
+  it.each([
+    [
+      'Overnight oats\nServes 2\nIngredients\n1/2 cup oats\n1 cup milk, warm\nsalt to taste\nblueberries\n\nMethod\n1. Stir everything.\n2. Chill overnight.',
+      ['oats', 'milk, warm', 'salt', 'blueberries'],
+    ],
+    ['1 cup flour\n1 egg\nWhisk and fry.\nServe warm.', ['flour', 'egg']],
+    [
+      'My pancakes\n2 eggs\n1 cup milk\nHeat a pan. Pour in the batter and cook for 2 minutes. Serve with maple syrup.',
+      ['eggs', 'milk'],
+    ],
+  ])('takes the lines the steps do not use: %j', (text, expected) => {
+    expect(names(text)).toEqual(expected)
+  })
+
+  it('leaves out an intro sentence that gives no amount', () => {
+    expect(names('My toast\nMy favourite breakfast.\n2 slices bread\nToast the bread.')).toEqual(['bread'])
+  })
+
+  it('leaves out the title line wherever it is', () => {
+    expect(names('Serves 2\nPancakes\n2 eggs\nFry them.', 'pancakes')).toEqual(['eggs'])
+  })
+
+  it('leaves out a title that reads as an instruction, which is a step', () => {
+    expect(names('Toast the bread\n2 slices bread', 'Toast the bread')).toEqual(['bread'])
+  })
+
+  it('leaves out "Step N" labels and divider lines', () => {
+    expect(names('2 eggs\n---\nStep 1\nFry the eggs.')).toEqual(['eggs'])
+  })
+
+  it('keeps a row that is repeated after the method heading once', () => {
+    expect(names('2 eggs\n1 pinch salt\nMethod\n1 pinch salt\nFry.')).toEqual(['eggs', 'salt'])
   })
 })

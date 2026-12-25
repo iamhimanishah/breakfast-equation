@@ -1,0 +1,368 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Me } from '../api.ts'
+import { AuthContext } from '../auth-context.ts'
+import { AppRoutes } from '../SocialApp.tsx'
+import { EXAMPLE } from './breakdown.ts'
+import { useDraft } from './useDraft.ts'
+
+const ME: Me = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 1, requestCount: 0 }
+const KEY = 'be-send-draft:u1'
+
+function mount(id = 'u1') {
+  return render(
+    <StrictMode>
+      <AuthContext
+        value={{ status: 'signed_in', me: { ...ME, id }, error: null, retry: vi.fn(), signedIn: vi.fn(), setMe: vi.fn(), signOut: vi.fn() }}
+      >
+        <MemoryRouter initialEntries={['/send']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthContext>
+    </StrictMode>,
+  )
+}
+
+const button = (name: string) => screen.getByRole('button', { name })
+const absent = (name: string) => screen.queryByRole('button', { name }) === null
+const titleField = () => screen.getByLabelText('Recipe title') as HTMLInputElement
+const textField = () => screen.getByLabelText('Recipe') as HTMLTextAreaElement
+const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
+const heading = (name: string) => screen.getByRole('heading', { level: 2, name })
+const rows = () => screen.queryAllByRole('group', { name: /^Ingredient \d+$/ })
+const value = (row: HTMLElement, name: string) => (within(row).getByLabelText(name) as HTMLInputElement).value
+const names = () => rows().map((row) => value(row, 'Name'))
+const next = () => fireEvent.click(button('Next: ingredients'))
+const stored = () => JSON.parse(localStorage.getItem(KEY) ?? 'null')
+
+function toIngredients(text = '2 eggs\n1 cup milk\nWhisk the eggs.', title = 'Eggs') {
+  type(titleField(), title)
+  type(textField(), text)
+  next()
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    if (!this.open) return
+    this.open = false
+    this.dispatchEvent(new Event('close'))
+  }
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('stage 1', () => {
+  test('shows the four stages with the current one marked', () => {
+    mount()
+    expect(screen.getByRole('heading', { level: 1, name: 'Send a recipe' })).toBeTruthy()
+    const items = within(screen.getByRole('list', { name: 'Progress' })).getAllByRole('listitem')
+    expect(items.map((li) => li.textContent)).toEqual(['1Recipe', '2Ingredients', '3Steps', '4Send to'])
+    expect(items.map((li) => li.getAttribute('aria-current'))).toEqual(['step', null, null, null])
+    expect(screen.getByText('Step 1 of 4')).toBeTruthy()
+    expect(titleField().placeholder).toBe('What are you making?')
+    expect(titleField().maxLength).toBe(80)
+    expect(textField().placeholder).toBe('Paste a recipe here: ingredients first, then the method.')
+    expect(textField().maxLength).toBe(-1)
+  })
+
+  test('Use example fills both fields, and is gone once there is text', async () => {
+    mount()
+    await userEvent.click(button('Use example'))
+    expect(titleField().value).toBe('Avocado toast')
+    expect(textField().value).toBe(EXAMPLE.text)
+    expect(absent('Use example')).toBe(true)
+    expect(document.activeElement).toBe(textField())
+  })
+
+  test('Next is blocked while the text is blank', () => {
+    mount()
+    type(textField(), '  \n ')
+    expect(button('Next: ingredients').getAttribute('aria-disabled')).toBe('true')
+    next()
+    expect(screen.getByText('Step 1 of 4')).toBeTruthy()
+  })
+
+  test('a text over 4,000 characters says so politely and blocks Next', () => {
+    mount()
+    type(textField(), `  ${'a'.repeat(4000)}  `)
+    expect(screen.queryByText(/Recipes can be up to/)).toBeNull()
+    type(textField(), 'a'.repeat(4312))
+    const message = screen.getByText('Recipes can be up to 4,000 characters. This one is 4,312.')
+    expect(message.getAttribute('aria-live')).toBe('polite')
+    expect(textField().getAttribute('aria-describedby')).toBe(message.id)
+    expect(textField().getAttribute('aria-invalid')).toBe('true')
+    expect(button('Next: ingredients').getAttribute('aria-disabled')).toBe('true')
+    next()
+    expect(screen.getByText('Step 1 of 4')).toBeTruthy()
+  })
+
+  test('Next with an empty title fills it from the first line', () => {
+    mount()
+    type(textField(), 'My pancakes\n2 eggs\n1 cup milk')
+    next()
+    expect(heading('Ingredients for My pancakes')).toBeTruthy()
+    expect(names()).toEqual(['eggs', 'milk'])
+    fireEvent.click(button('Back'))
+    expect(titleField().value).toBe('My pancakes')
+  })
+})
+
+describe('stage 2', () => {
+  test('rows come from the parser and can be edited', () => {
+    mount()
+    toIngredients()
+    expect(screen.getByText('Step 2 of 4')).toBeTruthy()
+    expect(screen.getByText('Fix anything that looks off. Add, remove or change quantities.')).toBeTruthy()
+    expect(rows()).toHaveLength(2)
+    const [eggs, milk] = rows()
+    expect([value(eggs, 'Name'), value(eggs, 'Quantity'), value(eggs, 'Unit')]).toEqual(['eggs', '2', ''])
+    expect([value(milk, 'Name'), value(milk, 'Quantity'), value(milk, 'Unit')]).toEqual(['milk', '1', 'cup'])
+    expect(within(milk).getByLabelText('Name').getAttribute('maxlength')).toBe('80')
+    expect(within(milk).getByLabelText('Quantity').getAttribute('maxlength')).toBe('20')
+    expect(within(milk).getByLabelText('Unit').getAttribute('maxlength')).toBe('20')
+    type(within(milk).getByLabelText('Name'), 'oat milk')
+    type(within(milk).getByLabelText('Quantity'), '1.5')
+    type(within(milk).getByLabelText('Unit'), 'cups')
+    expect([value(milk, 'Name'), value(milk, 'Quantity'), value(milk, 'Unit')]).toEqual(['oat milk', '1.5', 'cups'])
+  })
+
+  test('adding and removing rows moves focus', async () => {
+    mount()
+    toIngredients()
+    await userEvent.click(button('Add ingredient'))
+    expect(rows()).toHaveLength(3)
+    expect(document.activeElement).toBe(within(rows()[2]).getByLabelText('Name'))
+    expect(within(rows()[2]).getByRole('button', { name: 'Remove ingredient 3' })).toBeTruthy()
+    await userEvent.click(button('Remove eggs'))
+    expect(names()).toEqual(['milk', ''])
+    expect(document.activeElement).toBe(button('Remove milk'))
+    await userEvent.click(button('Remove ingredient 2'))
+    expect(document.activeElement).toBe(button('Add ingredient'))
+    await userEvent.click(button('Remove milk'))
+    expect(rows()).toHaveLength(0)
+    expect(document.activeElement).toBe(button('Add ingredient'))
+  })
+
+  test('stops at 40 rows and says when more were found', () => {
+    mount()
+    toIngredients(Array.from({ length: 41 }, (_, i) => `${i + 1} g flour`).join('\n'))
+    expect(rows()).toHaveLength(40)
+    expect(screen.getByText('Only the first 40 ingredients fit.').getAttribute('aria-live')).toBe('polite')
+    expect(button('Add ingredient').getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button('Add ingredient'))
+    expect(rows()).toHaveLength(40)
+  })
+
+  test('says nothing about the limit when every ingredient fits', () => {
+    mount()
+    toIngredients()
+    expect(screen.queryByText('Only the first 40 ingredients fit.')).toBeNull()
+  })
+
+  test('keeps edited rows until the text changes', () => {
+    mount()
+    toIngredients()
+    type(within(rows()[0]).getByLabelText('Name'), 'duck eggs')
+    fireEvent.click(button('Back'))
+    next()
+    expect(names()).toEqual(['duck eggs', 'milk'])
+    fireEvent.click(button('Back'))
+    type(textField(), '3 bananas')
+    next()
+    expect(names()).toEqual(['bananas'])
+  })
+
+  test('changing stage moves focus to the new heading', () => {
+    mount()
+    toIngredients()
+    expect(document.activeElement).toBe(heading('Ingredients for Eggs'))
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(heading('Recipe'))
+    next()
+    fireEvent.click(button('Break it down'))
+    expect(document.activeElement).toBe(heading('Your 1 step'))
+  })
+
+  test('Break it down makes the steps once for a text', () => {
+    mount()
+    toIngredients('My pancakes\n2 eggs\nWhisk the eggs.\nFry them.', '')
+    fireEvent.click(button('Break it down'))
+    expect(heading('Your 2 steps')).toBeTruthy()
+    expect(screen.getByText('Step 3 of 4')).toBeTruthy()
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    const first = stored().steps
+    expect(first.map((s: { text: string }) => s.text)).toEqual(['Whisk the eggs', 'Fry them'])
+    expect(stored().stepsFrom).toBe(stored().text)
+    fireEvent.click(button('Back'))
+    expect(heading('Ingredients for My pancakes')).toBeTruthy()
+    fireEvent.click(button('Break it down'))
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    expect(stored().steps).toEqual(first)
+    fireEvent.click(button('Back'))
+    fireEvent.click(button('Back'))
+    type(textField(), 'Toast the bread.')
+    next()
+    fireEvent.click(button('Break it down'))
+    expect(heading('Your 1 step')).toBeTruthy()
+  })
+})
+
+describe('the draft', () => {
+  test('is restored after the page is left and opened again', () => {
+    const page = mount()
+    toIngredients()
+    type(within(rows()[0]).getByLabelText('Name'), 'duck eggs')
+    page.unmount()
+    mount()
+    expect(heading('Ingredients for Eggs')).toBeTruthy()
+    expect(names()).toEqual(['duck eggs', 'milk'])
+    // Restoring is not a change of stage, so focus stays where the page put it.
+    expect(document.activeElement).not.toBe(heading('Ingredients for Eggs'))
+  })
+
+  test('is not shown to another person', () => {
+    const page = mount()
+    type(titleField(), 'Secret eggs')
+    page.unmount()
+    mount('u2')
+    expect(titleField().value).toBe('')
+    expect(localStorage.getItem('be-send-draft:u2')).toBeNull()
+  })
+
+  test('Start over clears it after confirming', async () => {
+    mount()
+    expect(absent('Start over')).toBe(true)
+    toIngredients()
+    await userEvent.click(button('Start over'))
+    const dialog = screen.getByRole('dialog', { name: 'Start over?' })
+    expect(within(dialog).getByText('This clears the recipe on this page.')).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep it' }))
+    expect(names()).toEqual(['eggs', 'milk'])
+    expect(document.activeElement).toBe(button('Start over'))
+    await userEvent.click(button('Start over'))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start over' }))
+    expect(titleField().value).toBe('')
+    expect(textField().value).toBe('')
+    expect(document.activeElement).toBe(titleField())
+    expect(absent('Start over')).toBe(true)
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  test('a throwing localStorage does not break the page', () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error('denied')
+      })
+    }
+    const page = mount()
+    toIngredients()
+    expect(names()).toEqual(['eggs', 'milk'])
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    page.unmount()
+  })
+})
+
+describe('useDraft', () => {
+  const FRESH = { stage: 1, title: '', text: '', ingredients: [], ingFrom: null, steps: [], stepsFrom: null, recipients: [] }
+  const FULL = {
+    stage: 4,
+    title: 'Eggs',
+    text: '2 eggs',
+    ingredients: [{ id: 'a', name: 'eggs', qty: '2', unit: '' }],
+    ingFrom: '2 eggs',
+    steps: [{ id: 'b', text: 'Fry', action: 'stir' }],
+    stepsFrom: '2 eggs',
+    recipients: ['f1'],
+  } as const
+
+  test('saves 300 ms after the last change', () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useDraft('u1'))
+    act(() => result.current.update({ title: 'E' }))
+    act(() => void vi.advanceTimersByTime(299))
+    act(() => result.current.update({ title: 'Eggs' }))
+    act(() => void vi.advanceTimersByTime(299))
+    expect(localStorage.getItem(KEY)).toBeNull()
+    act(() => void vi.advanceTimersByTime(1))
+    expect(stored()).toEqual({ v: 1, ...FRESH, title: 'Eggs' })
+  })
+
+  test.each(['pagehide', 'unmount'])('saves at once on %s', (how) => {
+    const { result, unmount } = renderHook(() => useDraft('u1'))
+    act(() => result.current.update({ title: 'Eggs' }))
+    if (how === 'unmount') unmount()
+    else act(() => void window.dispatchEvent(new Event('pagehide')))
+    expect(stored().title).toBe('Eggs')
+  })
+
+  test('reads back a whole draft', () => {
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, ...FULL }))
+    expect(renderHook(() => useDraft('u1')).result.current.draft).toEqual(FULL)
+  })
+
+  test.each([
+    ['broken JSON', '{'],
+    ['null', 'null'],
+    ['another version', JSON.stringify({ v: 2, ...FULL })],
+    ['a missing field', JSON.stringify({ v: 1, ...FULL, recipients: undefined })],
+    ['an extra field', JSON.stringify({ v: 1, ...FULL, photo: 'x' })],
+    ['a stage out of range', JSON.stringify({ v: 1, ...FULL, stage: 5 })],
+    ['a wrong title', JSON.stringify({ v: 1, ...FULL, title: 3 })],
+    ['a wrong ingFrom', JSON.stringify({ v: 1, ...FULL, ingFrom: 3 })],
+    ['a wrong row', JSON.stringify({ v: 1, ...FULL, ingredients: [{ id: 'a', name: 'eggs', qty: 2, unit: '' }] })],
+    ['a row that is no object', JSON.stringify({ v: 1, ...FULL, ingredients: [null] })],
+    ['an unknown action', JSON.stringify({ v: 1, ...FULL, steps: [{ id: 'b', text: 'Fry', action: 'wave' }] })],
+    ['a wrong recipient', JSON.stringify({ v: 1, ...FULL, recipients: [1] })],
+  ])('starts fresh from %s', (_, raw) => {
+    localStorage.setItem(KEY, raw)
+    expect(renderHook(() => useDraft('u1')).result.current.draft).toEqual(FRESH)
+  })
+
+  test('removes a fresh draft instead of saving it', () => {
+    const { result, unmount } = renderHook(() => useDraft('u1'))
+    act(() => result.current.update({ title: 'Eggs' }))
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    act(() => result.current.update({ title: '' }))
+    unmount()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  test('clear removes the draft, with no late save', () => {
+    vi.useFakeTimers()
+    const { result, unmount } = renderHook(() => useDraft('u1'))
+    act(() => result.current.update({ title: 'Eggs' }))
+    act(() => void vi.advanceTimersByTime(300))
+    act(() => result.current.update({ title: 'Ham' }))
+    act(() => result.current.clear())
+    expect(result.current.draft).toEqual(FRESH)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    act(() => void vi.advanceTimersByTime(300))
+    unmount()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  test('a changed user gets their own draft, and no draft crosses over', () => {
+    localStorage.setItem('be-send-draft:u2', JSON.stringify({ v: 1, ...FRESH, title: 'Theirs' }))
+    const { result, rerender, unmount } = renderHook(({ id }) => useDraft(id), { initialProps: { id: 'u1' } })
+    act(() => result.current.update({ title: 'Mine' }))
+    rerender({ id: 'u2' })
+    expect(result.current.draft.title).toBe('Theirs')
+    expect(stored().title).toBe('Mine')
+    act(() => result.current.update({ text: 'x' }))
+    unmount()
+    expect(stored()).toEqual({ v: 1, ...FRESH, title: 'Mine' })
+    expect(JSON.parse(localStorage.getItem('be-send-draft:u2')!)).toEqual({ v: 1, ...FRESH, title: 'Theirs', text: 'x' })
+  })
+})
