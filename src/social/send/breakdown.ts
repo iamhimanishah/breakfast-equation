@@ -11,9 +11,7 @@ export type DraftStep = { text: string; action: StepAction }
 const MAX_STEPS = 8
 const MAX_CHARS = 200
 
-// The prototype's keyword map. A first word (after any list marker) on it wins: "Spread the
-// avocado on the toast" is spread, "Toast the bread" toast. Otherwise the first match in the
-// sentence wins, so the order matters.
+// The prototype's keyword map. The first match wins, so the order matters.
 //   serve     serve, plate, enjoy
 //   crack     crack...
 //   whisk     whisk, beat
@@ -25,7 +23,7 @@ const MAX_CHARS = 200
 //   stir      stir, mix, combine, simmer, cook
 //   sprinkle  sprinkle, season, top, garnish, add
 //   chop      chop, cut, slice, dice, halve, mince, peel
-//   crack     egg... (no verb, so never a winning first word)
+//   crack     egg...
 //   stir      anything else
 const KEYWORDS: [RegExp, StepAction][] = [
   [/\b(serve|plate|enjoy)\b/i, 'serve'],
@@ -39,13 +37,11 @@ const KEYWORDS: [RegExp, StepAction][] = [
   [/\b(stir|mix|combine|simmer|cook)\b/i, 'stir'],
   [/\b(sprinkle|season|top|garnish|add)\b/i, 'sprinkle'],
   [/\b(chop|cut|slice|dice|halve|mince|peel)\b/i, 'chop'],
+  [/\begg/i, 'crack'],
 ]
-const EGG = /\begg/i
 
 export function actionFor(text: string): StepAction {
-  const verb = (s: string) => KEYWORDS.find(([re]) => re.test(s))?.[1]
-  const first = /^\p{L}+/u.exec(text.replace(MARKER, ''))?.[0] ?? ''
-  return verb(first) ?? verb(text) ?? (EGG.test(text) ? 'crack' : 'stir')
+  return KEYWORDS.find(([re]) => re.test(text))?.[1] ?? 'stir'
 }
 
 const EXAMPLE_TEXT = [
@@ -83,6 +79,8 @@ export const EXAMPLE = {
 
 const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*:?$/i
 const INGREDIENTS_HEADING = /^ingredients\s*:?$/i
+// Recipe cards put these after the method. parse.ts reads them as headings too.
+const NOTES_HEADING = /^(?:notes|tips|nutrition)\s*:?$/i
 // A line opening with one of these is an instruction. Separate from the action keywords, which
 // include food words. "meanwhile" is no verb, but it opens a method line all the same.
 const COOKING_VERBS = new Set(
@@ -225,21 +223,28 @@ function unwrap(lines: (Line | null)[]): string[] {
 
 /** The method lines in order, with null for a gap. With a method heading, the lines under every
  * method heading. Without one, every line that isn't an ingredient row, and none at all if no
- * line reads as an instruction. Metadata, "Step N" lines and a title line that isn't an
- * instruction are left out. */
+ * line reads as an instruction. Metadata, "Step N" lines, Notes, Tips and Nutrition headings, and
+ * a title line that isn't an instruction are left out. */
 function methodLines(lines: string[], title?: string): (Line | null)[] {
   const titled = title?.trim().toLowerCase()
   const titleAt = titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
   const headed = lines.some((l) => METHOD_HEADING.test(l))
   // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
-  // rows are left out. method: every line counts.
-  let section: 'intro' | 'ingredients' | 'free' | 'method' = headed ? 'intro' : 'free'
+  // rows are left out. method: every line counts. notes: under a Notes, Tips or Nutrition heading
+  // that ended the method, left out until the next method or Ingredients heading.
+  let section: 'intro' | 'ingredients' | 'free' | 'method' | 'notes' = headed ? 'intro' : 'free'
   let stepAbove = false
   let hasMethod = headed
   // A row or a heading has been seen, so the intro is over.
   let pastIntro = false
   const out: (Line | null)[] = []
   for (const [i, text] of lines.entries()) {
+    // Once the method has started, a Notes heading ends it. Before that only the heading line is
+    // left out, so no method line can be lost to it.
+    if (NOTES_HEADING.test(text)) {
+      if (section === 'method') section = 'notes'
+      continue
+    }
     if (!text || METHOD_HEADING.test(text) || INGREDIENTS_HEADING.test(text)) {
       if (text) section = METHOD_HEADING.test(text) ? 'method' : 'ingredients'
       // Without a method heading, a blank line ends an Ingredients block.
