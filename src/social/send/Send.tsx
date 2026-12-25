@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from 'react'
-import { faceUrl } from '../api.ts'
 import { useAuth } from '../auth-context.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
 import FriendsStage from './FriendsStage.tsx'
@@ -92,8 +91,9 @@ export default function Send() {
       <div ref={stageBox}>
         {sent ? (
           <Sent
+            me={me}
+            recipe={sent.draft}
             to={sent.to}
-            head={me.faceKey ? faceUrl(me.id, me.faceKey) : null}
             onAnother={() => {
               cleared.current = true
               sendAnother()

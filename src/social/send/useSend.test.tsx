@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../api.ts'
@@ -167,6 +167,32 @@ describe('once it is sent', () => {
     // The Worker names those who are friends by then, which can be nobody after a lost answer.
     await sends[0].ok(friends.slice(0, count))
     expect(heading(said)).toBeTruthy()
+  })
+
+  const viewer = () => screen.getByRole('dialog', { name: 'Eggs' })
+  const inViewer = () => within(viewer())
+
+  test('Preview plays what was sent, with its photos, and no more calls', async () => {
+    await toFriendsWithPhoto(2)
+    await userEvent.click(sendButton())
+    await sends[0].ok([ARI])
+    const calls = () => [api.sendRecipe, api.uploadMedia, api.getFriends].map((f) => vi.mocked(f).mock.calls.length)
+    const before = calls()
+    await userEvent.click(button('Preview what they see'))
+    expect(inViewer().getByText('Step 1 of 3')).toBeTruthy()
+    expect(inViewer().getByText('You')).toBeTruthy()
+    expect(inViewer().getByText("Preview. Doesn't use their watch.")).toBeTruthy()
+    expect(inViewer().getByRole('img', { name: 'You, whisk' }).querySelector('img')?.getAttribute('src')).toBe(api.faceUrl('u1', 'k1'))
+    await userEvent.click(inViewer().getByRole('button', { name: 'Next step' }))
+    expect(inViewer().getByRole('heading', { level: 2 }).textContent).toBe('Fry them')
+    expect(inViewer().getByRole('img', { name: 'Photo the sender added for this step' }).getAttribute('src')).toBe('blob:1')
+    await userEvent.click(inViewer().getByRole('button', { name: 'Next step' }))
+    await userEvent.click(inViewer().getByRole('button', { name: 'Close preview' }))
+    expect(screen.queryByRole('dialog', { name: 'Eggs' })).toBeNull()
+    expect(document.activeElement).toBe(button('Preview what they see'))
+    expect(calls()).toEqual(before)
+    // Still there for another look.
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
   })
 
   async function sendPhoto() {

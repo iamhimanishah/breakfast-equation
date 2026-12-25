@@ -1697,6 +1697,334 @@
   }
 }
 
+/* The story viewer: a recipe one step at a time, over the whole screen. Two buttons, back and on,
+   fill it. The content lies over them and lets clicks through, but for the part that scrolls. */
+.social-app .story {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  background: var(--blue-900);
+  color: var(--neutral-0);
+  -webkit-user-select: none;
+  user-select: none;
+  /* Quick taps move on; they don't zoom. */
+  touch-action: manipulation;
+}
+
+.social-app .story-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+}
+
+.social-app .story-zone-back {
+  left: 0;
+  width: 35%;
+  cursor: w-resize;
+}
+
+.social-app .story-zone-next {
+  right: 0;
+  width: 65%;
+  cursor: e-resize;
+}
+
+.social-app .story-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 28px clamp(16px, 4.5vw, 64px) 36px;
+  pointer-events: none;
+}
+
+.social-app .story-segs {
+  display: flex;
+  gap: 6px;
+}
+
+.social-app .seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.28);
+  transition: background-color 0.2s;
+}
+
+.social-app .seg-on {
+  background: var(--neutral-0);
+}
+
+.social-app .story-who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.social-app .story-who .head {
+  background: var(--neutral-0);
+}
+
+.social-app .story-names {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.social-app .story-from {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.social-app .story-title,
+.social-app .story-media figcaption {
+  font-size: 13px;
+  color: var(--blue-100);
+}
+
+.social-app .story-pill {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.social-app .story-close,
+.social-app .story-finish {
+  pointer-events: auto;
+}
+
+.social-app .story-close {
+  color: var(--neutral-0);
+}
+
+.social-app .story-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--neutral-0);
+}
+
+.social-app .story-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+/* Margins, not justify-content, so that the top of a tall step can still be scrolled to. */
+.social-app .story-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(20px, 3.9vw, 56px);
+  width: 100%;
+  margin: auto 0;
+  padding: 16px 0;
+}
+
+.social-app .story-words {
+  flex: 0 1 440px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.social-app .story-count {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--blue-100);
+}
+
+.social-app .story-text {
+  margin: 0;
+  font-size: clamp(28px, 2.8vw, 40px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.social-app .story-pictures {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}
+
+.social-app .story-figure {
+  flex: none;
+  width: min(380px, 30vw);
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 28px;
+  background: var(--neutral-0);
+}
+
+.social-app .story-figure .fig {
+  width: 92%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.social-app .story-media {
+  flex: none;
+  width: min(300px, 22vw);
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.social-app .story-media img,
+.social-app .story-media video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 300 / 380;
+  object-fit: cover;
+  border-radius: 24px;
+}
+
+.social-app .story-media video {
+  background: var(--neutral-900);
+}
+
+.social-app .story-media-failed {
+  font-size: 15px;
+  text-align: center;
+  color: var(--blue-100);
+}
+
+.social-app .story-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 52px;
+}
+
+.social-app .story-hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--blue-100);
+}
+
+.social-app .story-hint-touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .social-app .story-hint-mouse {
+    display: none;
+  }
+
+  .social-app .story-hint-touch {
+    display: block;
+  }
+}
+
+.social-app .story-finish {
+  margin-left: auto;
+  background: var(--neutral-0);
+  color: var(--blue-800);
+}
+
+.social-app .story-finish:hover {
+  background: var(--blue-50);
+}
+
+.social-app .story button:focus-visible,
+.social-app .story-scroll:focus-visible,
+.social-app .story video:focus-visible {
+  outline: 3px solid var(--neutral-0);
+  outline-offset: 2px;
+}
+
+/* At the edges of the screen, so the ring is drawn inside. */
+.social-app .story .story-zone:focus-visible,
+.social-app .story .story-scroll:focus-visible {
+  outline-offset: -6px;
+}
+
+/* A narrow screen: the figure and the media share a row, with the text below. */
+@media (max-width: 639px) {
+  .social-app .story-layer {
+    padding: 12px 16px 16px;
+  }
+
+  .social-app .story-who {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 10px;
+  }
+
+  /* The rest of the first line, so that the pill goes under it and Close stays at its end. */
+  .social-app .story-names {
+    flex-basis: calc(100% - 108px);
+  }
+
+  .social-app .story-pill {
+    order: 1;
+  }
+
+  .social-app .story-stage {
+    flex-direction: column;
+    gap: 14px;
+    padding: 8px 0;
+  }
+
+  .social-app .story-words {
+    order: 1;
+    flex: none;
+    align-self: stretch;
+    gap: 8px;
+  }
+
+  .social-app .story-text {
+    font-size: 22px;
+    line-height: 1.25;
+  }
+
+  .social-app .story-pictures {
+    align-self: stretch;
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* Half the row each, or the figure alone at its largest. */
+  .social-app .story-figure {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 240px;
+    border-radius: 20px;
+  }
+
+  .social-app .story-media {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .social-app .story-media img,
+  .social-app .story-media video {
+    aspect-ratio: 4 / 5;
+    border-radius: 20px;
+  }
+
+}
+
 /* Onboarding: face step (camera, upload crop, preview) and name step */
 .social-app .onboard-page {
   min-height: 100vh;
