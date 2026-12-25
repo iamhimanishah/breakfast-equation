@@ -119,6 +119,9 @@ describe('stage 1', () => {
     expect(names()).toEqual(['eggs', 'milk'])
     fireEvent.click(button('Back'))
     expect(titleField().value).toBe('My pancakes')
+    type(titleField(), '')
+    next()
+    expect(heading('Ingredients for My pancakes')).toBeTruthy()
   })
 })
 
@@ -179,6 +182,17 @@ describe('stage 2', () => {
     expect(region.textContent).toBe('')
   })
 
+  // Under another title the first line is no title line but a 41st ingredient.
+  test('a new title is no reason to say that more were found', () => {
+    mount()
+    toIngredients(`porridge\n${'1 g flour\n'.repeat(40)}\nMethod\nStir.`, '')
+    fireEvent.click(button('Back'))
+    type(titleField(), 'Brunch')
+    next()
+    expect(rows()).toHaveLength(40)
+    expect(screen.queryByText('Only the first 40 ingredients fit.')).toBeNull()
+  })
+
   test('says nothing about the limit while the list is short', () => {
     mount()
     toIngredients(Array.from({ length: 41 }, (_, i) => `${i + 1} g flour`).join('\n'))
@@ -212,7 +226,7 @@ describe('stage 2', () => {
     act(() => void window.dispatchEvent(new Event('pagehide')))
     const first = stored().steps
     expect(first.map((s: { text: string }) => s.text)).toEqual(['Whisk the eggs', 'Fry them'])
-    expect(stored().stepsFrom).toBe(stored().text)
+    expect(stored().stepsFrom).toEqual({ text: stored().text, title: 'My pancakes' })
     fireEvent.click(button('Back'))
     expect(heading('Ingredients for My pancakes')).toBeTruthy()
     fireEvent.click(button('Break it down'))
@@ -254,6 +268,27 @@ describe('a changed text', () => {
     changeText('3 bananas')
     expect(dialog()).toBeNull()
     expect(names()).toEqual(['bananas'])
+  })
+
+  // Under another title the first line is no title line but an ingredient.
+  test.each([
+    ['together with the text', false],
+    ['before the text', true],
+  ])('a title changed %s is no edit of the rows', (_when, apart) => {
+    mount()
+    toIngredients('porridge\n1 cup oats\n\nMethod\nStir the oats.', '')
+    expect(names()).toEqual(['oats'])
+    back()
+    type(titleField(), 'Brunch')
+    if (apart) {
+      next()
+      expect(names()).toEqual(['oats'])
+      back()
+    }
+    type(textField(), 'porridge\n1 cup oats\n1 cup milk\n\nMethod\nStir the oats.')
+    next()
+    expect(dialog()).toBeNull()
+    expect(names()).toContain('milk')
   })
 
   test('asks before replacing edited rows, and Update replaces them', async () => {
@@ -308,7 +343,7 @@ describe('a changed text', () => {
     back()
     changeText(`${TEXT}\n`)
     expect(breakIt()).toEqual(first)
-    expect(stored().stepsFrom).toBe(`${TEXT}\n`)
+    expect(stored().stepsFrom).toEqual({ text: `${TEXT}\n`, title: 'Eggs' })
     back()
     changeText('2 eggs\nFry the eggs.')
     expect(breakIt().map((s: { text: string }) => s.text)).toEqual(['Fry the eggs'])
@@ -377,9 +412,9 @@ describe('useDraft', () => {
     title: 'Eggs',
     text: '2 eggs',
     ingredients: [{ id: 'a', name: 'eggs', qty: '2', unit: '' }],
-    ingFrom: '2 eggs',
+    ingFrom: { text: '2 eggs', title: 'Eggs' },
     steps: [{ id: 'b', text: 'Fry', action: 'stir', media: true, edit: 'Fry it' }],
-    stepsFrom: '2 eggs',
+    stepsFrom: { text: '2 eggs', title: 'Brunch' },
     recipients: ['f1'],
   } as const
 
@@ -426,7 +461,9 @@ describe('useDraft', () => {
     ['an extra field', JSON.stringify({ v: 1, ...FULL, photo: 'x' })],
     ['a stage out of range', JSON.stringify({ v: 1, ...FULL, stage: 5 })],
     ['a wrong title', JSON.stringify({ v: 1, ...FULL, title: 3 })],
-    ['a wrong ingFrom', JSON.stringify({ v: 1, ...FULL, ingFrom: 3 })],
+    ['a wrong ingFrom', JSON.stringify({ v: 1, ...FULL, ingFrom: { text: '2 eggs', title: 3 } })],
+    ['rows from before their title was kept', JSON.stringify({ v: 1, ...FULL, ingFrom: '2 eggs' })],
+    ['steps from before their title was kept', JSON.stringify({ v: 1, ...FULL, stepsFrom: '2 eggs' })],
     ['a wrong row', JSON.stringify({ v: 1, ...FULL, ingredients: [{ id: 'a', name: 'eggs', qty: 2, unit: '' }] })],
     ['a row that is no object', JSON.stringify({ v: 1, ...FULL, ingredients: [null] })],
     ['an unknown action', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], action: 'wave' }] })],

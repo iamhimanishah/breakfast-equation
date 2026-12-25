@@ -54,8 +54,9 @@ export default function StepsStage({ draft, update }: Props) {
   // gone. One that failed was never there.
   useEffect(() => {
     const mark = (s: StepRow) => (media[s.id] ? media[s.id].status !== 'failed' : s.media)
-    // From the newest steps: a key may have been pressed since these were shown.
-    if (steps.some((s) => mark(s) !== s.media)) update((now) => ({ steps: now.steps.map((s) => ({ ...s, media: mark(s) })) }))
+    const wrong = new Map(steps.filter((s) => mark(s) !== s.media).map((s) => [s.id, mark(s)]))
+    // Only those, onto the newest steps: a key or Remove may have been pressed since these were shown.
+    if (wrong.size) update((now) => ({ steps: now.steps.map((s) => ({ ...s, media: wrong.get(s.id) ?? s.media })) }))
   }, [media, steps, update])
 
   const inCard = (index: number, selector: string) => list.current?.children[index]?.querySelector<HTMLElement>(selector)

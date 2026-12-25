@@ -1,15 +1,37 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as api from '../api.ts'
-import { AuthContext, type Auth } from '../auth-context.ts'
-import { AppRoutes } from '../SocialApp.tsx'
-import { prepareMedia } from './media.ts'
-import { ingredientRows } from './prefill.ts'
-import type { StepRow } from './useDraft.ts'
+import {
+  action,
+  addPhoto,
+  button,
+  card,
+  cards,
+  CLIP,
+  field,
+  FRY,
+  heading,
+  inCard,
+  ME,
+  open,
+  page,
+  PHOTO,
+  pick,
+  picked,
+  prepared,
+  press,
+  saved,
+  SERVE,
+  setUp,
+  step,
+  TEXT,
+  texts,
+  type,
+  uploads,
+  WHISK,
+} from './test-kit.ts'
 
 vi.mock('../api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
@@ -21,115 +43,15 @@ vi.mock('../api.ts', async (importOriginal) => ({
 // Needs a canvas and a video player, which jsdom lacks. media.test.ts covers it.
 vi.mock('./media.ts', () => ({ prepareMedia: vi.fn() }))
 
-const ME: api.Me = { id: 'u1', name: 'Maya', faceKey: 'k1', onboarded: true, friendsCount: 1, requestCount: 0 }
-const KEY = 'be-send-draft:u1'
-/** The rules give 3 steps for this one. */
-const TEXT = '2 eggs\n1 cup milk\n\nMethod\nWhisk the eggs.\nFry them.\nServe.'
-
-const page = (auth: Partial<Auth> = {}) => (
-  <StrictMode>
-    <AuthContext
-      value={{ status: 'signed_in', me: ME, error: null, retry: vi.fn(), signedIn: vi.fn(), setMe: vi.fn(), signOut: vi.fn(), ...auth }}
-    >
-      <MemoryRouter initialEntries={['/send']}>
-        <AppRoutes />
-      </MemoryRouter>
-    </AuthContext>
-  </StrictMode>
-)
-
-const step = (id: string, text: string, over: Partial<StepRow> = {}): StepRow => ({ id, text, action: 'stir', media: false, edit: null, ...over })
-const WHISK = step('s1', 'Whisk the eggs', { action: 'whisk' })
-const FRY = step('s2', 'Fry them')
-const SERVE = step('s3', 'Serve', { action: 'serve' })
-
-/** Opens the page on stage 3 with these steps, as a draft kept on the device. */
-function open(steps: StepRow[] = [WHISK, FRY, SERVE], text = TEXT) {
-  const draft = { stage: 3, title: 'Eggs', text, ingredients: ingredientRows(text, 'Eggs'), ingFrom: text, steps, stepsFrom: text, recipients: [] }
-  localStorage.setItem(KEY, JSON.stringify({ v: 1, ...draft }))
-  return render(page())
-}
-
-const button = (name: string) => screen.getByRole('button', { name })
-const heading = (name: string) => screen.getByRole('heading', { level: 2, name })
-const cards = () => screen.getAllByRole('group', { name: /^Step \d+$/ })
-const card = (n: number) => within(screen.getByRole('group', { name: `Step ${n}` }))
-const action = (n: number) => card(n).getByLabelText('Action') as HTMLSelectElement
-const field = (n: number) => card(n).getByRole('textbox') as HTMLTextAreaElement
-const type = (n: number, value: string) => fireEvent.change(field(n), { target: { value } })
-const inCard = (n: number, name: string) => card(n).getByRole('button', { name })
-const press = (n: number, name: string) => userEvent.click(inCard(n, name))
-const texts = () => cards().map((c) => c.querySelector('p')!.textContent)
+const ADD = 'Add your photo or video (optional)'
 const next = () => button('Next: choose friends')
 const blocked = (b: HTMLElement) => b.getAttribute('aria-disabled') === 'true'
 const figures = () => cards().map((c) => within(c).getByRole('img', { name: /^You, / }).getAttribute('aria-label'))
-/** The steps as saved on the device. */
-function saved(): StepRow[] {
-  act(() => void window.dispatchEvent(new Event('pagehide')))
-  return JSON.parse(localStorage.getItem(KEY)!).steps
-}
-
-const PHOTO = new File(['photo'], 'toast.jpg', { type: 'image/jpeg' })
-const CLIP = new File(['video'], 'fry.mp4', { type: 'video/mp4' })
-const ADD = 'Add your photo or video (optional)'
-/** The files being prepared, answered by hand: all of them, or the first with a refusal. */
-let picked: { ok(): void; refuse(e: unknown): void }[]
-const prepared = () => act(async () => picked.splice(0).forEach((p) => p.ok()))
 const refused = (message: string) => act(async () => picked.shift()!.refuse(new api.PlainError(message)))
-/** Each upload, answered by hand. */
-let uploads: { signal: AbortSignal; progress(fraction: number): void; answer(key: string): Promise<void> }[]
-
-const pick = (n: number, file = PHOTO) => userEvent.upload(screen.getByRole('group', { name: `Step ${n}` }).querySelector('input')!, file)
 /** What a card says about its file, announced politely. */
 const status = (n: number) => screen.getByRole('group', { name: `Step ${n}` }).querySelector('[aria-live="polite"]')!.textContent
 
-/** Gives a step a finished upload, the nth of the test, counted from 0. */
-async function addPhoto(n: number, nth = 0) {
-  await pick(n)
-  await prepared()
-  await uploads[nth].answer(`k${n}`)
-}
-
-beforeEach(() => {
-  localStorage.clear()
-  // jsdom has no modal dialogs and no object URLs.
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true
-  }
-  HTMLDialogElement.prototype.close = function () {
-    if (!this.open) return
-    this.open = false
-    this.dispatchEvent(new Event('close'))
-  }
-  let made = 0
-  URL.createObjectURL = vi.fn(() => `blob:${++made}`)
-  URL.revokeObjectURL = vi.fn()
-
-  picked = []
-  vi.mocked(prepareMedia)
-    .mockReset()
-    .mockImplementation(
-      (file) =>
-        new Promise((resolve, reject) =>
-          picked.push({ ok: () => resolve({ blob: file, type: file === CLIP ? 'video' : 'image' }), refuse: reject }),
-        ),
-    )
-  uploads = []
-  vi.mocked(api.uploadMedia)
-    .mockReset()
-    .mockImplementation(
-      (blob, onProgress, signal) =>
-        new Promise((resolve) =>
-          uploads.push({
-            signal: signal!,
-            progress: (fraction) => act(() => onProgress!(fraction)),
-            answer: (key) => act(async () => resolve({ key, type: blob === CLIP ? 'video' : 'image' })),
-          }),
-        ),
-    )
-  vi.mocked(api.removeMedia).mockReset().mockResolvedValue(undefined)
-  vi.mocked(api.breakdownWithAi).mockReset()
-})
+beforeEach(setUp)
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -239,6 +161,23 @@ describe('editing a step', () => {
     await press(1, 'Save')
     expect(field(1).value).toBe(value)
     expect(field(1).getAttribute('aria-invalid')).toBe(value.length > 200 ? 'true' : null)
+  })
+
+  test('going over 200 is said once, politely', async () => {
+    open()
+    await press(1, 'Edit')
+    const said = field(1).closest('.step-edit')!.querySelector('[aria-live="polite"]')!
+    expect(said.textContent).toBe('')
+    const changes = vi.fn()
+    new MutationObserver(changes).observe(said, { childList: true, characterData: true, subtree: true })
+    for (const length of [200, 201, 202, 203]) {
+      type(1, 'a'.repeat(length))
+      await act(async () => {})
+    }
+    expect(said.textContent).toBe('Shorten it to 200 or less.')
+    expect(changes).toHaveBeenCalledTimes(1)
+    type(1, 'a'.repeat(200))
+    expect(said.textContent).toBe('')
   })
 
   test('exactly 200 characters can be saved', async () => {
@@ -508,6 +447,17 @@ describe('at the moment an upload changes the page', () => {
     expect(field(1).value).toBe('Whisk the eggs well')
   })
 
+  test('a photo removed as another fails is not called lost', async () => {
+    open()
+    await addPhoto(2)
+    await pick(1)
+    const removed = inTheGap(() => inCard(2, 'Remove').click())
+    picked.shift()!.refuse(new api.PlainError('No.'))
+    await removed
+    await vi.waitFor(() => expect(saved().map((s) => s.media)).toEqual([false, false, false]))
+    expect(status(2)).toBe('')
+  })
+
   test.each([
     ['Add a step', 3, () => button('Add a step').click(), () => field(4)],
     ['Delete step', 3, () => inCard(1, 'Delete step').click(), () => card(1).getByRole('heading')],
@@ -628,7 +578,7 @@ describe('the AI offer', () => {
   })
 
   test('does not show when the rules found 5 and the person deleted some', () => {
-    open([WHISK, FRY], 'Method\nCrack the eggs.\nWhisk them.\nHeat a pan.\nFry them.\nServe.')
+    open([WHISK, FRY], { text: 'Method\nCrack the eggs.\nWhisk them.\nHeat a pan.\nFry them.\nServe.' })
     expect(screen.queryByRole('button', { name: 'Use AI' })).toBeNull()
   })
 
@@ -723,100 +673,5 @@ describe('the AI offer', () => {
     await press(1, 'Save')
     expect(why.textContent).toBe('')
     expect(blocked(button('Use AI'))).toBe(false)
-  })
-})
-
-describe('a changed recipe text', () => {
-  const question = () => screen.queryByRole('dialog', { name: 'Update the steps?' })
-  const choose = (name: string) => userEvent.click(within(question()!).getByRole('button', { name }))
-
-  /** Back to the text, changes it, and asks for the steps again. */
-  function breakDownAgain(text = '2 eggs\n1 cup milk\n\nMethod\nBoil the eggs.\nPeel them.') {
-    fireEvent.click(button('Back'))
-    fireEvent.click(button('Back'))
-    fireEvent.change(screen.getByLabelText('Recipe'), { target: { value: text } })
-    fireEvent.click(button('Next: ingredients'))
-    fireEvent.click(button('Break it down'))
-  }
-
-  test('replaces steps nobody changed without asking', () => {
-    open()
-    breakDownAgain()
-    expect(question()).toBeNull()
-    expect(texts()).toEqual(['Boil the eggs', 'Peel them'])
-    expect(saved()[0]).toMatchObject({ media: false, edit: null })
-  })
-
-  test.each([
-    ['another text', async () => {
-      await press(1, 'Edit')
-      type(1, 'Whisk')
-      await press(1, 'Save')
-    }],
-    ['a text still being typed', () => press(1, 'Edit')],
-    ['another action', () => userEvent.selectOptions(action(1), 'Flip')],
-    ['a step added', async () => {
-      await userEvent.click(button('Add a step'))
-      type(4, 'Eat')
-      await press(4, 'Save')
-    }],
-    ['a step deleted', () => press(3, 'Delete step')],
-    ['a photo', () => addPhoto(1)],
-    ["the AI's steps", async () => {
-      vi.mocked(api.breakdownWithAi).mockResolvedValue([{ text: 'Whisk the eggs', action: 'whisk' }])
-      await userEvent.click(button('Use AI'))
-    }],
-  ])('asks first when there is %s', async (_what, change) => {
-    open()
-    await change()
-    breakDownAgain()
-    expect(question()).not.toBeNull()
-    expect(within(question()!).getByText('You changed the recipe text. Updating replaces the changes and photos on your steps.')).toBeTruthy()
-    expect(screen.getByText('Step 2 of 4')).toBeTruthy()
-  })
-
-  test('that gives the same steps keeps changed ones without asking', async () => {
-    open()
-    await press(3, 'Delete step')
-    breakDownAgain(TEXT.replace('1 cup milk', '2 cups milk'))
-    expect(question()).toBeNull()
-    expect(texts()).toEqual(['Whisk the eggs', 'Fry them'])
-  })
-
-  test('Update replaces the steps and deletes their photos', async () => {
-    open()
-    await addPhoto(1)
-    breakDownAgain()
-    await choose('Update')
-    expect(texts()).toEqual(['Boil the eggs', 'Peel them'])
-    expect(document.activeElement).toBe(heading('Your 2 steps'))
-    expect(api.removeMedia).toHaveBeenCalledExactlyOnceWith('k1')
-    expect(saved().map((s) => s.media)).toEqual([false, false])
-  })
-
-  test('Keep my steps goes on with them, and asks once for each change of the text', async () => {
-    open()
-    await addPhoto(1)
-    breakDownAgain()
-    await choose('Keep my steps')
-    expect(document.activeElement).toBe(heading('Your 3 steps'))
-    expect(card(1).getByAltText('Your photo for this step')).toBeTruthy()
-    fireEvent.click(button('Back'))
-    fireEvent.click(button('Break it down'))
-    expect(question()).toBeNull()
-    expect(texts()).toEqual(['Whisk the eggs', 'Fry them', 'Serve'])
-    breakDownAgain('Method\nToast the bread.')
-    expect(question()).not.toBeNull()
-  })
-
-  test('closing the question answers neither, and it is asked again', async () => {
-    open()
-    await press(3, 'Delete step')
-    breakDownAgain()
-    act(() => (question() as HTMLDialogElement).close())
-    expect(document.activeElement).toBe(button('Break it down'))
-    expect(screen.getByText('Step 2 of 4')).toBeTruthy()
-    fireEvent.click(button('Break it down'))
-    expect(question()).not.toBeNull()
   })
 })

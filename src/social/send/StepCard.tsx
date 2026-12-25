@@ -131,6 +131,10 @@ function StepText({ step: { text, edit }, onChange, onRemove }: Pick<Props, 'ste
         value={edit}
         onChange={(e) => onChange({ edit: e.target.value })}
       />
+      {/* The counter is silent. This is said once, as the limit is passed. */}
+      <p className="friends-error" aria-live="polite">
+        {tooLong && `Shorten it to ${MAX_CHARS} or less.`}
+      </p>
       <div className="step-edit-foot">
         <span id={counterId} className={tooLong ? 'step-count step-count-over' : 'step-count'}>
           {typed.length} / {MAX_CHARS}

@@ -20,7 +20,7 @@ type Props = { draft: Draft; update(patch: Partial<Draft>): void }
 
 /** Stage 2: the ingredient rows, then "Break it down". */
 export default function IngredientsStage({ draft, update }: Props) {
-  const rows = draft.ingredients
+  const { ingredients: rows, ingFrom } = draft
   const list = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const breakButton = useRef<HTMLButtonElement>(null)
@@ -29,7 +29,7 @@ export default function IngredientsStage({ draft, update }: Props) {
   // Where focus goes once the rows have changed.
   const focusAfter = useRef<{ row: number; on: 'input' | 'button' } | null>(null)
   const full = rows.length >= MAX_ROWS
-  const found = useMemo(() => (draft.ingFrom === null ? 0 : countIngredients(draft.ingFrom, draft.title)), [draft.ingFrom, draft.title])
+  const found = useMemo(() => (ingFrom === null ? 0 : countIngredients(ingFrom.text, ingFrom.title)), [ingFrom])
 
   // Both say why the list is full: more were found than fit, or no more can be added.
   const atLimit = found > MAX_ROWS ? `Only the first ${MAX_ROWS} ingredients fit.` : `A recipe can have up to ${MAX_ROWS} ingredients.`
@@ -63,18 +63,19 @@ export default function IngredientsStage({ draft, update }: Props) {
     if (steps) clearMedia()
     update({
       stage: 3,
-      stepsFrom: draft.text,
+      stepsFrom: { text: draft.text, title: draft.title },
       ...(steps && { steps: steps.map((s) => ({ ...s, id: crypto.randomUUID(), media: false, edit: null })) }),
     })
   }
 
   function onBreakDown() {
     const { text, title, steps, stepsFrom } = draft
-    if (steps.length && stepsFrom === text) return goOn()
+    // The steps stay, so what they were made from does too.
+    if (steps.length && stepsFrom?.text === text) return update({ stage: 3 })
     const after = recipeSteps(text, title)
     if (!steps.length || stepsFrom === null) return goOn(after)
     // What matters is what the text gives: steps are only replaced when that changed.
-    const before = recipeSteps(stepsFrom, title)
+    const before = recipeSteps(stepsFrom.text, stepsFrom.title)
     const changed = !sameSteps(steps, before) || steps.some((s) => s.media || s.edit !== null)
     if (sameSteps(after, before)) goOn()
     else if (changed) dialog.current?.showModal()

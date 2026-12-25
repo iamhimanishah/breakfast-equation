@@ -30,17 +30,19 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
   /** On to stage 2 with the text counted as handled, and with new rows when some are given. */
   function goOn(ingredients?: IngredientRow[]) {
     const title = fillTitle(draft.title, draft.text)
-    update({ title, stage: 2, ingFrom: draft.text, ...(ingredients && { ingredients }) })
+    update({ title, stage: 2, ingFrom: { text: draft.text, title }, ...(ingredients && { ingredients }) })
   }
 
   const rowsFromText = () => ingredientRows(draft.text, fillTitle(draft.title, draft.text))
 
   function next() {
     if (blocked) return
-    if (draft.ingFrom === null) return goOn(rowsFromText())
-    if (draft.ingFrom === draft.text) return goOn()
+    const { ingFrom } = draft
+    if (ingFrom === null) return goOn(rowsFromText())
+    // The rows stay, so what they were made from does too.
+    if (ingFrom.text === draft.text) return update({ title: fillTitle(draft.title, draft.text), stage: 2 })
     // What matters is what the text gives: rows are only replaced when that changed.
-    const before = ingredientRows(draft.ingFrom, fillTitle(draft.title, draft.text))
+    const before = ingredientRows(ingFrom.text, ingFrom.title)
     const after = rowsFromText()
     if (sameRows(before, after)) goOn()
     else if (sameRows(draft.ingredients, before)) goOn(after)

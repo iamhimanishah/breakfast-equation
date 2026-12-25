@@ -9,15 +9,16 @@ export type StepRow = DraftStep & {
   /** The text in its open editor, not saved to the step yet, or null while that is closed. */
   edit: string | null
 }
+/** What a list was made from. The same text can give another list under another title. */
+export type MadeFrom = { text: string; title: string }
 export type Draft = {
   stage: 1 | 2 | 3 | 4
   title: string
   text: string
   ingredients: IngredientRow[]
-  /** The text the rows were made from, and the one the steps were. */
-  ingFrom: string | null
+  ingFrom: MadeFrom | null
   steps: StepRow[]
-  stepsFrom: string | null
+  stepsFrom: MadeFrom | null
   recipients: string[]
 }
 
@@ -52,13 +53,16 @@ const shaped = (checks: Record<string, Check>): Check => (v) =>
   Object.keys(v).length === Object.keys(checks).length &&
   Object.entries(checks).every(([key, check]) => key in v && check((v as Record<string, unknown>)[key]))
 
+const isMadeFrom = shaped({ text: isString, title: isString })
+const isMadeFromOrNull: Check = (v) => v === null || isMadeFrom(v)
+
 const isStored = shaped({
   v: (v) => v === VERSION,
   stage: (v) => v === 1 || v === 2 || v === 3 || v === 4,
   title: isString,
   text: isString,
   ingredients: listOf(shaped({ id: isString, name: isString, qty: isString, unit: isString })),
-  ingFrom: isStringOrNull,
+  ingFrom: isMadeFromOrNull,
   steps: listOf(
     shaped({
       id: isString,
@@ -68,7 +72,7 @@ const isStored = shaped({
       edit: isStringOrNull,
     }),
   ),
-  stepsFrom: isStringOrNull,
+  stepsFrom: isMadeFromOrNull,
   recipients: listOf(isString),
 })
 
