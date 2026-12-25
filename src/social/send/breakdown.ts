@@ -8,8 +8,9 @@ export type StepAction = Exclude<Action, 'wave'>
 export const STEP_ACTIONS: readonly StepAction[] = ACTIONS.filter((a): a is StepAction => a !== 'wave')
 export type DraftStep = { text: string; action: StepAction }
 
-const MAX_STEPS = 8
-const MAX_CHARS = 200
+export const MAX_STEPS = 8
+/** Per step. */
+export const MAX_CHARS = 200
 
 // The prototype's keyword map. The first match wins, so the order matters.
 //   serve     serve, plate, enjoy

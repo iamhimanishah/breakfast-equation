@@ -129,7 +129,8 @@
 .social-app .btn:focus-visible,
 .social-app .nav:focus-visible,
 .social-app .icon-btn:focus-visible,
-.social-app .field:focus-visible {
+.social-app .field:focus-visible,
+.social-app .recipe-text summary:focus-visible {
   outline: 3px solid var(--blue-600);
   outline-offset: 2px;
 }
@@ -878,7 +879,9 @@
 
 /* The live regions stay rendered; empty, they take no space. */
 .social-app .friends-error:empty,
-.social-app .friends-hint:empty {
+.social-app .friends-hint:empty,
+.social-app .step-status:empty,
+.social-app .send-why:empty {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1111,8 +1114,262 @@
   grid-area: remove;
 }
 
+/* Send, stage 3: the recipe text, the AI's offer and a card per step */
+.social-app .steps,
+.social-app .step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.social-app .steps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.social-app .steps-head p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--neutral-600);
+}
+
+.social-app .recipe-text {
+  padding: 0 16px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.social-app .recipe-text summary {
+  padding: 12px 0;
+  border-radius: 12px;
+  font-weight: 600;
+  color: var(--blue-600);
+  cursor: pointer;
+}
+
+.social-app .recipe-text p {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.social-app .ai-offer {
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  background: var(--blue-50);
+  border-color: var(--blue-100);
+}
+
+.social-app .ai-offer p {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.social-app .ai-offer .friends-error {
+  flex-basis: 100%;
+}
+
+.social-app .step-set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.social-app .step-set > .btn {
+  margin-top: 8px;
+}
+
+/* Off while the AI is asked, or its button while a step is being edited. */
+.social-app .step-set:disabled .btn,
+.social-app .step-set:disabled .link-btn,
+.social-app .ai-offer .btn[aria-disabled='true'] {
+  background: transparent;
+  color: var(--neutral-600);
+  cursor: not-allowed;
+}
+
+.social-app .step-card {
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.social-app .step-tile {
+  flex: none;
+  width: 150px;
+  height: 150px;
+  border-radius: 16px;
+  background: var(--neutral-50);
+}
+
+.social-app .step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.social-app .step-num {
+  margin: 0;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--blue-600);
+}
+
+/* Focused by script after a step is deleted. Not a control. */
+.social-app .step-num:focus {
+  outline: none;
+}
+
+.social-app .step-text-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.social-app .step-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: 500;
+  font-size: 17px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.social-app .step-body > .friends-error {
+  margin: 0;
+}
+
+/* Its 44px reach over the gaps above and below, so the row is as tall as the text. */
+.social-app .step-text-row .link-btn {
+  flex: none;
+  margin: -10px 4px -11px 0;
+}
+
+.social-app .step-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.social-app .step-edit-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.social-app .step-count {
+  margin-right: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral-600);
+}
+
+.social-app .step-count-over {
+  font-weight: 600;
+  color: var(--red-600);
+}
+
+.social-app .step-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.social-app .step-action label {
+  font-size: 13px;
+  color: var(--neutral-600);
+}
+
+.social-app .step-action .field {
+  width: 150px;
+  padding: 6px 10px;
+}
+
+.social-app .step-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 12px;
+}
+
+/* 266px is the add button, so Delete step fits beside it when the card is wide enough. */
+.social-app .step-media {
+  flex: 1 1 266px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+/* A file, or the note about a lost one, has the line to itself. */
+.social-app .step-media:has(.step-status:not(:empty), .friends-hint:not(:empty)) {
+  flex-basis: 100%;
+}
+
+.social-app .step-media .friends-error:not(:empty),
+.social-app .step-media .friends-hint {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.social-app .step-status {
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  color: var(--neutral-600);
+}
+
+.social-app .step-media progress {
+  flex: 1 1 100px;
+  min-width: 0;
+  height: 8px;
+  accent-color: var(--blue-600);
+}
+
+.social-app .step-thumb {
+  width: 120px;
+  height: 80px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--neutral-900);
+}
+
+.social-app .step-optional {
+  font-weight: 400;
+  color: var(--neutral-600);
+}
+
+.social-app .step-delete {
+  margin-left: auto;
+}
+
+.social-app .send-why {
+  align-self: center;
+  margin: 0 0 0 auto;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: right;
+  color: var(--neutral-600);
+}
+
 /* A narrow screen shows the name of the current stage only; the others stay for screen readers.
-   An ingredient takes two lines: name and Remove, then quantity and unit. */
+   An ingredient takes two lines: name and Remove, then quantity and unit. A step's figure sits
+   above its text, and the reason Next is blocked above the buttons. */
 @media (max-width: 639px) {
   .social-app .stepper {
     gap: 12px;
@@ -1144,6 +1401,25 @@
     grid-template-areas:
       'name name remove'
       'qty unit .';
+  }
+
+  .social-app .step-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .social-app .step-tile {
+    align-self: center;
+  }
+
+  .social-app .send-actions {
+    flex-wrap: wrap;
+  }
+
+  .social-app .send-why:not(:empty) {
+    order: -1;
+    flex-basis: 100%;
   }
 }
 

@@ -2,7 +2,13 @@ import { useEffect, useReducer, useState } from 'react'
 import { STEP_ACTIONS, type DraftStep } from './breakdown.ts'
 
 export type IngredientRow = { id: string; name: string; qty: string; unit: string }
-export type StepRow = DraftStep & { id: string }
+export type StepRow = DraftStep & {
+  id: string
+  /** It has a photo or video. The file itself is not kept here, so a reload loses it. */
+  media: boolean
+  /** The text in its open editor, not saved to the step yet, or null while that is closed. */
+  edit: string | null
+}
 export type Draft = {
   stage: 1 | 2 | 3 | 4
   title: string
@@ -14,6 +20,9 @@ export type Draft = {
   stepsFrom: string | null
   recipients: string[]
 }
+
+/** A change to the draft. As a function it builds on the newest draft, where the one last shown may be behind. */
+export type DraftChange = Partial<Draft> | ((draft: Draft) => Partial<Draft>)
 
 const VERSION = 1
 const SAVE_AFTER_MS = 300
@@ -33,7 +42,7 @@ export const isFresh = (draft: Draft) => JSON.stringify(draft) === JSON.stringif
 
 type Check = (value: unknown) => boolean
 const isString: Check = (v) => typeof v === 'string'
-const isFrom: Check = (v) => v === null || typeof v === 'string'
+const isStringOrNull: Check = (v) => v === null || typeof v === 'string'
 const listOf = (check: Check): Check => (v) => Array.isArray(v) && v.every(check)
 
 /** An object with exactly these keys, each passing its check. */
@@ -49,9 +58,17 @@ const isStored = shaped({
   title: isString,
   text: isString,
   ingredients: listOf(shaped({ id: isString, name: isString, qty: isString, unit: isString })),
-  ingFrom: isFrom,
-  steps: listOf(shaped({ id: isString, text: isString, action: (v) => (STEP_ACTIONS as readonly unknown[]).includes(v) })),
-  stepsFrom: isFrom,
+  ingFrom: isStringOrNull,
+  steps: listOf(
+    shaped({
+      id: isString,
+      text: isString,
+      action: (v) => (STEP_ACTIONS as readonly unknown[]).includes(v),
+      media: (v) => typeof v === 'boolean',
+      edit: isStringOrNull,
+    }),
+  ),
+  stepsFrom: isStringOrNull,
   recipients: listOf(isString),
 })
 
@@ -134,8 +151,8 @@ export function useDraft(userId: string) {
 
   return {
     draft: store.draft,
-    update(patch: Partial<Draft>) {
-      if (!store.closed) set({ ...store.draft, ...patch })
+    update(change: DraftChange) {
+      if (!store.closed) set({ ...store.draft, ...(typeof change === 'function' ? change(store.draft) : change) })
     },
     clear() {
       if (store.closed) return

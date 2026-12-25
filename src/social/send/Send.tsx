@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useAuth } from '../auth-context.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
 import IngredientsStage from './IngredientsStage.tsx'
 import RecipeStage from './RecipeStage.tsx'
+import { useStepMedia } from './step-media-context.ts'
+import StepsStage from './StepsStage.tsx'
 import { isFresh, useDraft } from './useDraft.ts'
 
 const STAGES = ['Recipe', 'Ingredients', 'Steps', 'Send to']
@@ -12,6 +14,7 @@ export default function Send() {
   const { me } = useAuth()
   // The route only exists for a signed-in person.
   const { draft, update, clear } = useDraft(me!.id)
+  const { clear: clearMedia } = useStepMedia()
   const stageBox = useRef<HTMLDivElement>(null)
   const titleField = useRef<HTMLInputElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -20,7 +23,8 @@ export default function Send() {
   const cleared = useRef(false)
 
   // After Start over, focus goes to the empty title. After any other change of stage, to its heading.
-  useEffect(() => {
+  // A layout effect, as in StepsStage: uploads can render this page at any time.
+  useLayoutEffect(() => {
     if (cleared.current) titleField.current?.focus()
     else if (shownStage.current !== draft.stage) stageBox.current?.querySelector('h2')?.focus()
     cleared.current = false
@@ -63,13 +67,15 @@ export default function Send() {
           <RecipeStage draft={draft} update={update} titleRef={titleField} />
         ) : draft.stage === 2 ? (
           <IngredientsStage draft={draft} update={update} />
+        ) : draft.stage === 3 ? (
+          <StepsStage draft={draft} update={update} />
         ) : (
           <div className="card send-card">
             <h2 className="send-heading" tabIndex={-1}>
-              Your {draft.steps.length} {draft.steps.length === 1 ? 'step' : 'steps'}
+              Who gets {draft.title}?
             </h2>
             <div className="send-actions">
-              <button type="button" className="btn btn-secondary" onClick={() => update({ stage: 2 })}>
+              <button type="button" className="btn btn-secondary" onClick={() => update({ stage: 3 })}>
                 Back
               </button>
             </div>
@@ -87,6 +93,7 @@ export default function Send() {
           run: () => {
             cleared.current = true
             clear()
+            clearMedia()
           },
         }}
         // Kept: back to the button. Cleared: the button is gone, and the effect above moves focus.

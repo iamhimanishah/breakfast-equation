@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { breakDown } from './breakdown.ts'
-import { countIngredients, emptyRow, MAX_ROWS, titleLine } from './prefill.ts'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import type { DraftStep } from './breakdown.ts'
+import ConfirmDialog from './ConfirmDialog.tsx'
+import { countIngredients, emptyRow, MAX_ROWS, recipeSteps } from './prefill.ts'
+import { useStepMedia } from './step-media-context.ts'
 import type { Draft, IngredientRow } from './useDraft.ts'
 
-const stepsFrom = (text: string, title: string) => breakDown(text, titleLine(text, title))
+/** Whether two lists of steps say and act the same. */
+function sameSteps(a: DraftStep[], b: DraftStep[]) {
+  return a.length === b.length && a.every((s, i) => s.text === b[i].text && s.action === b[i].action)
+}
 
 const FIELDS = [
   { key: 'name', label: 'Name', hint: 'Ingredient', max: 80 },
@@ -18,6 +23,9 @@ export default function IngredientsStage({ draft, update }: Props) {
   const rows = draft.ingredients
   const list = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
+  const breakButton = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { clear: clearMedia } = useStepMedia()
   // Where focus goes once the rows have changed.
   const focusAfter = useRef<{ row: number; on: 'input' | 'button' } | null>(null)
   const full = rows.length >= MAX_ROWS
@@ -26,7 +34,8 @@ export default function IngredientsStage({ draft, update }: Props) {
   // Both say why the list is full: more were found than fit, or no more can be added.
   const atLimit = found > MAX_ROWS ? `Only the first ${MAX_ROWS} ingredients fit.` : `A recipe can have up to ${MAX_ROWS} ingredients.`
 
-  useEffect(() => {
+  // A layout effect, as in StepsStage: uploads can render this stage at any time.
+  useLayoutEffect(() => {
     const target = focusAfter.current
     if (!target) return
     focusAfter.current = null
@@ -49,14 +58,27 @@ export default function IngredientsStage({ draft, update }: Props) {
     update({ ingredients: rows.filter((_, i) => i !== index) })
   }
 
+  /** On to stage 3 with the text counted as handled, and with new steps when some are given. */
+  function goOn(steps?: DraftStep[]) {
+    if (steps) clearMedia()
+    update({
+      stage: 3,
+      stepsFrom: draft.text,
+      ...(steps && { steps: steps.map((s) => ({ ...s, id: crypto.randomUUID(), media: false, edit: null })) }),
+    })
+  }
+
   function onBreakDown() {
-    const { text, title, steps } = draft
-    if (steps.length && draft.stepsFrom === text) return update({ stage: 3 })
-    const next = stepsFrom(text, title)
-    // A changed text that gives the same steps keeps the ones held. Steps can't be edited yet, so
-    // different ones replace them without asking.
-    const same = steps.length && draft.stepsFrom !== null && JSON.stringify(next) === JSON.stringify(stepsFrom(draft.stepsFrom, title))
-    update({ stage: 3, stepsFrom: text, ...(!same && { steps: next.map((s) => ({ ...s, id: crypto.randomUUID() })) }) })
+    const { text, title, steps, stepsFrom } = draft
+    if (steps.length && stepsFrom === text) return goOn()
+    const after = recipeSteps(text, title)
+    if (!steps.length || stepsFrom === null) return goOn(after)
+    // What matters is what the text gives: steps are only replaced when that changed.
+    const before = recipeSteps(stepsFrom, title)
+    const changed = !sameSteps(steps, before) || steps.some((s) => s.media || s.edit !== null)
+    if (sameSteps(after, before)) goOn()
+    else if (changed) dialog.current?.showModal()
+    else goOn(after)
   }
 
   return (
@@ -114,10 +136,18 @@ export default function IngredientsStage({ draft, update }: Props) {
         <button type="button" className="btn btn-secondary" onClick={() => update({ stage: 1 })}>
           Back
         </button>
-        <button type="button" className="btn btn-primary" onClick={onBreakDown}>
+        <button ref={breakButton} type="button" className="btn btn-primary" onClick={onBreakDown}>
           Break it down
         </button>
       </div>
+      <ConfirmDialog
+        ref={dialog}
+        title="Update the steps?"
+        text="You changed the recipe text. Updating replaces the changes and photos on your steps."
+        secondary={{ label: 'Keep my steps', run: () => goOn() }}
+        primary={{ label: 'Update', run: () => goOn(recipeSteps(draft.text, draft.title)) }}
+        onClose={() => breakButton.current?.focus()}
+      />
     </div>
   )
 }

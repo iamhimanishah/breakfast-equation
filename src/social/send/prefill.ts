@@ -1,7 +1,7 @@
-// What stages 1 and 2 fill in from the pasted text: the title and the ingredient rows.
+// What stages 1 and 2 fill in from the pasted text: the title, the ingredient rows and the steps.
 
 import { looksEmpty } from '../name.ts'
-import { EXAMPLE, ingredientLines, recipeTitleLine } from './breakdown.ts'
+import { breakDown, EXAMPLE, ingredientLines, recipeTitleLine, type DraftStep } from './breakdown.ts'
 import type { IngredientRow } from './useDraft.ts'
 
 export const MAX_ROWS = 40
@@ -52,4 +52,8 @@ export function ingredientRows(text: string, title: string): IngredientRow[] {
       }),
     )
   return rows.length ? rows : [emptyRow()]
+}
+
+export function recipeSteps(text: string, title: string): DraftStep[] {
+  return breakDown(text, titleLine(text, title))
 }

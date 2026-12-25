@@ -378,7 +378,7 @@ describe('useDraft', () => {
     text: '2 eggs',
     ingredients: [{ id: 'a', name: 'eggs', qty: '2', unit: '' }],
     ingFrom: '2 eggs',
-    steps: [{ id: 'b', text: 'Fry', action: 'stir' }],
+    steps: [{ id: 'b', text: 'Fry', action: 'stir', media: true, edit: 'Fry it' }],
     stepsFrom: '2 eggs',
     recipients: ['f1'],
   } as const
@@ -403,6 +403,16 @@ describe('useDraft', () => {
     expect(stored().title).toBe('Eggs')
   })
 
+  test('an update can build on the newest draft', () => {
+    const { result } = renderHook(() => useDraft('u1'))
+    const { update } = result.current
+    act(() => {
+      update({ title: 'Eggs' })
+      update((draft) => ({ title: `${draft.title} on toast` }))
+    })
+    expect(result.current.draft.title).toBe('Eggs on toast')
+  })
+
   test('reads back a whole draft', () => {
     localStorage.setItem(KEY, JSON.stringify({ v: 1, ...FULL }))
     expect(renderHook(() => useDraft('u1')).result.current.draft).toEqual(FULL)
@@ -419,7 +429,10 @@ describe('useDraft', () => {
     ['a wrong ingFrom', JSON.stringify({ v: 1, ...FULL, ingFrom: 3 })],
     ['a wrong row', JSON.stringify({ v: 1, ...FULL, ingredients: [{ id: 'a', name: 'eggs', qty: 2, unit: '' }] })],
     ['a row that is no object', JSON.stringify({ v: 1, ...FULL, ingredients: [null] })],
-    ['an unknown action', JSON.stringify({ v: 1, ...FULL, steps: [{ id: 'b', text: 'Fry', action: 'wave' }] })],
+    ['an unknown action', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], action: 'wave' }] })],
+    ['a step from before photos', JSON.stringify({ v: 1, ...FULL, steps: [{ id: 'b', text: 'Fry', action: 'stir' }] })],
+    ['a wrong photo mark', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], media: 'x' }] })],
+    ['a wrong open edit', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], edit: 3 }] })],
     ['a wrong recipient', JSON.stringify({ v: 1, ...FULL, recipients: [1] })],
   ])('starts fresh from %s', (_, raw) => {
     localStorage.setItem(KEY, raw)
