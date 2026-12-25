@@ -304,3 +304,25 @@ export async function listFeed(
     .all<Omit<FeedRow, 'sender'> & { senderId: string; name: string; faceKey: string | null }>()
   return results.map(({ senderId, name, faceKey, ...item }) => ({ ...item, sender: { id: senderId, name, faceKey } }))
 }
+
+export async function countAiUses(db: D1Database, userId: string, day: string): Promise<number> {
+  const row = await db.prepare('SELECT count FROM ai_uses WHERE user_id = ? AND day = ?').bind(userId, day).first<{ count: number }>()
+  return row?.count ?? 0
+}
+
+/** False, and nothing written, when the person has `limit` uses on `day`. One statement, so parallel calls cannot pass the limit. */
+export async function takeAiUse(db: D1Database, userId: string, day: string, limit: number): Promise<boolean> {
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO ai_uses (user_id, day, count) SELECT ?, ?, 1 WHERE ? > 0
+       ON CONFLICT (user_id, day) DO UPDATE SET count = count + 1 WHERE count < ?`,
+    )
+    .bind(userId, day, limit, limit)
+    .run()
+  return meta.changes > 0
+}
+
+/** Gives back a use taken on `day`, never going below 0. */
+export async function giveBackAiUse(db: D1Database, userId: string, day: string): Promise<void> {
+  await db.prepare('UPDATE ai_uses SET count = count - 1 WHERE user_id = ? AND day = ? AND count > 0').bind(userId, day).run()
+}
