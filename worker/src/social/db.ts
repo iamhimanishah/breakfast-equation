@@ -321,3 +321,8 @@ export async function takeAiUse(db: D1Database, userId: string, day: string, lim
     .run()
   return meta.changes > 0
 }
+
+/** Gives back a use taken on `day`, never going below 0. */
+export async function giveBackAiUse(db: D1Database, userId: string, day: string): Promise<void> {
+  await db.prepare('UPDATE ai_uses SET count = count - 1 WHERE user_id = ? AND day = ? AND count > 0').bind(userId, day).run()
+}
