@@ -126,6 +126,11 @@ const AFTER_MEASURE = /^(?:[.!?]|$|\s+(?:the|a|an|it|them|into|in|on|over|with|u
 const METADATA =
   /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d)/i
 
+/** The lines of a paste, trimmed. The box to tick that recipe cards put before a line is read as a bullet. */
+function linesOf(text: string): string[] {
+  return text.trim().split('\n').map((l) => l.replace(/^\s*[▢☐□]\s*/, '- ').trim())
+}
+
 function isMetadata(content: string): boolean {
   // A line that goes on to another sentence may hold a step, so keep it.
   return METADATA.test(content) && !/[.!?]\s+\S/.test(content)
@@ -288,7 +293,7 @@ function recipeTitleIndex(lines: string[]): number {
 
 /** The recipe's title line, or '' when it has none. */
 export function recipeTitleLine(text: string): string {
-  const lines = text.trim().split('\n').map((l) => l.trim())
+  const lines = linesOf(text)
   return lines[recipeTitleIndex(lines)] ?? ''
 }
 
@@ -381,13 +386,13 @@ function merge(parts: string[]): string[] {
  * ingredient row counts. With no heading, an instruction or sentence that doesn't start with a
  * number is an intro until the first ingredient row. */
 export function ingredientLines(text: string, title?: string): ParsedLine[] {
-  const lines = text.trim().split('\n').map((l) => l.trim())
+  const lines = linesOf(text)
   const used = new Set(methodLines(lines, title).map((line) => line?.at))
   let titleAt = recipeTitleIndex(lines)
   // Under another title, a lowercase first line ("flour") is more likely an ingredient.
   if (titleAt >= 0 && titleAt !== titleIndex(lines, title) && !/^[^\p{L}\p{N}]*[\p{Lu}\p{Lt}\p{N}]/u.test(lines[titleAt])) titleAt = -1
   const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
-  const recipe = parseRecipe(text)
+  const recipe = parseRecipe(lines.join('\n'))
   // parse.ts takes a first line with no amount as its title. That can be an ingredient here.
   const parsedLines = recipe.title !== undefined && lines.includes(recipe.title) ? [parseLine(recipe.title), ...recipe.lines] : recipe.lines
   // The list starts at its heading or its first row. The first Notes heading below that ends it.
@@ -419,8 +424,7 @@ export function breakDown(text: string, title?: string): DraftStep[] {
   const whole = text.trim()
   if (!whole) return []
 
-  const lines = whole.split('\n').map((l) => l.trim())
-  const sentences = unwrap(methodLines(lines, title))
+  const sentences = unwrap(methodLines(linesOf(text), title))
     .flatMap(sentencesOf)
     .map((s) => s.replace(/[.!\s]+$/, ''))
 

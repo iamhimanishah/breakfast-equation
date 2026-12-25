@@ -134,6 +134,43 @@ describe("the paste's own title under a shorter typed one", () => {
   })
 })
 
+describe('a box to tick before each line', () => {
+  const read = (text: string) => {
+    const title = fillTitle('', text)
+    return {
+      title,
+      rows: ingredientRows(text, title).map(({ qty, unit, name }) => [qty, unit, name].filter(Boolean).join(' ')),
+      steps: recipeSteps(text, title).map((s) => s.text),
+    }
+  }
+
+  it.each(['▢ ', '☐ ', '□ ', '▢', '  ▢\u00A0'])('%j is read as a bullet', (box) => {
+    const ticked = (...l: string[]) => l.map((line) => box + line)
+    const text = [
+      'Overnight Oats', 'Ingredients', ...ticked('3 cups oats', '2 cups milk', 'honey'),
+      'Instructions', ...ticked('Mix the oats and milk.', 'Chill overnight.'),
+    ].join('\n')
+    expect(read(text)).toEqual({
+      title: 'Overnight Oats',
+      rows: ['3 cup oats', '2 cup milk', 'honey'],
+      steps: ['Mix the oats and milk', 'Chill overnight'],
+    })
+  })
+
+  it('needs no headings', () => {
+    expect(read('▢ 2 eggs\n▢ 1 cup milk\nWhisk and fry.')).toEqual({ title: 'My recipe', rows: ['2 eggs', '1 cup milk'], steps: ['Whisk and fry'] })
+  })
+
+  it('can be on a line of its own', () => {
+    expect(read('Granola\nIngredients\n▢\nGranola\n▢\nyogurt\nMethod\n▢\nServe.')).toEqual({ title: 'Granola', rows: ['Granola', 'yogurt'], steps: ['Serve'] })
+  })
+
+  it('stays in a paste that is kept whole', () => {
+    const paste = '▢ 2 eggs\n▢ 1 cup milk'
+    expect(read(paste)).toEqual({ title: 'My recipe', rows: ['2 eggs', '1 cup milk'], steps: [paste] })
+  })
+})
+
 describe('a dish name that opens with a cooking word', () => {
   const lines = (...l: string[]) => l.join('\n')
   const roast = lines('Roast chicken', '1 chicken', '2 tbsp oil', 'Rub the oil on. Roast for 1 hour.')
