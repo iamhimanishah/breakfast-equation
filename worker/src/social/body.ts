@@ -14,12 +14,13 @@ export async function readCapped(req: Request, max: number): Promise<Uint8Array 
 }
 
 /**
- * `chunks` and the rest of the stream as one array, or null once it passes `max` bytes. Counts bytes as
+ * The stream as one array, or null once it passes `max` bytes. Counts bytes as
  * they stream in and stops reading there, so a missing or wrong Content-Length cannot make the Worker
  * hold more than `max` plus one chunk.
  */
-export async function readAll(reader: Reader, max: number, chunks: Uint8Array[] = []): Promise<Uint8Array | null> {
-  let size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
+async function readAll(reader: Reader, max: number): Promise<Uint8Array | null> {
+  const chunks: Uint8Array[] = []
+  let size = 0
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break

@@ -46,7 +46,7 @@ const MAX_VIDEO = 25 * MB
 type MediaBody = { media: { key: string; type: 'image' | 'video' } }
 
 /** A raw step upload, as the app sends it. `length` is the Content-Length header a browser sends with a file. */
-function postMedia(cookie: string | undefined, data: BodyInit, type: string, length?: number, e: Env = env) {
+function postMedia(cookie: string | undefined, data: BodyInit, type: string, length?: number | string, e: Env = env) {
   const headers: Record<string, string> = { Origin: PAGES, 'Content-Type': type, ...(cookie ? { Cookie: cookie } : {}) }
   if (length !== undefined) headers['Content-Length'] = String(length)
   const init: RequestInit & { duplex?: 'half' } = { method: 'POST', headers, body: data, duplex: 'half' }
@@ -58,6 +58,34 @@ function fileOf(head: Uint8Array, size: number): Uint8Array {
   const data = new Uint8Array(size)
   data.set(head)
   return data
+}
+
+/** A body that records, and fails, any attempt to read it. */
+function unreadBody() {
+  let pulled = false
+  // highWaterMark 0: the stream pulls only when someone reads it.
+  const body = new ReadableStream(
+    {
+      pull() {
+        pulled = true
+        throw new Error('body read')
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  return { body, wasRead: () => pulled }
+}
+
+/** A body that sends `chunks` one pull at a time, then fails if `fails`, else ends. */
+function chunked(chunks: Uint8Array[], fails = false) {
+  let at = 0
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (at < chunks.length) controller.enqueue(chunks[at++]!)
+      else if (fails) controller.error(new Error('upload cut off'))
+      else controller.close()
+    },
+  })
 }
 
 /** Uploads `data` as `type`, with its length, and returns the key the app gets back. */
@@ -125,38 +153,29 @@ describe('POST /api/media', () => {
   })
 
   it.each([
-    ['a photo', JPEG, 'image/jpeg'],
-    ['a video', WEBM, 'video/webm'],
-  ])('stores %s sent without a Content-Length', async (_name, head, type) => {
+    ['a 5 MB photo', JPEG, 'image/jpeg', MAX_IMAGE],
+    ['a 25 MB video', MP4, 'video/mp4', MAX_VIDEO],
+  ])('accepts %s, the cap for its kind', async (_name, head, type, size) => {
     const me = await addUser('g-1')
-    const data = fileOf(head, 70_000)
-    const res = await postMedia(await cookieFor(me), data, type)
-    expect(res.status).toBe(201)
-    expect([...media.objects.values()]).toEqual([{ data, contentType: type }])
-    expect(await mediaRows()).toMatchObject([{ bytes: 70_000 }])
-  })
-
-  it.each([
-    ['a 5 MB photo with a Content-Length', JPEG, 'image/jpeg', MAX_IMAGE, true],
-    ['a 5 MB photo without one', JPEG, 'image/jpeg', MAX_IMAGE, false],
-    ['a 25 MB video with a Content-Length', MP4, 'video/mp4', MAX_VIDEO, true],
-    ['a 25 MB video without one', MP4, 'video/mp4', MAX_VIDEO, false],
-  ])('accepts %s, the cap for its kind', async (_name, head, type, size, withLength) => {
-    const me = await addUser('g-1')
-    const res = await postMedia(await cookieFor(me), fileOf(head, size), type, withLength ? size : undefined)
+    const res = await postMedia(await cookieFor(me), fileOf(head, size), type, size)
     expect(res.status).toBe(201)
     expect(await mediaRows()).toMatchObject([{ bytes: size }])
     expect([...media.objects.values()][0]!.data.byteLength).toBe(size)
   })
 
   it.each([
-    ['a photo of 5 MB + 1', JPEG, 'image/jpeg', MAX_IMAGE + 1],
-    ['a video of 25 MB + 1', MP4, 'video/mp4', MAX_VIDEO + 1],
-  ])('answers 413 too_large to %s sent without a Content-Length, and writes nothing', async (_name, head, type, size) => {
+    ['no Content-Length', undefined],
+    ['an empty Content-Length', ''],
+    ['a Content-Length that is not a number', 'abc'],
+    ['a negative Content-Length', '-1'],
+    ['a fractional Content-Length', '1.5'],
+  ])('answers 411 length_required to an upload with %s, without reading the body', async (_name, length) => {
     const me = await addUser('g-1')
-    const res = await postMedia(await cookieFor(me), fileOf(head, size), type)
-    expect(res.status).toBe(413)
-    expect(await res.json()).toMatchObject({ error: 'too_large' })
+    const { body, wasRead } = unreadBody()
+    const res = await postMedia(await cookieFor(me), body, 'image/jpeg', length)
+    expect(res.status).toBe(411)
+    expect(await res.json()).toEqual({ error: 'length_required', message: 'The upload needs a Content-Length.' })
+    expect(wasRead()).toBe(false)
     expect(media.objects.size).toBe(0)
     expect(await count('media')).toBe(0)
   })
@@ -166,21 +185,11 @@ describe('POST /api/media', () => {
     ['a video', 'video/mp4', MAX_VIDEO + 1],
   ])('answers 413 to %s whose Content-Length is over its cap, without reading the body', async (_name, type, size) => {
     const me = await addUser('g-1')
-    let pulled = false
-    // highWaterMark 0: the stream pulls only when someone reads it.
-    const body = new ReadableStream(
-      {
-        pull() {
-          pulled = true
-          throw new Error('body read')
-        },
-      },
-      { highWaterMark: 0 },
-    )
+    const { body, wasRead } = unreadBody()
     const res = await postMedia(await cookieFor(me), body, type, size)
     expect(res.status).toBe(413)
     expect(await res.json()).toMatchObject({ error: 'too_large' })
-    expect(pulled).toBe(false)
+    expect(wasRead()).toBe(false)
     expect(media.objects.size).toBe(0)
   })
 
@@ -246,6 +255,40 @@ describe('POST /api/media', () => {
     const res = await postMedia(await cookieFor(me), fileOf(MP4, 1000), 'video/mp4', 1000)
     expect(res.status).toBe(500)
     expect(await res.json()).toEqual({ error: 'server' })
+    expect(await count('media')).toBe(0)
+  })
+
+  it.each([
+    ['holds more than its Content-Length', 413, false],
+    ['breaks off', 500, true],
+  ])('leaves no object when the put resolves and then the body %s', async (_why, status, fails) => {
+    const me = await addUser('g-1')
+    // Stores and resolves at once, and drains the stream afterwards.
+    media.put = async (key, value) => {
+      ;(value as ReadableStream).pipeTo(new WritableStream()).catch(() => {})
+      media.objects.set(key, { data: new Uint8Array(), contentType: undefined })
+      return { key }
+    }
+    const body = chunked([fileOf(JPEG, 80), new Uint8Array(80)], fails)
+    const res = await postMedia(await cookieFor(me), body, 'image/jpeg', fails ? 200 : 100)
+    expect(res.status).toBe(status)
+    expect(media.objects.size).toBe(0)
+    expect(await count('media')).toBe(0)
+  })
+
+  it('answers 500 and keeps nothing when R2 reads part of the body, cancels it and fails', async () => {
+    const me = await addUser('g-1')
+    media.put = async (_key, value) => {
+      const reader = (value as ReadableStream).getReader()
+      await reader.read()
+      await reader.cancel()
+      throw new Error('R2 put failed')
+    }
+    const body = chunked([fileOf(JPEG, 80), new Uint8Array(80), new Uint8Array(80)])
+    const res = await postMedia(await cookieFor(me), body, 'image/jpeg', 240)
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'server' })
+    expect(media.objects.size).toBe(0)
     expect(await count('media')).toBe(0)
   })
 
@@ -382,6 +425,24 @@ describe('POST /api/recipes', () => {
     expect(links).toEqual(expect.arrayContaining(ids.flatMap(({ id }) => [photo, clip].map((key) => ({ recipeId: id, mediaKey: `media/${me.id}/${key}` })))))
   })
 
+  it('sends one upload used on two steps, linked once to each recipe', async () => {
+    const me = await addUser('g-me')
+    const fay = await addUser('g-fay')
+    const gus = await addUser('g-gus')
+    await befriendAll(me, fay, gus)
+    const cookie = await cookieFor(me)
+    const media = { key: await uploaded(cookie), type: 'image' }
+    const steps = [
+      { text: 'Mash the avocado.', action: 'mash', media },
+      { text: 'Toast the bread.', action: 'toast', media },
+    ]
+    expect((await send(cookie, recipe([fay.id, gus.id], { steps }))).status).toBe(201)
+    const { results } = await db
+      .prepare('SELECT r.recipient_id AS recipientId, m.media_key AS mediaKey FROM recipe_media m JOIN recipes r ON r.id = m.recipe_id ORDER BY r.recipient_id')
+      .all()
+    expect(results).toEqual([fay.id, gus.id].sort().map((recipientId) => ({ recipientId, mediaKey: `media/${me.id}/${media.key}` })))
+  })
+
   it.each([
     ['not given', {}],
     ['null', { servings: null }],
@@ -457,6 +518,7 @@ describe('POST /api/recipes', () => {
   it.each([
     ['a title of 81 characters', { title: 'T'.repeat(81) }, /title/],
     ['a blank title', { title: '   ' }, /title/],
+    ['a title of only a zero-width space', { title: '\u200B' }, /title/],
     ['no title', { title: undefined }, /title/],
     ['a title that is not text', { title: 7 }, /title/],
     ['no steps', { steps: [] }, /steps/],

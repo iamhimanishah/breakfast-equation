@@ -10,7 +10,7 @@ describe('mediaType', () => {
     ['a WebM', WEBM, 'video', 'video/webm'],
     ['a QuickTime movie', MOV, 'video', 'video/quicktime'],
     ['an MP4 with the isom brand', MP4, 'video', 'video/mp4'],
-    ...['iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'M4V ', 'MSNV'].map((brand) => [`an MP4 with the ${brand} brand`, ftyp(brand), 'video', 'video/mp4']),
+    ...['iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'avc1', 'M4V ', 'MSNV'].map((brand) => [`an MP4 with the ${brand} brand`, ftyp(brand), 'video', 'video/mp4']),
   ])('knows %s', (_name, data, kind, contentType) => {
     expect(mediaType(data as Uint8Array)).toEqual({ kind, contentType })
   })

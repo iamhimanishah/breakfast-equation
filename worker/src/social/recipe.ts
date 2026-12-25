@@ -2,6 +2,7 @@
 
 import { STEP_ACTIONS } from './breakdown.ts'
 import type { MediaKind } from './media.ts'
+import { looksEmpty } from './names.ts'
 
 /** The stored recipe payload, as UTF-8 JSON. */
 const MAX_PAYLOAD = 32_768
@@ -25,7 +26,7 @@ type Send = { recipe: { title: string; steps: SentStep[]; ingredients: Ingredien
  */
 export function readSend(body: Record<string, unknown>): Send | string {
   const title = trimmed(body.title, 1, MAX_RECIPE_TITLE)
-  if (title === null) return `The title is 1 to ${MAX_RECIPE_TITLE} characters.`
+  if (title === null || looksEmpty(title)) return `The title is 1 to ${MAX_RECIPE_TITLE} characters.`
 
   if (!Array.isArray(body.ingredients) || body.ingredients.length > MAX_INGREDIENTS) return `Ingredients are a list of at most ${MAX_INGREDIENTS} rows.`
   const ingredients: Ingredient[] = []

@@ -1,7 +1,7 @@
 /** Step photos and videos: what an upload may be, how large, and where it lives in and goes to and from R2. */
 
 import type { Env } from '../env.ts'
-import { readAll, type Reader } from './body.ts'
+import type { Reader } from './body.ts'
 import { imageType } from './faces.ts'
 
 export type MediaKind = 'image' | 'video'
@@ -26,7 +26,7 @@ const JPEG = [0xff, 0xd8, 0xff]
 /** The EBML header every WebM starts with. */
 const WEBM = [0x1a, 0x45, 0xdf, 0xa3]
 /** Major brands of MP4 video. HEIC and AVIF photos and 3GP videos share the box format, so brands are listed, not guessed. */
-const MP4_BRANDS = ['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'M4V ', 'M4VH', 'M4VP', 'MSNV']
+const MP4_BRANDS = ['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'avc1', 'M4V ', 'M4VH', 'M4VP', 'MSNV']
 
 /** The kind an allowed Content-Type stands for, or null for any other type. */
 export function mediaKind(contentType: string): MediaKind | null {
@@ -69,11 +69,10 @@ export async function deleteObject(env: Env, key: string, prefix: string): Promi
 class TooLarge extends Error {}
 
 /**
- * Stores the body in R2, starting with `head`, the bytes already read for the magic-byte check. With a
- * Content-Length the bytes stream straight through, so a 25 MB video is never held in memory: R2 needs a
- * stream of known length, which FixedLengthStream gives, and it errors on more or fewer bytes than that.
- * Without a Content-Length the body is read into memory first, up to `max`. Returns the size stored, or
- * null, with nothing stored, once the body passes `max` or its declared length.
+ * Stores the body in R2, starting with `head`, the bytes already read for the magic-byte check. The bytes
+ * stream straight through, so a 25 MB video is never held in memory: R2 needs a stream of known length
+ * (the Content-Length), which FixedLengthStream gives, and it errors on more or fewer bytes than that.
+ * Returns the size stored, or null once the body passes its declared length. A failed upload leaves no object.
  */
 export async function storeBody(
   env: Env,
@@ -81,16 +80,9 @@ export async function storeBody(
   contentType: string,
   reader: Reader,
   head: Uint8Array,
-  length: number | null,
-  max: number,
+  length: number,
 ): Promise<number | null> {
   const options = { httpMetadata: { contentType } }
-  if (length === null) {
-    const bytes = await readAll(reader, max, [head])
-    if (!bytes) return null
-    await env.MEDIA.put(key, bytes, options)
-    return bytes.byteLength
-  }
   const { readable, writable } = new FixedLengthStream(length)
   const [put, pumped] = await Promise.allSettled([
     env.MEDIA.put(key, readable, options).catch((e: unknown) => {
@@ -100,6 +92,8 @@ export async function storeBody(
     }),
     pump(reader, head, writable.getWriter(), length),
   ])
+  // R2 can resolve the put before the pump fails. That object would get no row, so no row-based cleanup finds it.
+  if (pumped.status === 'rejected' && put.status === 'fulfilled') await deleteObject(env, key, key.slice(0, key.lastIndexOf('/')))
   // The pump errors the stream before any byte past `length`, so R2 stores nothing.
   if (pumped.status === 'rejected' && pumped.reason instanceof TooLarge) return null
   if (put.status === 'rejected') throw put.reason

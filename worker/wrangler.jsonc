@@ -3,7 +3,8 @@
   "name": "breakfast-equation",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // No invocation logs: they keep each request's full URL, with invite codes and media keys. Our own log line hides those.
+  "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "invocation_logs": false } },
   "vars": {
     // Only the GitHub Pages site may call the Worker from a browser.
     "ALLOWED_ORIGINS": "https://iamhimanishah.github.io",

@@ -95,6 +95,7 @@ const SIGNED_OUT = { error: 'signed_out' }
 const BAD_NAME = { error: 'bad_name', message: 'A name is 1 to 40 characters.' }
 const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
 const TOO_LARGE = { error: 'too_large', message: 'The image is over 256 KB.' }
+const LENGTH_REQUIRED = { error: 'length_required', message: 'The upload needs a Content-Length.' }
 const AI_FAILED = { error: 'ai_failed', message: 'The AI breakdown is not available right now. Your steps are still here to edit.' }
 const AI_UNREADABLE = { error: 'ai_unreadable', message: 'The AI reply could not be used. Your steps are still here to edit.' }
 const AI_OFF = { error: 'ai_limit', message: 'AI breakdowns are turned off right now. Your steps are still here to edit.' }
@@ -519,22 +520,24 @@ function dailyAiPerUser(env: Env): number {
 
 /**
  * POST /api/media with a step's raw photo or video as the body. Nothing reaches R2 until the declared
- * type, the size cap for its kind and the magic bytes pass. The row is written after the object, which is
- * deleted again if the row cannot be saved. The app only ever sees the uuid at the end of the R2 key.
+ * type, the Content-Length (required, and within the cap for its kind) and the magic bytes pass. The row
+ * is written after the object, which is deleted again if the row cannot be saved. The app only ever sees
+ * the uuid at the end of the R2 key.
  */
 async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
   const declared = req.headers.get('Content-Type')?.split(';')[0]!.trim().toLowerCase() ?? ''
   const kind = mediaKind(declared)
-  if (!kind || !req.body) return json(415, BAD_MEDIA, cors)
-  const max = MAX_MEDIA_BYTES[kind]
+  if (!kind) return json(415, BAD_MEDIA, cors)
   const length = declaredLength(req)
-  if (length !== null && length > max) return json(413, MEDIA_TOO_LARGE[kind], cors)
+  if (length === null) return json(411, LENGTH_REQUIRED, cors)
+  if (length > MAX_MEDIA_BYTES[kind]) return json(413, MEDIA_TOO_LARGE[kind], cors)
+  if (!req.body) return json(415, BAD_MEDIA, cors)
 
   const reader: Reader = req.body.getReader()
   const head = await readHead(reader, SNIFF_BYTES)
-  if (head.byteLength > (length ?? max)) {
+  if (head.byteLength > length) {
     await reader.cancel()
     return json(413, MEDIA_TOO_LARGE[kind], cors)
   }
@@ -545,7 +548,7 @@ async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Pro
 
   const id = crypto.randomUUID()
   const key = mediaObjectKey(user.id, id)
-  const bytes = await storeBody(env, key, declared, reader, head, length, max)
+  const bytes = await storeBody(env, key, declared, reader, head, length)
   if (bytes === null) return json(413, MEDIA_TOO_LARGE[kind], cors)
   try {
     await addMedia(env.DB, { key, ownerId: user.id, kind, contentType: declared, bytes }, now)
