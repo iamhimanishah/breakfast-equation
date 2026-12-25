@@ -80,8 +80,9 @@ export const EXAMPLE = {
 
 const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*:?$/i
 const INGREDIENTS_HEADING = /^ingredients\s*:?$/i
-// Recipe cards put these after the method. parse.ts reads them as headings too.
-const NOTES_HEADING = /^(?:notes|tips|nutrition)\s*:?$/i
+// Recipe cards put these after the method. parse.ts knows only "Notes", "Tips" and "Nutrition".
+const NOTES_HEADING =
+  /^(?:(?:(?:recipe|cook['\u2019]?s|chef['\u2019]?s)\s+)?(?:notes?|tips?)|nutrition(?:al)?(?:\s+(?:facts|info|information))?)\s*:?$/i
 // A line opening with one of these is an instruction. Separate from the action keywords, which
 // include food words. "meanwhile" is no verb, but it opens a method line all the same.
 const COOKING_VERBS = new Set(
@@ -375,7 +376,7 @@ function merge(parts: string[]): string[] {
 }
 
 /** The ingredient lines of a paste: what parse.ts reads as one, without the recipe's title line,
- * the lines the steps use, metadata, "Step N" labels and nameless lines. When the title passed isn't
+ * the lines the steps use, metadata, Notes headings, "Step N" labels and nameless lines. When the title passed isn't
  * that line, it stays out only if it starts with a capital or a number, as a heading does. Above an Ingredients heading only an
  * ingredient row counts. With no heading, an instruction or sentence that doesn't start with a
  * number is an intro until the first ingredient row. */
@@ -389,6 +390,10 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
   const recipe = parseRecipe(text)
   // parse.ts takes a first line with no amount as its title. That can be an ingredient here.
   const parsedLines = recipe.title !== undefined && lines.includes(recipe.title) ? [parseLine(recipe.title), ...recipe.lines] : recipe.lines
+  // The list starts at its heading or its first row. The first Notes heading below that ends it.
+  const firstRow = parsedLines.find(({ raw }) => isIngredient(readLine(raw, false)))
+  const listAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l) || l === firstRow?.raw)
+  const notesAt = listAt < 0 ? -1 : lines.findIndex((l, i) => i > listAt && NOTES_HEADING.test(l))
   let from = 0
   let listed = false
   return parsedLines.filter((parsed) => {
@@ -396,6 +401,7 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
     const at = lines.indexOf(parsed.raw, from)
     from = at + 1
     if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw) || parsed.name === '') return false
+    if (NOTES_HEADING.test(parsed.raw) || (notesAt >= 0 && at > notesAt)) return false
     const line = readLine(parsed.raw, false)
     if (isMetadata(line.content)) return false
     if (at < headingAt) return isIngredient(line)

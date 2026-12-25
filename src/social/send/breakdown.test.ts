@@ -238,6 +238,20 @@ describe('breakDown', () => {
     expect(texts(card)).toEqual(AVOCADO_STEPS)
   })
 
+  it.each([
+    'Note', 'Note:', 'tip', 'Recipe Notes', 'RECIPE NOTES:', 'Recipe tip', "Cook's Notes", 'Cook\u2019s note:', 'Cooks Tips',
+    "Chef's Tips", 'CHEF\u2019S TIP', 'Chefs notes', 'Nutrition Facts', 'Nutrition Information:', 'Nutrition info', 'Nutritional Information',
+  ])('ends the method at the heading "%s"', (heading) => {
+    expect(texts(`${AVOCADO_CARD}${heading}\nAdd a squeeze of lemon if you like.`)).toEqual(AVOCADO_STEPS)
+  })
+
+  it.each(['Note the time', 'Tips for crisp edges', 'Nutrition per serving: 320 kcal', "Cook's treat", 'Recipe'])(
+    'takes "%s" for a step, not a heading',
+    (line) => {
+      expect(texts(`${AVOCADO_CARD}${line}.\nServe.`)).toEqual([...AVOCADO_STEPS, line, 'Serve'])
+    },
+  )
+
   it('reads a method section that starts after a Notes section', () => {
     expect(texts('Method\nMix the batter.\n\nNotes\nRest it if you can.\n\nDirections\nFry in butter.')).toEqual(['Mix the batter', 'Fry in butter'])
   })
@@ -912,6 +926,40 @@ describe('ingredientLines under a heading and before one', () => {
       }
     },
   )
+})
+
+describe('a Notes or Nutrition heading that parse.ts does not know', () => {
+  const lines = (...l: string[]) => l.join('\n')
+  const names = (text: string) => ingredientLines(text, titleLine(text, fillTitle('', text))).map((l) => l.name)
+  const steps = (text: string) => texts(text, titleLine(text, fillTitle('', text)))
+  const METHOD = ['Mix the oats and milk.', 'Chill overnight.']
+  const NOTES = ['Recipe Notes', 'Keeps for 3 days in the fridge.', 'Use any milk.']
+  const NUTRITION = ['Nutrition Facts', 'Calories 250', 'Fat 5 g', 'Protein 9 g']
+
+  it.each([
+    ['notes', lines('Overnight Oats', 'Ingredients', '3 cups oats', '2 cups milk', 'Instructions', ...METHOD, ...NOTES)],
+    ['notes, with no other heading', lines('Overnight Oats', '3 cups oats', '2 cups milk', ...METHOD, ...NOTES)],
+    ['a nutrition table', lines('Overnight Oats', 'Ingredients', '3 cups oats', '2 cups milk', 'Instructions', ...METHOD, ...NUTRITION)],
+    ['a nutrition table, with no other heading', lines('Overnight Oats', '3 cups oats', '2 cups milk', ...METHOD, ...NUTRITION)],
+  ])('ends the rows and the steps above %s', (_what, text) => {
+    expect(names(text)).toEqual(['oats', 'milk'])
+    expect(steps(text)).toEqual(['Mix the oats and milk', 'Chill overnight'])
+  })
+
+  it('ends a list that gives no amounts, under its heading', () => {
+    expect(names(lines('Ingredients', 'sourdough', 'butter', "Cook's Notes", 'any bread works', 'Method', 'Toast it.'))).toEqual(['sourdough', 'butter'])
+  })
+
+  it.each(['Recipe Notes:', 'Recipe Notes'])('keeps the rows below "%s" when no list came before it', (heading) => {
+    const list = ['2 eggs', '1 cup milk']
+    for (const recipe of [[...list, 'Whisk.'], [...list, 'Method', 'Whisk.'], ['Ingredients', ...list, 'Method', 'Whisk.']]) {
+      expect(names(lines(heading, 'Great with coffee.', ...recipe))).toEqual(['eggs', 'milk'])
+      // The servings are no list.
+      expect(names(lines('Pancakes', '4 servings', heading, 'Great with coffee.', ...recipe))).toEqual(['eggs', 'milk'])
+    }
+    // No row gives an amount.
+    expect(names(lines('Smoothie', heading, 'Great with coffee.', 'banana', 'spinach', 'Method', 'Blend.'))).toEqual(['banana', 'spinach'])
+  })
 })
 
 describe('no ingredient becomes the title, no byline becomes an ingredient', () => {
