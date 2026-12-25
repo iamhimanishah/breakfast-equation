@@ -695,6 +695,22 @@ describe('POST /api/recipes, sent again', () => {
     await expectOneSend(body.id, await Promise.all([post(), post()]))
   })
 
+  // The lookup of the id comes before every check that can fail by then.
+  it.each<[string, (sent: Awaited<ReturnType<typeof ready>>) => Promise<unknown>, string[]]>([
+    ['someone who got it is no longer a friend', ({ cookie, fay }) => call('DELETE', `/api/friends/${fay.id}`, { cookie }), ['Gus']],
+    ['its photo is gone', () => db.prepare('DELETE FROM media').run(), ['Fay', 'Gus']],
+  ])('is still answered as sent when %s, and writes nothing', async (_why, meanwhile, names) => {
+    const sent = await ready()
+    expect((await send(sent.cookie, sent.body)).status).toBe(201)
+    await meanwhile(sent)
+    const written = async () => [await count('feed_items'), await count('recipes'), await count('recipe_media')]
+    const before = await written()
+    const res = await send(sent.cookie, sent.body)
+    expect(res.status).toBe(201)
+    expect(((await res.json()) as { sentTo: { name: string }[] }).sentTo.map(({ name }) => name).sort()).toEqual(names)
+    expect(await written()).toEqual(before)
+  })
+
   it('refuses an id that another sender used, and writes nothing of theirs', async () => {
     const { me, fay, gus, cookie, body } = await ready()
     expect((await send(cookie, body)).status).toBe(201)
