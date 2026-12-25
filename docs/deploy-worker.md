@@ -130,7 +130,13 @@ The social app signs people in with Google. You need a Google OAuth client for t
 
 Real Google sign-in from the live site waits for the custom domain (phase S7). Until the site and the Worker share one domain, the browser won't send the Worker's sign-in cookie from a `github.io` page to a `workers.dev` address.
 
-**Local work.** Create `worker/.dev.vars` (it's gitignored) with these lines, next to the ones from `.dev.vars.example`:
+**Local work.** First set up the local database. In the `worker` folder, run this, and again whenever a new file appears in `worker/migrations`:
+
+```sh
+npx wrangler d1 migrations apply DB --local
+```
+
+Then create `worker/.dev.vars` (it's gitignored) with these lines, next to the ones from `.dev.vars.example`:
 
 ```
 DEV_AUTH=on
