@@ -19,9 +19,16 @@ export default function Send() {
   const me = useAuth().me!
   const { media, clear: clearMedia } = useStepMedia()
   const { draft, update, clear } = useDraft(me.id, (kept) => {
+    const marked = kept.steps.filter((s) => s.media)
     // Photos don't outlive a reload. The steps' cards say so, where stage 4 would leave them out without a word.
-    const lost = kept.steps.some((s) => s.media && media[s.id]?.status !== 'ready')
-    return kept.stage === 4 && lost && !isOnTheWay(kept.sendId) ? { ...kept, stage: 3 } : kept
+    const incomplete = marked.some((s) => media[s.id]?.status !== 'ready')
+    // Without the ones that are gone, or with others in their place, it is still the same send: friends may have it already.
+    const lost = marked.some((s) => !media[s.id])
+    return {
+      ...kept,
+      stage: kept.stage === 4 && incomplete && !isOnTheWay(kept) ? 3 : kept.stage,
+      attempt: kept.attempt && lost ? { ...kept.attempt, media: null } : kept.attempt,
+    }
   })
   const { sending, sent, failure, send, sendAnother } = useSend(me.id, { draft, update, clear })
   const stageBox = useRef<HTMLDivElement>(null)

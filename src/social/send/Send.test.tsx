@@ -406,7 +406,7 @@ describe('the draft', () => {
 })
 
 describe('useDraft', () => {
-  const FRESH = { stage: 1, title: '', text: '', ingredients: [], ingFrom: null, steps: [], stepsFrom: null, recipients: [], sendId: null }
+  const FRESH = { stage: 1, title: '', text: '', ingredients: [], ingFrom: null, steps: [], stepsFrom: null, recipients: [], attempt: null }
   const FULL = {
     stage: 4,
     title: 'Eggs',
@@ -416,24 +416,30 @@ describe('useDraft', () => {
     steps: [{ id: 'b', text: 'Fry', action: 'stir', media: true, edit: 'Fry it' }],
     stepsFrom: { text: '2 eggs', title: 'Brunch' },
     recipients: ['f1'],
-    sendId: 'id-1',
-  } as const
+    attempt: { id: 'id-1', recipe: '{"title":"Eggs"}', media: '["k1"]', to: ['f1'] },
+  }
 
-  test('saves 300 ms after the last change', () => {
+  test('saves a change at once, and a run of them 300 ms after the last', () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useDraft('u1'))
     act(() => result.current.update({ title: 'E' }))
+    expect(stored()).toEqual({ v: 1, ...FRESH, title: 'E' })
+    act(() => void vi.advanceTimersByTime(299))
+    act(() => result.current.update({ title: 'Eg' }))
     act(() => void vi.advanceTimersByTime(299))
     act(() => result.current.update({ title: 'Eggs' }))
     act(() => void vi.advanceTimersByTime(299))
-    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(stored().title).toBe('E')
     act(() => void vi.advanceTimersByTime(1))
-    expect(stored()).toEqual({ v: 1, ...FRESH, title: 'Eggs' })
+    expect(stored().title).toBe('Eggs')
+    act(() => result.current.update({ title: 'Ham' }))
+    expect(stored().title).toBe('Ham')
   })
 
   test.each(['pagehide', 'unmount'])('saves at once on %s', (how) => {
     const { result, unmount } = renderHook(() => useDraft('u1'))
-    act(() => result.current.update({ title: 'Eggs' }))
+    for (const title of ['E', 'Eggs']) act(() => result.current.update({ title }))
+    expect(stored().title).toBe('E')
     if (how === 'unmount') unmount()
     else act(() => void window.dispatchEvent(new Event('pagehide')))
     expect(stored().title).toBe('Eggs')
@@ -449,9 +455,13 @@ describe('useDraft', () => {
     expect(result.current.draft.title).toBe('Eggs on toast')
   })
 
-  test('reads back a whole draft', () => {
-    localStorage.setItem(KEY, JSON.stringify({ v: 1, ...FULL }))
-    expect(renderHook(() => useDraft('u1')).result.current.draft).toEqual(FULL)
+  test.each([
+    ['a whole draft', FULL],
+    ['one that was never sent', { ...FULL, attempt: null }],
+    ['one whose files are gone', { ...FULL, attempt: { ...FULL.attempt, media: null } }],
+  ])('reads back %s', (_, draft) => {
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, ...draft }))
+    expect(renderHook(() => useDraft('u1')).result.current.draft).toEqual(draft)
   })
 
   test.each([
@@ -472,44 +482,15 @@ describe('useDraft', () => {
     ['a wrong photo mark', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], media: 'x' }] })],
     ['a wrong open edit', JSON.stringify({ v: 1, ...FULL, steps: [{ ...FULL.steps[0], edit: 3 }] })],
     ['a wrong recipient', JSON.stringify({ v: 1, ...FULL, recipients: [1] })],
-    ['a wrong send id', JSON.stringify({ v: 1, ...FULL, sendId: 1 })],
+    ['a send id from before the last attempt was kept', JSON.stringify({ v: 1, ...FULL, attempt: undefined, sendId: 'id-1' })],
+    ['a last attempt that is no object', JSON.stringify({ v: 1, ...FULL, attempt: 'id-1' })],
+    ['a last attempt with a wrong id', JSON.stringify({ v: 1, ...FULL, attempt: { ...FULL.attempt, id: 1 } })],
+    ['a last attempt without its recipe', JSON.stringify({ v: 1, ...FULL, attempt: { ...FULL.attempt, recipe: undefined } })],
+    ['a last attempt with wrong files', JSON.stringify({ v: 1, ...FULL, attempt: { ...FULL.attempt, media: ['k1'] } })],
+    ['a last attempt to a wrong friend', JSON.stringify({ v: 1, ...FULL, attempt: { ...FULL.attempt, to: [1] } })],
   ])('starts fresh from %s', (_, raw) => {
     localStorage.setItem(KEY, raw)
     expect(renderHook(() => useDraft('u1')).result.current.draft).toEqual(FRESH)
-  })
-
-  describe('the send id', () => {
-    /** The send id of a draft that has one, after this change. */
-    function after(change: Partial<Draft>) {
-      localStorage.setItem(KEY, JSON.stringify({ v: 1, ...FULL }))
-      const { result } = renderHook(() => useDraft('u1'))
-      act(() => result.current.update(change))
-      return result.current.draft.sendId
-    }
-    const [row] = FULL.ingredients
-    const [fry] = FULL.steps
-
-    test.each<[string, Partial<Draft>]>([
-      ['the title', { title: 'Ham' }],
-      ['the text', { text: '3 eggs' }],
-      ['a row', { ingredients: [{ ...row, qty: '3' }] }],
-      ['the text of a step', { steps: [{ ...fry, text: 'Boil' }] }],
-      ['the action of a step', { steps: [{ ...fry, action: 'flip' }] }],
-      ['the photo of a step', { steps: [{ ...fry, media: false }] }],
-      ['the recipients', { recipients: ['f1', 'f2'] }],
-    ])('goes with a change of %s, since that is another recipe to send', (_what, change) => {
-      expect(after(change)).toBeNull()
-    })
-
-    test.each<[string, Partial<Draft>]>([
-      ['the stage', { stage: 3 }],
-      ['nothing', { title: 'Eggs', steps: [{ ...fry }], recipients: ['f1'] }],
-      ['what is typed in an open editor', { steps: [{ ...fry, edit: null }] }],
-      ['a step that is not saved yet', { steps: [fry, { id: 'c', text: '', action: 'stir', media: false, edit: 'Serve' }] }],
-      ['the recipients by an update that keeps it', { recipients: [], sendId: 'id-1' }],
-    ])('stays with a change of %s', (_what, change) => {
-      expect(after(change)).toBe('id-1')
-    })
   })
 
   test('removes a fresh draft instead of saving it', () => {
@@ -585,6 +566,66 @@ describe('useDraft', () => {
     expect(result.current.draft).toEqual(FRESH)
     unmount()
     expect(localStorage.length).toBe(0)
+  })
+
+  describe('with the page open in another tab', () => {
+    /** Has the other tab save a draft, or remove it, which the browser tells this one. */
+    function otherTab(draft: object | null, key = KEY) {
+      if (draft) localStorage.setItem(key, JSON.stringify({ v: 1, ...FRESH, ...draft }))
+      else localStorage.removeItem(key)
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key })))
+    }
+
+    test('goes along with what is saved there', () => {
+      const { result } = renderHook(() => useDraft('u1'))
+      otherTab({ title: 'Eggs' })
+      expect(result.current.draft.title).toBe('Eggs')
+      otherTab(null)
+      expect(result.current.draft).toEqual(FRESH)
+      otherTab({ title: 'Ham' })
+      // Back to what it was before that, which is a change too.
+      act(() => result.current.update({ title: '' }))
+      expect(stored()).toBeNull()
+    })
+
+    test('keeps what is typed here and not saved yet', () => {
+      vi.useFakeTimers()
+      const { result } = renderHook(() => useDraft('u1'))
+      for (const title of ['H', 'Ham']) act(() => result.current.update({ title }))
+      otherTab({ title: 'Eggs' })
+      expect(result.current.draft.title).toBe('Ham')
+      act(() => void vi.advanceTimersByTime(300))
+      expect(stored().title).toBe('Ham')
+      otherTab({ title: 'Toast' })
+      expect(result.current.draft.title).toBe('Toast')
+    })
+
+    test('counts an update that changes nothing as nothing to save', () => {
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, ...FULL }))
+      const { result } = renderHook(() => useDraft('u1'))
+      // As when the friends have loaded, twice, and nobody is gone.
+      for (let i = 0; i < 2; i++) act(() => result.current.update({ recipients: ['f1'] }))
+      otherTab({ title: 'Eggs on toast' })
+      expect(result.current.draft.title).toBe('Eggs on toast')
+    })
+
+    test("leaves another person's draft there", () => {
+      const { result } = renderHook(() => useDraft('u1'))
+      act(() => result.current.update({ title: 'Mine' }))
+      act(() => void window.dispatchEvent(new Event('pagehide')))
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, ...FRESH, title: 'Not told yet' }))
+      otherTab({ title: 'Theirs' }, 'be-send-draft:u2')
+      expect(result.current.draft.title).toBe('Mine')
+    })
+
+    test('opens it as this page has to by now', () => {
+      const { result, rerender } = renderHook(({ stage }) => useDraft('u1', (kept) => ({ ...kept, stage })), {
+        initialProps: { stage: 1 as Draft['stage'] },
+      })
+      rerender({ stage: 3 })
+      otherTab({ stage: 4, title: 'Eggs' })
+      expect(result.current.draft).toMatchObject({ stage: 3, title: 'Eggs' })
+    })
   })
 
   test('keeps a change made before the mount effect runs', () => {

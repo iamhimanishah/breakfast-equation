@@ -1,6 +1,6 @@
-// What the tests of the Send page's stages share: the page on a stored draft, its step cards, and
-// photos answered by hand. Each test file mocks '../api.ts' and './media.ts' itself, and calls
-// setUp before each test.
+// What the tests of the Send page's stages share: the page on a stored draft, its step cards and
+// friends, and photos and sends answered by hand. Each test file mocks '../api.ts' and './media.ts'
+// itself, and calls setUp before each test.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createElement, StrictMode } from 'react'
@@ -33,7 +33,7 @@ export const SERVE = step('s3', 'Serve', { action: 'serve' })
 export function open(steps: StepRow[] = [WHISK, FRY, SERVE], over: Partial<Draft> = {}) {
   const { title = 'Eggs', text = TEXT } = over
   const from = { text, title }
-  const draft: Draft = { stage: 3, title, text, ingredients: ingredientRows(text, title), ingFrom: from, steps, stepsFrom: from, recipients: [], sendId: null, ...over }
+  const draft: Draft = { stage: 3, title, text, ingredients: ingredientRows(text, title), ingFrom: from, steps, stepsFrom: from, recipients: [], attempt: null, ...over }
   localStorage.setItem(KEY, JSON.stringify({ v: 1, ...draft }))
   return render(page())
 }
@@ -48,11 +48,12 @@ export const type = (n: number, value: string) => fireEvent.change(field(n), { t
 export const inCard = (n: number, name: string) => card(n).getByRole('button', { name })
 export const press = (n: number, name: string) => userEvent.click(inCard(n, name))
 export const texts = () => cards().map((c) => c.querySelector('p')!.textContent)
-/** The steps as saved on the device. */
-export function saved(): StepRow[] {
+/** The draft as saved on the device. */
+export function savedDraft(): Draft {
   act(() => void window.dispatchEvent(new Event('pagehide')))
-  return JSON.parse(localStorage.getItem(KEY)!).steps
+  return JSON.parse(localStorage.getItem(KEY)!)
 }
+export const saved = () => savedDraft().steps
 
 /** Runs `run` right after the next change of the page is shown, before React has run its effects. */
 export const inTheGap = (run: () => void) =>
@@ -79,6 +80,62 @@ export async function addPhoto(n: number, nth = 0) {
   await pick(n)
   await prepared()
   await uploads[nth].answer(`k${n}`)
+}
+
+export const ARI: api.Person = { id: 'f1', name: 'Ari', faceKey: 'k9' }
+export const BO: api.Person = { id: 'f2', name: 'Bo', faceKey: null }
+export const CY: api.Person = { id: 'f3', name: 'Cy', faceKey: null }
+export const listOf = (friends: api.Person[]): api.FriendsList => ({ friends, requests: [], sent: [], invites: [] })
+
+/** Opens the page on stage 4 with these friends to choose from. */
+export async function toFriends(friends = [ARI, BO, CY], over: Partial<Draft> = {}) {
+  vi.mocked(api.getFriends).mockResolvedValue(listOf(friends))
+  const view = open(undefined, { stage: 4, ...over })
+  await act(async () => {})
+  return view
+}
+
+/** From the steps to the friends. */
+export async function next() {
+  fireEvent.click(button('Next: choose friends'))
+  await act(async () => {})
+}
+
+/** Opens the page on the steps, gives one a photo, whose preview is blob:1, and goes on to the friends. */
+export async function toFriendsWithPhoto(n: number, friends = [ARI]) {
+  vi.mocked(api.getFriends).mockResolvedValue(listOf(friends))
+  const view = open(undefined, { recipients: ['f1'] })
+  await addPhoto(n)
+  await next()
+  return view
+}
+
+/** To another page of the app, or back, by its link in the menu. */
+export async function visit(link: string) {
+  await userEvent.click(screen.getByRole('link', { name: link }))
+  await act(async () => {})
+}
+
+export const chip = button
+export const pressed = () => screen.queryAllByRole('button', { pressed: true }).map((b) => b.textContent)
+export const sendButton = () => screen.getByRole('button', { name: /^Send( to \d+ friends)?$|^Sending$/ })
+export const blocked = (b: HTMLElement) => b.getAttribute('aria-disabled') === 'true'
+
+/** Each send, answered by hand. `resolve` does it without act. */
+export const sends: { input: api.SendInput; resolve(to: api.Person[]): void; ok(to: api.Person[]): Promise<void>; fail(e: unknown): Promise<void> }[] = []
+
+/** Goes with setUp in a test file that mocks getFriends and sendRecipe too. */
+export function setUpSends() {
+  vi.mocked(api.getFriends).mockReset()
+  sends.length = 0
+  vi.mocked(api.sendRecipe)
+    .mockReset()
+    .mockImplementation(
+      (input) =>
+        new Promise((resolve, reject) =>
+          sends.push({ input, resolve, ok: (to) => act(async () => resolve(to)), fail: (e) => act(async () => reject(e)) }),
+        ),
+    )
 }
 
 export function setUp() {

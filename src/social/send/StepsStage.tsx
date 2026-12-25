@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { breakdownWithAi, faceUrl, messageOf } from '../api.ts'
 import { useAuth } from '../auth-context.ts'
 import { actionFor, MAX_CHARS, MAX_STEPS } from './breakdown.ts'
@@ -40,7 +40,9 @@ export default function StepsStage({ draft, update, notice = '' }: Props) {
   // A new step counts from its first Save, so there is always one that has a text.
   const only = steps.filter((s) => s.text !== '').length === 1
 
-  const fewFromRules = useMemo(() => recipeSteps(draft.text, draft.title).length < ENOUGH_STEPS, [draft.text, draft.title])
+  // Counted as when the steps were made: under another title, the title line can be a step.
+  const from = draft.stepsFrom ?? draft
+  const fewFromRules = useMemo(() => recipeSteps(from.text, from.title).length < ENOUGH_STEPS, [from.text, from.title])
 
   useEffect(() => {
     here.current = true
@@ -59,14 +61,15 @@ export default function StepsStage({ draft, update, notice = '' }: Props) {
     focusNext.current = null
   })
 
-  // The draft marks the steps that have a file, so that the card can say after a reload that it is
-  // gone. One that failed was never there.
-  useEffect(() => {
-    const mark = (s: StepRow) => (media[s.id] ? media[s.id].status !== 'failed' : s.media)
-    const wrong = new Map(steps.filter((s) => mark(s) !== s.media).map((s) => [s.id, mark(s)]))
+  // The card marks its step when a file is picked, so that it can say after a reload that it is gone.
+  // One that failed was never there, so its mark goes. Only as it fails, not whenever the steps
+  // change: with a file for the step in another tab, the two would go on correcting each other.
+  const unmarkFailed = useEffectEvent(() => {
+    const failed = steps.filter((s) => s.media && media[s.id]?.status === 'failed').map((s) => s.id)
     // Only those, onto the newest steps: a key or Remove may have been pressed since these were shown.
-    if (wrong.size) update((now) => ({ steps: now.steps.map((s) => ({ ...s, media: wrong.get(s.id) ?? s.media })) }))
-  }, [media, steps, update])
+    if (failed.length) update((now) => ({ steps: now.steps.map((s) => (failed.includes(s.id) ? { ...s, media: false } : s)) }))
+  })
+  useEffect(() => unmarkFailed(), [media])
 
   const inCard = (index: number, selector: string) => list.current?.children[index]?.querySelector<HTMLElement>(selector)
 

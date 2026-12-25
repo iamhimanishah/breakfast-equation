@@ -21,6 +21,12 @@ export default function FriendsStage({ draft, update, sending, failure, onSend }
   // null until they have loaded.
   const [friends, setFriends] = useState<Person[] | null>(null)
   const [loadError, setLoadError] = useState('')
+  // The last send refused because someone picked is no longer a friend. The list from before it is old.
+  const [refusal, setRefusal] = useState<SendFailure | null>(null)
+  if (failure?.badRecipients && failure !== refusal) {
+    setRefusal(failure)
+    setFriends(null)
+  }
   const heading = useRef<HTMLHeadingElement>(null)
   const headingId = useId()
   const whyId = useId()
@@ -33,19 +39,16 @@ export default function FriendsStage({ draft, update, sending, failure, onSend }
     getFriends().then(
       (list) => {
         setFriends(list.friends)
-        // Someone picked may be gone. The send id stays: under a new one, a retry could reach the others twice.
-        update((now) => ({ recipients: now.recipients.filter((id) => list.friends.some((f) => f.id === id)), sendId: now.sendId }))
+        // Someone picked may be gone. The last attempt loses them too: a retry without them must stay the same send.
+        const still = (ids: string[]) => ids.filter((id) => list.friends.some((f) => f.id === id))
+        update(({ recipients, attempt }) => ({ recipients: still(recipients), attempt: attempt && { ...attempt, to: still(attempt.to) } }))
       },
       (e: unknown) => setLoadError(messageOf(e)),
     )
   }
 
   const reload = useEffectEvent(load)
-  useEffect(() => reload(), [])
-  // The Worker refused someone who is no longer a friend, so the list is old.
-  useEffect(() => {
-    if (failure?.badRecipients) reload()
-  }, [failure])
+  useEffect(() => reload(), [refusal])
 
   // Nothing changes while it is sent: the draft is cleared after that, and the change would go with it.
   function toggle({ id }: Person) {

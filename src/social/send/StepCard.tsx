@@ -182,7 +182,11 @@ function PhotoOrVideo({ step, onChange }: Pick<Props, 'step' | 'onChange'>) {
     const picked = e.target.files?.[0]
     // Emptied, so the same file can be picked again.
     e.target.value = ''
-    if (picked) attach(step.id, picked)
+    if (!picked) return
+    attach(step.id, picked)
+    // For a step that lost its file in a reload this changes no mark, but has the draft saved as it opened then:
+    // with a file here again, the next visit couldn't tell that the last attempt's are gone.
+    onChange({ media: true })
   }
 
   function takeAway() {

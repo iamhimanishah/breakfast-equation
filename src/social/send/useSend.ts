@@ -3,7 +3,7 @@ import { parseRecipe } from '../../engine/parse.ts'
 import { ApiError, messageOf, sendRecipe, type Person, type SendInput } from '../api.ts'
 import { looksEmpty } from '../name.ts'
 import { useStepMedia, type StepMedia } from './step-media-context.ts'
-import { dropSentDraft, type Draft, type useDraft } from './useDraft.ts'
+import { dropSentDraft, type Attempt, type Draft, type useDraft } from './useDraft.ts'
 
 const MAX_SERVINGS = 50
 
@@ -18,9 +18,9 @@ type Take = (answer: Answer) => void
 type Running = { id: string; answer: Answer | null; take: Take }
 
 /** The sends without an answer yet, by id. One can outlast its page, which can even be open again by then. */
-const onTheWay = new Map<Draft['sendId'], Running>()
+const onTheWay = new Map<string | undefined, Running>()
 
-export const isOnTheWay = (sendId: Draft['sendId']) => onTheWay.has(sendId)
+export const isOnTheWay = ({ attempt }: Draft) => onTheWay.has(attempt?.id)
 
 function start(input: SendInput, take: Take) {
   const running: Running = { id: input.id, answer: null, take }
@@ -58,6 +58,16 @@ function inputOf({ title, text, ingredients, steps }: Draft, media: Readonly<Rec
   }
 }
 
+/** What goes out, less the files and friends, as text to compare. */
+const recipeOf = (draft: Draft) => JSON.stringify(inputOf(draft, {}))
+
+/** Whether the attempt was to send this recipe to these friends, in any order. */
+const isFor = ({ recipe, to }: Attempt, draft: Draft, friends: string[]) =>
+  recipe === recipeOf(draft) && to.length === friends.length && to.every((id) => friends.includes(id))
+
+/** Whether this is still what went out under the id. Another tab may have changed it since, or be about to on an earlier stage. */
+const isSent = (id: string) => (draft: Draft) => draft.attempt?.id === id && draft.stage === 4 && isFor(draft.attempt, draft, draft.recipients)
+
 /** Sends the draft, and holds what became of that for the page. */
 export function useSend(userId: string, { draft, update, clear }: ReturnType<typeof useDraft>) {
   const { media, clear: clearMedia } = useStepMedia()
@@ -65,8 +75,10 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
   const [failure, setFailure] = useState<SendFailure | null>(null)
   // False once the page is gone.
   const here = useRef(false)
+  // The photos belong to a recipe that went out. A page that is just going no longer gets that from `sent`.
+  const photosSent = useRef(false)
   // Only changes along with the draft, `sent` or `failure`, so the page is always drawn again.
-  const running = onTheWay.get(draft.sendId)
+  const running = onTheWay.get(draft.attempt?.id)
   // Said once: it goes with its stage.
   if (failure && failure.stage !== draft.stage) setFailure(null)
 
@@ -74,39 +86,47 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
     here.current = true
     if (running) handOver(running, (answer) => take(running.id, answer))
   })
+  const onLeave = useEffectEvent(() => {
+    // After useDraft's own cleanup, so the draft is saved and closed by now.
+    here.current = false
+    letPhotosGo()
+  })
   useEffect(() => {
     onOpen()
-    return () => {
-      // After useDraft's own cleanup, so the draft is saved and closed by now.
-      here.current = false
-    }
+    return () => onLeave()
   }, [])
 
-  // The photos stay for a preview of what was sent, until the page moves on or is left. The recipe owns the uploads.
-  const letPhotosGo = useEffectEvent(() => clearMedia({ keepUploads: true }))
-  useEffect(() => (sent ? () => letPhotosGo() : undefined), [sent])
+  /** They stay for a preview of what was sent, until the page moves on or is left. The recipe owns the uploads. */
+  function letPhotosGo() {
+    if (photosSent.current) clearMedia({ keepUploads: true })
+    photosSent.current = false
+  }
 
   function send(recipientIds: string[]) {
-    // Read from the newest draft, so that two quick presses find the same id and are one send.
+    const input = inputOf(draft, media)
+    const files = JSON.stringify(input.steps.map((step) => step.media?.key ?? null))
     let id = ''
-    update((now) => {
-      id = now.sendId ?? crypto.randomUUID()
-      return { sendId: id }
+    // From the newest draft, so that two quick presses find the same id and are one send.
+    update(({ attempt: last }) => {
+      const again = last !== null && isFor(last, draft, recipientIds) && (last.media === null || last.media === files)
+      id = again ? last.id : crypto.randomUUID()
+      return { attempt: { id, recipe: recipeOf(draft), media: files, to: recipientIds } }
     })
-    if (isOnTheWay(id)) return
+    if (onTheWay.has(id)) return
     setFailure(null)
-    start({ id, ...inputOf(draft, media), recipientIds }, (answer) => take(id, answer))
+    start({ id, ...input, recipientIds }, (answer) => take(id, answer))
   }
 
   function take(id: string, answer: Answer) {
     if (!here.current) {
       // What went out is not offered again. After a failure everything stays as it was.
-      if ('to' in answer && dropSentDraft(userId, id)) clearMedia({ keepUploads: true })
+      if ('to' in answer && dropSentDraft(userId, isSent(id))) clearMedia({ keepUploads: true })
       return
     }
     if ('to' in answer) {
       setSent({ draft, to: answer.to })
-      clear()
+      photosSent.current = true
+      clear(isSent(id))
       return
     }
     const code = answer.error instanceof ApiError ? answer.error.code : null
@@ -119,5 +139,10 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
     setFailure({ stage: badMedia ? 3 : 4, badRecipients: code === 'bad_recipients', message: messageOf(answer.error) })
   }
 
-  return { sending: running !== undefined, sent, failure, send, sendAnother: () => setSent(null) }
+  function sendAnother() {
+    setSent(null)
+    letPhotosGo()
+  }
+
+  return { sending: running !== undefined, sent, failure, send, sendAnother }
 }

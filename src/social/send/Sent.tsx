@@ -16,7 +16,7 @@ export default function Sent({ to, head, onAnother }: Props) {
     <div className="card sent">
       <Figure action="serve" head={head} size={220} label="You, serving a plate" />
       <h2 className="sent-title" tabIndex={-1}>
-        Sent to {joinNames(to.map((p) => p.name))}.
+        {to.length > 0 ? `Sent to ${joinNames(to.map((p) => p.name))}.` : 'Sent.'}
       </h2>
       <p>They get one watch.</p>
       <div className="sent-actions">

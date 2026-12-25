@@ -15,6 +15,7 @@ import {
   heading,
   inCard,
   inTheGap,
+  KEY,
   ME,
   open,
   page,
@@ -24,6 +25,7 @@ import {
   prepared,
   press,
   saved,
+  savedDraft,
   SERVE,
   setUp,
   step,
@@ -528,14 +530,40 @@ describe('photos away from the page', () => {
     await prepared()
     await uploads[0].answer('k1')
     expect(marked()).toEqual([false, true, false])
+    // A refused file was never there, so a reload must not call it lost.
+    await pick(3)
+    expect(marked()).toEqual([false, true, true])
+    await refused("That file isn't a photo or video we can use.")
+    expect(marked()).toEqual([false, true, false])
+    expect(status(3)).toBe("That file isn't a photo or video we can use.")
     await press(2, 'Remove')
     expect(marked()).toEqual([false, false, false])
     expect(status(2)).toBe('')
-    // A refused file was never there, so a reload must not call it lost.
-    await pick(3)
-    await refused("That file isn't a photo or video we can use.")
-    expect(marked()).toEqual([false, false, false])
-    expect(status(3)).toBe("That file isn't a photo or video we can use.")
+  })
+})
+
+describe('a photo mark from another tab', () => {
+  /** Has another tab mark the first step, or take its mark away, which the browser tells this one. */
+  async function otherTab(media: boolean) {
+    const draft = savedDraft()
+    draft.steps[0].media = media
+    localStorage.setItem(KEY, JSON.stringify(draft))
+    await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })))
+  }
+
+  // Two tabs that each put their own mark back would go on correcting each other.
+  test.each([
+    ['stays when a photo failed here before', true, async () => {
+      await pick(1)
+      await refused('No.')
+    }],
+    ['stays away when there is a photo here', false, () => addPhoto(1)],
+  ])('%s', async (_what, media, before) => {
+    open()
+    await before()
+    expect(saved()[0].media).toBe(!media)
+    await otherTab(media)
+    expect(saved()[0].media).toBe(media)
   })
 })
 
@@ -571,6 +599,16 @@ describe('the AI offer', () => {
   test('does not show when the rules found 5 and the person deleted some', () => {
     open([WHISK, FRY], { text: 'Method\nCrack the eggs.\nWhisk them.\nHeat a pan.\nFry them.\nServe.' })
     expect(screen.queryByRole('button', { name: 'Use AI' })).toBeNull()
+  })
+
+  // The rules take the first line for the title when it is that, and for a fifth step under another title.
+  test.each([
+    ['hide', 'My pancakes', 'Brunch', true],
+    ['show', 'Brunch', 'My pancakes', false],
+  ])('a new title does not %s it', (_what, before, title, shown) => {
+    const text = 'My pancakes\nWhisk the eggs.\nHeat a pan.\nFry them.\nServe.'
+    open(undefined, { title, text, stepsFrom: { text, title: before } })
+    expect(offer('3 steps') !== null).toBe(shown)
   })
 
   test('Use AI sends the recipe once, and nothing can be changed until it answers', async () => {

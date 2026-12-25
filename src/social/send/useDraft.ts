@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useEffectEvent, useReducer, useState } from 'react'
 import { STEP_ACTIONS, type DraftStep } from './breakdown.ts'
 
 export type IngredientRow = { id: string; name: string; qty: string; unit: string }
@@ -11,6 +11,16 @@ export type StepRow = DraftStep & {
 }
 /** What a list was made from. The same text can give another list under another title. */
 export type MadeFrom = { text: string; title: string }
+/** The last press of Send. Pressed again for the same, it uses the same id, so that the Worker takes both for one send. */
+export type Attempt = {
+  id: string
+  /** What went out as JSON, without the files. */
+  recipe: string
+  /** The key of each step's file as JSON, or null once a reload has lost them. Any others then count as the same. */
+  media: string | null
+  /** Who it went to, less those who are no longer friends. */
+  to: string[]
+}
 export type Draft = {
   stage: 1 | 2 | 3 | 4
   title: string
@@ -20,8 +30,7 @@ export type Draft = {
   steps: StepRow[]
   stepsFrom: MadeFrom | null
   recipients: string[]
-  /** Made by the first press of Send and kept for a retry, so that the Worker takes both for one send. */
-  sendId: string | null
+  attempt: Attempt | null
 }
 
 /** A change to the draft. As a function it builds on the newest draft, where the one last shown may be behind. */
@@ -39,16 +48,11 @@ const freshDraft = (): Draft => ({
   steps: [],
   stepsFrom: null,
   recipients: [],
-  sendId: null,
+  attempt: null,
 })
 
-export const isFresh = (draft: Draft) => JSON.stringify(draft) === JSON.stringify(freshDraft())
-
-/** The recipe in the draft and who gets it. What is typed in an open editor, or in a new step, counts once it is saved. */
-function recipeOf({ title, text, ingredients, steps, recipients }: Draft) {
-  const saved = steps.filter((step) => step.text !== '').map((step) => ({ ...step, edit: null }))
-  return JSON.stringify([title, text, ingredients, saved, recipients])
-}
+const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b)
+export const isFresh = (draft: Draft) => same(draft, freshDraft())
 
 type Check = (value: unknown) => boolean
 const isString: Check = (v) => typeof v === 'string'
@@ -64,6 +68,7 @@ const shaped = (checks: Record<string, Check>): Check => (v) =>
 
 const isMadeFrom = shaped({ text: isString, title: isString })
 const isMadeFromOrNull: Check = (v) => v === null || isMadeFrom(v)
+const isAttempt = shaped({ id: isString, recipe: isString, media: isStringOrNull, to: listOf(isString) })
 
 const isStored = shaped({
   v: (v) => v === VERSION,
@@ -83,7 +88,7 @@ const isStored = shaped({
   ),
   stepsFrom: isMadeFromOrNull,
   recipients: listOf(isString),
-  sendId: isStringOrNull,
+  attempt: (v) => v === null || isAttempt(v),
 })
 
 const keyFor = (userId: string) => `be-send-draft:${userId}`
@@ -109,9 +114,9 @@ function save(userId: string, draft: Draft) {
   }
 }
 
-/** Removes the kept draft if it is the one sent under this id, for a send whose page was left before the answer. */
-export function dropSentDraft(userId: string, sendId: string): boolean {
-  if (load(userId).sendId !== sendId) return false
+/** Removes the kept draft if it is what went out, for a send whose page was left before the answer. */
+export function dropSentDraft(userId: string, isSent: (kept: Draft) => boolean): boolean {
+  if (!isSent(load(userId))) return false
   save(userId, freshDraft())
   return true
 }
@@ -120,21 +125,36 @@ export function dropSentDraft(userId: string, sendId: string): boolean {
 function openDraft(userId: string, opening: Opening) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let unsaved = false
+  // As it is on the device.
+  let kept = load(userId)
   const store = {
     userId,
-    draft: opening(load(userId)),
+    draft: opening(kept),
     closed: false,
     set(draft: Draft) {
       store.draft = draft
+      // Not every update changes something: the friends may load with nobody gone.
+      if (!unsaved && same(draft, kept)) return
       unsaved = true
-      clearTimeout(timer)
-      timer = setTimeout(store.flush, SAVE_AFTER_MS)
+      // At once, so that no other tab saves an older draft over it. A run of changes, as in typing, waits for a pause.
+      if (timer) clearTimeout(timer)
+      else store.flush()
+      timer = setTimeout(() => {
+        timer = undefined
+        store.flush()
+      }, SAVE_AFTER_MS)
     },
     flush() {
-      clearTimeout(timer)
       if (!unsaved) return
       unsaved = false
-      save(userId, store.draft)
+      kept = store.draft
+      save(userId, kept)
+    },
+    /** Takes over what another tab has saved, unless there is something to save here first. */
+    follow(opening: Opening) {
+      if (unsaved) return
+      kept = load(userId)
+      store.draft = opening(kept)
     },
     /** Takes changes and saves on pagehide. What it returns saves the rest and closes the draft. */
     open() {
@@ -168,6 +188,18 @@ export function useDraft(userId: string, opening: Opening = (kept) => kept) {
   // does nothing.
   useEffect(() => store.open(), [store])
 
+  // Another tab has saved or removed the draft.
+  const onStorage = useEffectEvent(({ key }: StorageEvent) => {
+    if (key !== keyFor(userId)) return
+    store.follow(opening)
+    redraw()
+  })
+  useEffect(() => {
+    const listener = (e: StorageEvent) => onStorage(e)
+    window.addEventListener('storage', listener)
+    return () => window.removeEventListener('storage', listener)
+  }, [])
+
   function set(draft: Draft) {
     store.set(draft)
     redraw()
@@ -177,15 +209,11 @@ export function useDraft(userId: string, opening: Opening = (kept) => kept) {
     draft: store.draft,
     update(change: DraftChange) {
       if (store.closed) return
-      const before = store.draft
-      const patch = typeof change === 'function' ? change(before) : change
-      const after = { ...before, ...patch }
-      // A changed recipe is another send: under the old id the Worker could drop the change, as it may have that one already.
-      if (before.sendId !== null && !('sendId' in patch) && recipeOf(after) !== recipeOf(before)) after.sendId = null
-      set(after)
+      set({ ...store.draft, ...(typeof change === 'function' ? change(store.draft) : change) })
     },
-    clear() {
-      if (store.closed) return
+    /** Empties it, or only if `when` holds for the newest draft. */
+    clear(when: (draft: Draft) => boolean = () => true) {
+      if (store.closed || !when(store.draft)) return
       set(freshDraft())
       store.flush()
     },
