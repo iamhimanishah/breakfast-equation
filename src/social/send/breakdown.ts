@@ -79,6 +79,8 @@ export const EXAMPLE = {
 
 const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*:?$/i
 const INGREDIENTS_HEADING = /^ingredients\s*:?$/i
+// Recipe cards put these after the method. parse.ts reads them as headings too.
+const NOTES_HEADING = /^(?:notes|tips|nutrition)\s*:?$/i
 // A line opening with one of these is an instruction. Separate from the action keywords, which
 // include food words. "meanwhile" is no verb, but it opens a method line all the same.
 const COOKING_VERBS = new Set(
@@ -97,14 +99,15 @@ const MARKER =
 // "Step 2" alone on a line is the marker of the next line.
 const STEP_LABEL = /^step\s*\d+\s*[-\u2013\u2014.):]?$/i
 const STARTS_WITH_AMOUNT = /^[\d½¼¾⅓⅔⅛]/
-// A line naming a time unit anywhere is never a row ("2 more minutes on low heat"), and it starts
-// the method. A line naming degrees is never a row either.
+// A line naming a time unit anywhere is never a row ("2 more minutes on low heat"), and below a row
+// or a heading it starts the method. A line naming degrees is never a row either.
 const TIME_WORD = /(?<![a-z])(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|overnight)\b/i
 const DEGREES = /(?<![a-z])degrees?\b/i
 // A period after one of these, or after a word parse.ts reads as a unit ("1 t. vanilla", "1 c.
 // flour"), does not end a sentence.
 const ABBREVIATIONS = new Set(
-  'approx doz dr e.g env etc fl gal i.e lg med mr mrs ms no pkg pkgs pt pts qt qts sm st tbl tblsp'.split(' '),
+  ('approx doz dr e.g env etc fl gal hr hrs i.e lg med min mins mr mrs ms no pkg pkgs pt pts qt qts sec secs sm st ' +
+    'tbl tblsp').split(' '),
 )
 // Words that are also measures ("1 roll puff pastry", "1 slice bread"), as is any word parse.ts
 // reads as a unit. After a leading number such a verb counts only before sentence punctuation,
@@ -137,13 +140,30 @@ function opensWithVerb(content: string): boolean {
   return !measure || AFTER_MEASURE.test(rest)
 }
 
+/** A word with its period, as "tsp." or "e.g.", in ABBREVIATIONS or read by parse.ts as a unit. */
+function isAbbreviation(word: string): boolean {
+  return ABBREVIATIONS.has(word.slice(0, -1).toLowerCase()) || readUnit(word) !== undefined
+}
+
 /** Ends or holds a sentence, as "Boil it." or "Boil it. Drain" do. "1 t. vanilla" and
  * "2 cups vegetables (carrots, peas, etc.)" do neither. */
 function hasSentence(content: string): boolean {
-  const text = content.replace(/\b(?:e\.g|i\.e|[a-z]+)\./gi, (word) =>
-    ABBREVIATIONS.has(word.slice(0, -1).toLowerCase()) || readUnit(word) ? word.replaceAll('.', '') : word,
-  )
+  const text = content.replace(/\b(?:e\.g|i\.e|[a-z]+)\./gi, (word) => (isAbbreviation(word) ? word.replaceAll('.', '') : word))
   return /[.!?]["')\]]*$/.test(text) || /[.!?]\s+\S/.test(text)
+}
+
+/** Splits a method line after . ! or ?. After an abbreviation only a capital starts a new sentence:
+ * "Add 1 tsp. vanilla and mix." is one, "Bake for 10 min. Cool it." two. */
+function sentencesOf(line: string): string[] {
+  const out: string[] = []
+  let from = 0
+  for (const gap of line.matchAll(/(?<=[.!?])\s+/g)) {
+    const word = /\b(?:e\.g|i\.e|[a-z]+)\.$/i.exec(line.slice(0, gap.index))?.[0]
+    if (word && isAbbreviation(word) && !/^\p{Lu}/u.test(line.slice(gap.index + gap[0].length))) continue
+    out.push(line.slice(from, gap.index))
+    from = gap.index + gap[0].length
+  }
+  return [...out, line.slice(from)]
 }
 
 /** parse.ts finds an amount or "to taste" and a short name. After a number marker the amount
@@ -161,8 +181,11 @@ type Line = {
   marked: boolean
   /** A "Step N" marker, an opening cooking verb, or a sentence. */
   instruction: boolean
-  /** A "Step N" marker, an opening cooking verb, or a time word: no line after it is a row. */
+  /** A "Step N" marker or an opening cooking verb: no line after it is a row. */
   startsMethod: boolean
+  /** Names a time unit. Below a row or a heading it starts the method too; above them it is an
+   * intro ("Quick 5-minute pancakes."). */
+  timed: boolean
   /** Neither an instruction nor naming a time or degrees: under an Ingredients heading, a row. */
   mayBeRow: boolean
   /** Also reads as an amount row, so it is a row anywhere before the method starts. */
@@ -177,7 +200,7 @@ function readLine(text: string, stepAbove: boolean): Line {
   const instruction = stepOrVerb || hasSentence(content)
   const mayBeRow = !instruction && !timed && !DEGREES.test(content)
   const row = mayBeRow && isAmountRow(marker, content)
-  return { content, marked: stepAbove || marker !== '', instruction, startsMethod: stepOrVerb || timed, mayBeRow, row }
+  return { content, marked: stepAbove || marker !== '', instruction, startsMethod: stepOrVerb, timed, mayBeRow, row }
 }
 
 /** Rejoins wrapped lines: a line that starts in lowercase, has no list marker and isn't an
@@ -200,23 +223,33 @@ function unwrap(lines: (Line | null)[]): string[] {
 
 /** The method lines in order, with null for a gap. With a method heading, the lines under every
  * method heading. Without one, every line that isn't an ingredient row, and none at all if no
- * line reads as an instruction. Metadata, "Step N" lines and a title line that isn't an
- * instruction are left out. */
+ * line reads as an instruction. Metadata, "Step N" lines, Notes, Tips and Nutrition headings, and
+ * a title line that isn't an instruction are left out. */
 function methodLines(lines: string[], title?: string): (Line | null)[] {
   const titled = title?.trim().toLowerCase()
   const titleAt = titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
   const headed = lines.some((l) => METHOD_HEADING.test(l))
   // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
-  // rows are left out. method: every line counts.
-  let section: 'intro' | 'ingredients' | 'free' | 'method' = headed ? 'intro' : 'free'
+  // rows are left out. method: every line counts. notes: under a Notes, Tips or Nutrition heading
+  // that ended the method, left out until the next method or Ingredients heading.
+  let section: 'intro' | 'ingredients' | 'free' | 'method' | 'notes' = headed ? 'intro' : 'free'
   let stepAbove = false
   let hasMethod = headed
+  // A row or a heading has been seen, so the intro is over.
+  let pastIntro = false
   const out: (Line | null)[] = []
   for (const [i, text] of lines.entries()) {
+    // Once the method has started, a Notes heading ends it. Before that only the heading line is
+    // left out, so no method line can be lost to it.
+    if (NOTES_HEADING.test(text)) {
+      if (section === 'method') section = 'notes'
+      continue
+    }
     if (!text || METHOD_HEADING.test(text) || INGREDIENTS_HEADING.test(text)) {
       if (text) section = METHOD_HEADING.test(text) ? 'method' : 'ingredients'
       // Without a method heading, a blank line ends an Ingredients block.
       else if (!headed && section === 'ingredients') section = 'free'
+      if (text) pastIntro = true
       out.push(null)
       continue
     }
@@ -232,12 +265,14 @@ function methodLines(lines: string[], title?: string): (Line | null)[] {
     if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
     out.push(kept ? line : null)
-    // Any instruction makes a method. Only an opening verb, "Step N" or a time word starts it, so
-    // no later line is a row: an intro sentence ("An easy breakfast.") doesn't. Nor does a title.
+    // Any instruction makes a method. Only an opening verb, "Step N" or a time word past the intro
+    // starts it, so no later line is a row: an intro sentence ("An easy breakfast.", "Quick 5-minute
+    // pancakes.") doesn't. Nor does a title.
     if (kept && !isTitle) {
       if (line.instruction) hasMethod = true
-      if (section === 'free' && line.startsMethod) section = 'method'
+      if (section === 'free' && (line.startsMethod || (line.timed && pastIntro))) section = 'method'
     }
+    if (line.row) pastIntro = true
   }
   return hasMethod ? out : []
 }
@@ -276,11 +311,11 @@ export function breakDown(text: string, title?: string): DraftStep[] {
 
   const lines = whole.split('\n').map((l) => l.trim())
   const sentences = unwrap(methodLines(lines, title))
-    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .flatMap(sentencesOf)
     .map((s) => s.replace(/[.!\s]+$/, ''))
-    .filter((s) => /[\p{L}\p{N}]/u.test(s))
 
-  const parts = merge(sentences.flatMap(cap))
+  // A piece with no letter or digit is left out, also one that cap leaves ("," before a long rest).
+  const parts = merge(sentences.flatMap(cap).filter((s) => /[\p{L}\p{N}]/u.test(s)))
   if (parts.length === 0) parts.push(whole)
   return parts.map((p) => ({ text: p, action: actionFor(p) }))
 }

@@ -29,6 +29,17 @@ describe('actionFor', () => {
   it('never picks wave', () => {
     expect(actionFor('Wave at the camera')).toBe('stir')
   })
+
+  it.each([
+    ['Spread the avocado on the toast', 'spread'],
+    ['Toast the bread', 'toast'],
+    ['Toast the bread and spread the butter', 'spread'],
+    ['Then spread it on the toast', 'spread'],
+    ['Eggs in last, then whisk', 'whisk'],
+    ['Add the milk and stir well.', 'stir'],
+  ] as const)('takes the first keyword in table order: %j gives %s', (sentence, action) => {
+    expect(actionFor(sentence)).toBe(action)
+  })
 })
 
 describe('breakDown', () => {
@@ -83,6 +94,14 @@ describe('breakDown', () => {
       'A few minutes later flip it',
       '2 minutes more and serve',
     ])
+  })
+
+  it('merges the shortest neighbors, the last two too', () => {
+    const steps = [
+      'Whisk the eggs well', 'Melt the butter slowly', 'Pour in the eggs gently', 'Stir them over low heat',
+      'Season with salt and pepper', 'Toast the bread until golden', 'Spread the butter on top', 'Plate', 'Serve',
+    ]
+    expect(texts(steps.map((s, i) => `${i + 1}. ${s}.`).join('\n'))).toEqual([...steps.slice(0, 7), 'Plate; Serve'])
   })
 
   it('merges 15 numbered steps into 8 without losing one', () => {
@@ -182,6 +201,54 @@ describe('breakDown', () => {
   it('keeps a numbered ingredient list whole', () => {
     const paste = '1. 2 eggs\n2. 1 cup milk\n3. sea salt'
     expect(texts(paste)).toEqual([paste])
+  })
+
+  const AVOCADO_CARD =
+    'Ingredients\n2 slices bread\n1 avocado\n\nInstructions\nToast the bread.\nMash the avocado.\nSpread it on the toast.\n\n'
+  const AVOCADO_STEPS = ['Toast the bread', 'Mash the avocado', 'Spread it on the toast']
+
+  it('ends the method at a Notes or Nutrition heading', () => {
+    const card = `${AVOCADO_CARD}Notes\nAdd a squeeze of lemon if you like.\nBest eaten right away.\n\nNutrition\nCalories: 320kcal | Protein: 7g`
+    expect(texts(card)).toEqual(AVOCADO_STEPS)
+  })
+
+  it('keeps all 6 steps of a card with Notes and Nutrition after the method', () => {
+    const card = [
+      'Banana pancakes', 'Ingredients', '1 ripe banana', '1 egg', '1/2 cup milk', '3/4 cup flour', '1 tsp baking powder', '',
+      'Instructions', 'Mash the banana in a bowl.', 'Whisk in the egg and milk.', 'Stir in the flour until just combined.',
+      'Heat a buttered pan over medium heat.', 'Pour in 1/4 cup of batter and cook until bubbles form, then flip.',
+      'Serve warm with maple syrup.', '', 'Notes', 'Ripe bananas make sweeter pancakes.', 'Keep them warm in a low oven.', '',
+      'Nutrition', 'Calories: 250kcal | Carbohydrates: 40g | Protein: 8g',
+    ].join('\n')
+    expect(texts(card)).toEqual([
+      'Mash the banana in a bowl',
+      'Whisk in the egg and milk',
+      'Stir in the flour until just combined',
+      'Heat a buttered pan over medium heat',
+      'Pour in 1/4 cup of batter and cook until bubbles form, then flip',
+      'Serve warm with maple syrup',
+    ])
+  })
+
+  it.each([
+    ['NUTRITION', `${AVOCADO_CARD}NUTRITION\nCalories: 320kcal | Protein: 7g`],
+    ['Tips: with no headings above', '2 slices bread\n1 avocado\nToast the bread.\nMash the avocado.\nSpread it on the toast.\nTips:\nAdd a squeeze of lemon if you like.'],
+  ])('ends the method at a heading: %s', (_, card) => {
+    expect(texts(card)).toEqual(AVOCADO_STEPS)
+  })
+
+  it('reads a method section that starts after a Notes section', () => {
+    expect(texts('Method\nMix the batter.\n\nNotes\nRest it if you can.\n\nDirections\nFry in butter.')).toEqual(['Mix the batter', 'Fry in butter'])
+  })
+
+  it('starts an ingredient block at an Ingredients heading after a Notes section, as anywhere', () => {
+    expect(texts('Toast the bread.\n\nNotes\nGreat warm.\n\nIngredients\n1 egg\n\nFry the egg.')).toEqual(['Toast the bread', 'Fry the egg'])
+  })
+
+  it('drops only the heading line of a Notes section above the method', () => {
+    const paste = 'Great with coffee.\n2 eggs\n1 cup milk\nWhisk the eggs and milk.\nFry in butter.'
+    expect(texts(`Notes\n${paste}`)).toEqual(texts(paste))
+    expect(texts(paste)).toEqual(['Great with coffee', 'Whisk the eggs and milk', 'Fry in butter'])
   })
 
   it('reads every method section and nothing else', () => {
@@ -284,6 +351,37 @@ describe('breakDown', () => {
     const first = `${'very '.repeat(20)}slowly stir`
     const second = `then ${'really '.repeat(20)}rest`
     expect(texts(`${first}, ${second}.`)).toEqual([first, second])
+  })
+
+  it('splits at the last punctuation within 200, before an "and" that also fits', () => {
+    const first = `Stir ${'slowly '.repeat(6)}now`
+    const second = `${'gently '.repeat(17)}now`
+    const third = `${'well '.repeat(3)}stir`
+    const fourth = `rest ${'quietly '.repeat(10)}now`
+    // Commas at 50 and 174, and the space before "and" at 195.
+    expect([first.length, second.length, third.length]).toEqual([50, 122, 19])
+    expect(texts(`${first}, ${second}, ${third} and ${fourth}.`)).toEqual([`${first}, ${second}`, `${third} and ${fourth}`])
+  })
+
+  it('splits a sentence only once it passes 200 characters', () => {
+    const first = `Stir ${'gently '.repeat(13)}now`
+    const second = `${'slowly '.repeat(13)}stirring`
+    expect(`${first}, ${second}`).toHaveLength(200)
+    expect(texts(`${first}, ${second}.`)).toEqual([`${first}, ${second}`])
+    expect(texts(`${first}, ${second}s.`)).toEqual([first, `${second}s`])
+  })
+
+  it('leaves out a piece with no letter or digit', () => {
+    expect(texts('Boil the pasta.\n---\nServe it.')).toEqual(['Boil the pasta', 'Serve it'])
+  })
+
+  it('gives no empty step when a long sentence splits after a leading comma', () => {
+    const rest = `${'x'.repeat(230)} more words here`
+    expect(texts(`Method\n, ${rest}`)).toEqual([rest])
+  })
+
+  it('joins no ingredient row onto the line above', () => {
+    expect(texts('Method\nMix the batter\nsalt to taste\nFry.')).toEqual(['Mix the batter', 'salt to taste', 'Fry'])
   })
 
   it('adds no filler', () => {
@@ -392,6 +490,25 @@ describe('breakDown keeps method text', () => {
     expect(texts(` ${paste}\n`)).toEqual([paste])
   })
 
+  it.each([
+    'Add 1 tsp. vanilla and mix',
+    'Bake for 10 min. or until golden',
+    'Simmer approx. 10 minutes',
+    'Use a soft cheese, e.g. ricotta',
+    'Pour in 2 oz. of cream and stir',
+  ])('keeps the sentence "%s" as one step', (sentence) => {
+    expect(texts(`${sentence}.`)).toEqual([sentence])
+  })
+
+  it('ends a sentence at an abbreviation only before a capital', () => {
+    expect(texts('Cream the butter. Add 1 tsp. vanilla and mix. Bake for 10 min. or until golden.')).toEqual([
+      'Cream the butter',
+      'Add 1 tsp. vanilla and mix',
+      'Bake for 10 min. or until golden',
+    ])
+    expect(texts('Bake for 10 min. Cool it.')).toEqual(['Bake for 10 min', 'Cool it'])
+  })
+
   it('reads a lowercase family recipe card', () => {
     const card =
       '1 c. butter\n1 c. sugar\n2 eggs\n1 t. vanilla\n3 c. flour\n1 t. baking powder\n1/2 t. salt\n' +
@@ -448,6 +565,48 @@ describe('breakDown keeps method text', () => {
       'Serve',
     ])
   })
+
+  it.each([
+    ['Our favourite overnight oats.\n1 cup oats\n1 cup milk\nStir and chill overnight.', ['Our favourite overnight oats', 'Stir and chill overnight']],
+    ['Quick 5-minute pancakes.\n1 cup flour\n1 egg\nWhisk and fry.', ['Quick 5-minute pancakes', 'Whisk and fry']],
+    [
+      'Our favourite overnight oats.\n1/2 cup oats\n1/2 cup milk\n1 tsp honey\nStir it all together. Chill. Serve.',
+      ['Our favourite overnight oats', 'Stir it all together', 'Chill', 'Serve'],
+    ],
+  ])('starts no method at an intro naming a time, before any row: %j', (text, expected) => {
+    expect(texts(text)).toEqual(expected)
+  })
+
+  it('starts the method at a line naming a time after an Ingredients heading', () => {
+    expect(texts('Ingredients\nsourdough\n\n5 minutes under the grill\n2 tbsp of honey over the top\nServe.')).toEqual([
+      '5 minutes under the grill',
+      '2 tbsp of honey over the top',
+      'Serve',
+    ])
+  })
+
+  it('reads an amount line after a time line with no row above as a row (a known limit)', () => {
+    expect(texts('2 minutes in the microwave\n2 tbsp of honey over the top\nServe.')).toEqual(['2 minutes in the microwave', 'Serve'])
+  })
+
+  // Each paste loses a line if its guard is removed.
+  it.each([
+    ['a range is no marker', 'Method\nWhisk the eggs.\n1 - 2 tbsp of the sauce over each', ['Whisk the eggs', '1 - 2 tbsp of the sauce over each']],
+    ['a number marker needs an amount for a row', '1. A little oil in the pan\n2. Fry the eggs\n3. Serve', ['A little oil in the pan', 'Fry the eggs', 'Serve']],
+    [
+      'a row name has at most 6 words',
+      'Oat bowl\n1 cup oats\n2 spoonfuls of the warm berry compote over the top of each bowl\nServe.',
+      ['Oat bowl', '2 spoonfuls of the warm berry compote over the top of each bowl', 'Serve'],
+    ],
+    ['a line naming degrees is no row', 'Rice\n1 cup rice\n200 degrees, fan oven\nBake the rice.', ['Rice', '200 degrees, fan oven', 'Bake the rice']],
+    [
+      'a blank line ends an Ingredients block',
+      'Ingredients\n2 eggs\n1 cup milk\n\nInto a hot pan it goes\nFry until set.',
+      ['Into a hot pan it goes', 'Fry until set'],
+    ],
+  ])('keeps the line that the guard "%s" protects', (_, text, expected) => {
+    expect(texts(text)).toEqual(expected)
+  })
 })
 
 describe('breakDown on generated pastes', () => {
@@ -495,12 +654,13 @@ describe('breakDown on generated pastes', () => {
   const STEP_MARKERS = [': ', '. ', ' - ', ') ', ' ', ':']
   const STEP_WORDS = ['Step', 'step', 'STEP']
   const METHOD_HEADINGS = ['Method', 'Directions:', 'Instructions', 'STEPS', 'Preparation', 'method:']
-  // A title naming a time ("Overnight oats") starts the method unless it is passed, so recipes use
-  // the others; ingredient-only pastes use them all.
-  const TITLES = ['Pancakes', 'Oat bowl', 'Berry smoothie', 'Banana bread', 'Fried rice']
-  const PASTE_TITLES = [...TITLES, 'Overnight oats']
-  // Sentences that start no method: no opening verb, no time word.
-  const INTROS = ['An easy make-ahead breakfast.', 'Our family favourite!', 'Great for busy mornings.', 'Kids love this one.']
+  // A title naming a time ("Overnight oats") starts no method: no row is above it.
+  const TITLES = ['Pancakes', 'Oat bowl', 'Berry smoothie', 'Banana bread', 'Fried rice', 'Overnight oats']
+  // Sentences that start no method: no opening verb, and a time word comes before any row.
+  const INTROS = [
+    'An easy make-ahead breakfast.', 'Our family favourite!', 'Great for busy mornings.', 'Kids love this one.',
+    'Our favourite overnight oats.', 'Quick 5-minute pancakes.', 'Ready in a few minutes!', 'Worth the extra hour.',
+  ]
   const METADATA_LINES = [
     'Serves 4', 'Prep time: 10 min', 'Cooking time: 20 min', 'Ready in 30 minutes', 'Makes 12', 'Yield: 2 bowls',
     'Total time 25 mins', 'Preparation time: 15 minutes',
@@ -517,6 +677,12 @@ describe('breakDown on generated pastes', () => {
     'baking powder', 'cinnamon', 'peanut butter', 'chia seeds', 'protein powder', 'garlic', 'bread', 'maple syrup',
   ]
   const OTHER_ROWS = ['salt to taste', 'pepper, to taste', '2 eggs', '1 banana', '3 apples']
+  // Sections that recipe cards put after the method.
+  const TAIL_HEADINGS = ['Notes', 'Notes:', 'NOTES', 'Tips', 'Tips:', 'Nutrition', 'NUTRITION:', 'nutrition']
+  const TAIL_LINES = [
+    'Add a squeeze of lemon if you like.', 'Best eaten right away.', 'Swap the milk for oat milk.', 'Keeps for 3 days in the fridge.',
+    'Calories: 320kcal | Protein: 7g', 'Serve it with fresh berries', 'Stir in a pinch of cinnamon for warmth.',
+  ]
 
   function ingredientRow(g: Gen): string {
     const row = g.chance(0.85) ? `${g.pick(AMOUNTS)} ${g.pick(UNITS)} ${g.pick(FOODS)}${g.pick(NOTES)}` : g.pick(OTHER_ROWS)
@@ -563,12 +729,18 @@ describe('breakDown on generated pastes', () => {
       ['Ingredients', ...rows, ...gap],
       ['Ingredients', ...rows, '', g.pick(METHOD_HEADINGS)],
     ])
-    const text = [...top, ...before, ...methodBlock(g, method)].join('\n')
-    return { text, title, method, rows, verbLed: lines.some((l) => l.verbLed) }
+    const tail = g.chance(0.4)
+      ? Array.from({ length: g.count(1, 2) }, () => [g.pick(TAIL_HEADINGS), ...Array.from({ length: g.count(1, 3) }, () => g.pick(TAIL_LINES))])
+      : []
+    const after = tail.flatMap((section) => [...(g.chance(0.7) ? [''] : []), ...section])
+    const text = [...top, ...before, ...methodBlock(g, method), ...after].join('\n')
+    // A method heading or a verb-led first line starts the method, so a tail after it is no step.
+    const started = before.some((l) => METHOD_HEADINGS.includes(l)) || lines[0].verbLed
+    return { text, title, method, rows, verbLed: lines.some((l) => l.verbLed), tail: tail.flat(), started }
   }
 
   function ingredientPaste(g: Gen) {
-    const titleLine = g.pick([undefined, undefined, g.pick(PASTE_TITLES), 'Roast chicken', 'Toast with jam', 'Cream cheese frosting'])
+    const titleLine = g.pick([undefined, undefined, g.pick(TITLES), 'Roast chicken', 'Toast with jam', 'Cream cheese frosting'])
     const heading = g.chance(0.4) ? [g.pick(['Ingredients', 'Ingredients:', 'INGREDIENTS'])] : []
     const rows = Array.from({ length: g.count(1, 12) }, (_, i) => g.pick(['', '', '- ', '• ', `${i + 1}. `, `${i + 1}) `]) + ingredientRow(g))
     const lines = [...(titleLine ? [titleLine] : []), ...heading, ...rows]
@@ -576,15 +748,15 @@ describe('breakDown on generated pastes', () => {
       .map((l) => (g.chance(0.1) ? `  ${l}` : l))
     const paste = g.pick(['', ' ', '\n']) + lines.join(g.chance(0.1) ? '\r\n' : '\n') + g.pick(['', '\n', '  \n'])
     // A title line that reads as an instruction stays out of the method only when the title is passed.
-    const title = titleLine && (!PASTE_TITLES.includes(titleLine) || g.chance(0.5)) ? titleLine : undefined
+    const title = titleLine && (!TITLES.includes(titleLine) || g.chance(0.5)) ? titleLine : undefined
     return { paste, title }
   }
 
-  it('never loses a method line, adds a word, keeps a row or gives more than 8 steps (500 recipes)', () => {
+  it('never loses a method line, adds a word, keeps a row or a notes line, or gives more than 8 steps (500 recipes)', () => {
     const g = seeded(SEED)
     const failures: string[] = []
     for (let i = 0; i < 500; i++) {
-      const { text, title, method, rows, verbLed } = recipe(g)
+      const { text, title, method, rows, verbLed, tail, started } = recipe(g)
       const steps = texts(text, title)
       const out = lower(steps.join(' '))
       const known = new Set(lower(text))
@@ -594,6 +766,8 @@ describe('breakDown on generated pastes', () => {
         ...method.filter((m) => !hasRun(out, lower(m))).map((m) => `lost "${m}"`),
         // With a verb-led method, the rows above it are never steps.
         ...(verbLed ? rows.filter((r) => hasRun(out, lower(r))).map((r) => `kept the row "${r}"`) : []),
+        // Once the method has started, a Notes, Tips or Nutrition section after it is never a step.
+        ...(started ? tail.filter((t) => hasRun(out, lower(t))).map((t) => `kept the notes line "${t}"`) : []),
       ]
       if (problems.length) failures.push(`${JSON.stringify(text)} title=${title}: ${problems.join('; ')}`)
     }

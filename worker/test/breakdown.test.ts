@@ -3,7 +3,7 @@ import { ACTIONS } from '../../src/social/figure/actions.ts'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
 import { BREAKDOWN_SCHEMA, breakdownPrompt, STEP_ACTIONS } from '../src/social/breakdown.ts'
-import { createUser, takeAiUse, type User } from '../src/social/db.ts'
+import { createUser, giveBackAiUse, takeAiUse, type User } from '../src/social/db.ts'
 import { SESSION_COOKIE, startSession } from '../src/social/session.ts'
 import { testD1 } from './d1.ts'
 import { liveEnv, openAIReply, PAGES, untouchable } from './helpers.ts'
@@ -72,6 +72,31 @@ describe('takeAiUse', () => {
   })
 })
 
+describe('giveBackAiUse', () => {
+  const countOf = async (userId: string, day: string) =>
+    (await db.prepare('SELECT count FROM ai_uses WHERE user_id = ? AND day = ?').bind(userId, day).first<{ count: number }>())?.count
+
+  it('gives back one use of that person on that day, never going below 0', async () => {
+    const other = await createUser(db, { googleSub: 'g-b', email: 'b@example.com', name: 'Bo' }, NOW)
+    await takeAiUse(db, user.id, DAY, 10)
+    await takeAiUse(db, user.id, DAY, 10)
+    await takeAiUse(db, user.id, '2026-12-25', 10)
+    await takeAiUse(db, other.id, DAY, 10)
+    await giveBackAiUse(db, user.id, DAY)
+    expect(await used()).toBe(1)
+    await giveBackAiUse(db, user.id, DAY)
+    await giveBackAiUse(db, user.id, DAY)
+    expect(await used()).toBe(0)
+    expect(await countOf(user.id, '2026-12-25')).toBe(1)
+    expect(await countOf(other.id, DAY)).toBe(1)
+  })
+
+  it('writes nothing for a day with no uses', async () => {
+    await giveBackAiUse(db, user.id, DAY)
+    expect(await countOf(user.id, DAY)).toBeUndefined()
+  })
+})
+
 describe('POST /api/breakdown', () => {
   it('returns the validated steps, trimmed and with no extra fields, and counts one use', async () => {
     fetchMock.mockResolvedValue(openAIReply({ steps: steps(8, { text: `  ${'x'.repeat(200)}  `, note: 'extra' }) }))
@@ -136,6 +161,15 @@ describe('POST /api/breakdown', () => {
     expect(await res.json()).toEqual({ error: 'ai_limit', message: LIMIT_MESSAGE.replace('10', String(limit)) })
   })
 
+  it('treats DAILY_AI_PER_USER "0" as AI breakdowns turned off, before the site cap and OpenAI', async () => {
+    const { env } = await setup({ DAILY_AI_PER_USER: '0', CAPS: untouchable as Env['CAPS'] })
+    const res = await call(env)
+    expect(res.status).toBe(429)
+    expect(await res.json()).toEqual({ error: 'ai_limit', message: 'AI breakdowns are turned off right now. Your steps are still here to edit.' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await used()).toBe(0)
+  })
+
   it.each([
     ['4 steps', { steps: steps(4) }],
     ['9 steps', { steps: steps(9) }],
@@ -153,17 +187,31 @@ describe('POST /api/breakdown', () => {
     const res = await call(env)
     expect(res.status).toBe(502)
     expect(await res.json()).toMatchObject({ error: 'ai_unreadable' })
-    // OpenAI was called, so the use counts.
+    // OpenAI answered and was paid, so the use counts.
     expect(await used()).toBe(1)
   })
 
-  it('answers 502 ai_failed when OpenAI answers 500', async () => {
-    fetchMock.mockResolvedValue(openAIReply({}, 500))
+  it.each([
+    ['OpenAI answers 500', () => fetchMock.mockResolvedValue(openAIReply({}, 500))],
+    ['OpenAI is unreachable', () => fetchMock.mockRejectedValue(new TypeError('fetch failed'))],
+  ])('answers 502 ai_failed and gives the use back when %s', async (_, fail) => {
+    fail()
     const { env } = await setup()
     const res = await call(env)
     expect(res.status).toBe(502)
     expect(await res.json()).toMatchObject({ error: 'ai_failed' })
-    expect(await used()).toBe(1)
+    expect(await used()).toBe(0)
+  })
+
+  it('at 9 used, gives the use back when OpenAI fails but not for an unusable reply', async () => {
+    await setUsed(9)
+    fetchMock.mockResolvedValueOnce(openAIReply({}, 500)).mockResolvedValueOnce(openAIReply({ steps: steps(4) }))
+    const { env } = await setup()
+    expect((await call(env)).status).toBe(502)
+    expect(await used()).toBe(9)
+    expect((await call(env)).status).toBe(502)
+    expect(await used()).toBe(10)
+    expect((await call(env)).status).toBe(429)
   })
 
   it('answers 429 busy when the visitor limiter refuses, keyed by IP, before the count or the cap', async () => {

@@ -143,7 +143,7 @@ Local sign-in also needs `VITE_WORKER_URL=http://localhost:8787` in `.env.local`
 
 ## Changing things later
 
-- **Caps.** Edit `DAILY_AI_CAP` (AI calls per day, default 300) or `HOURLY_USDA_CAP` (brand searches per hour, default 800) under `vars` in `worker/wrangler.jsonc`, then run `npx wrangler deploy` again. Changes made in the Cloudflare dashboard are overwritten by the next deploy.
+- **Caps.** Edit `DAILY_AI_CAP` (AI calls per day, default 300), `DAILY_AI_PER_USER` (AI breakdowns per person per UTC day, default 10; `"0"` turns them off) or `HOURLY_USDA_CAP` (brand searches per hour, default 800) under `vars` in `worker/wrangler.jsonc`, then run `npx wrangler deploy` again. Changes made in the Cloudflare dashboard are overwritten by the next deploy.
 - **AI model.** `OPENAI_MODEL` in the same file. It's set to OpenAI's most efficient current model; change it and redeploy. Pick a reasoning model, since every call asks for low reasoning effort and other models may refuse that. If calls start failing with "OpenAI sent an empty reply", the model ran out of room: raise `max_completion_tokens` in `worker/src/openai.ts`.
 - **A new key.** Run `npx wrangler secret put` again with the same name.
 - **Turn AI help off.** Delete the `VITE_WORKER_URL` variable on GitHub and re-run **Deploy to GitHub Pages**; the buttons disappear. To remove the Worker entirely, also run `npx wrangler delete` in the `worker` folder.

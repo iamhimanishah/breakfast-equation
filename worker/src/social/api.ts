@@ -24,6 +24,7 @@ import {
   findOwnMedia,
   finishOnboarding,
   friendshipStatus,
+  giveBackAiUse,
   isInviteExpired,
   listFeed,
   listFriends,
@@ -106,6 +107,7 @@ const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
 const TOO_LARGE = { error: 'too_large', message: 'The image is over 256 KB.' }
 const AI_FAILED = { error: 'ai_failed', message: 'The AI breakdown is not available right now. Your steps are still here to edit.' }
 const AI_UNREADABLE = { error: 'ai_unreadable', message: 'The AI reply could not be used. Your steps are still here to edit.' }
+const AI_OFF = { error: 'ai_limit', message: 'AI breakdowns are turned off right now. Your steps are still here to edit.' }
 const BAD_MEDIA = { error: 'bad_media', message: 'Send a JPEG, PNG or WebP photo, or an MP4, MOV or WebM video.' }
 const MEDIA_TOO_LARGE: Record<MediaKind, { error: string; message: string }> = {
   image: { error: 'too_large', message: `The photo is over ${MAX_MEDIA_BYTES.image / 1_048_576} MB.` },
@@ -539,6 +541,7 @@ async function devFeedItem(req: Request, env: Env, now: number, cors: Cors): Pro
 /**
  * POST /api/breakdown `{title, text}`: the recipe as AI-written steps. The order of the checks keeps a
  * person at their limit away from the site cap, and counts a use only when OpenAI is about to be called.
+ * A failed OpenAI call gives the use back; an unusable reply keeps it.
  */
 async function breakdown(req: Request, env: Env, now: number, cors: Cors, note: Note): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -554,6 +557,7 @@ async function breakdown(req: Request, env: Env, now: number, cors: Cors, note: 
   if (busy) return busy
   const day = new Date(now).toISOString().slice(0, 10)
   const limit = dailyAiPerUser(env)
+  if (limit === 0) return json(429, AI_OFF, cors)
   const atLimit = () =>
     json(429, { error: 'ai_limit', message: `You've used today's ${limit} AI breakdowns. Your steps are still here to edit.` }, cors)
   if ((await countAiUses(env.DB, user.id, day)) >= limit) return atLimit()
@@ -569,10 +573,15 @@ async function breakdown(req: Request, env: Env, now: number, cors: Cors, note: 
     if (!(e instanceof UnreadableError || e instanceof UpstreamError)) throw e
     // These messages hold an error name, an HTTP status or a fixed phrase: never the recipe or the reply.
     note.why = `${e.name}: ${e.message}`
-    return json(502, e instanceof UnreadableError ? AI_UNREADABLE : AI_FAILED, cors)
+    // OpenAI answered and was paid, and the recipe may be written to get such replies: the use counts.
+    if (e instanceof UnreadableError) return json(502, AI_UNREADABLE, cors)
+    // OpenAI failed, so the call costs the person none of their uses.
+    await giveBackAiUse(env.DB, user.id, day)
+    return json(502, AI_FAILED, cors)
   }
 }
 
+/** 10 unless DAILY_AI_PER_USER is a whole number. 0 turns AI breakdowns off. */
 function dailyAiPerUser(env: Env): number {
   const n = Number(env.DAILY_AI_PER_USER || DAILY_AI_PER_USER)
   return Number.isInteger(n) && n >= 0 ? n : DAILY_AI_PER_USER
