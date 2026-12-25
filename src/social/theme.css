@@ -1448,7 +1448,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: transparent;
+}
+
+/* Hidden, not transparent: Windows high contrast sets its own colors. */
+.social-app .chip:not(.chip-on) .check svg {
+  visibility: hidden;
 }
 
 .social-app .chip-on .check {
