@@ -19,6 +19,7 @@ function cut(s: string, max: number): string {
 /** The typed title, or the recipe's title line cut short. */
 export function fillTitle(title: string, text: string): string {
   if (!looksEmpty(title)) return title.trim()
+  if (text === EXAMPLE.text) return EXAMPLE.title
   return cut(spaced(recipeTitleLine(text)), MAX_FILLED_TITLE) || 'My recipe'
 }
 

@@ -270,6 +270,39 @@ describe('a changed text', () => {
     expect(names()).toEqual(['bananas'])
   })
 
+  test.each([
+    ['a title line', 'Fluffy pancakes\n2 cups flour\nMix and fry.'],
+    ['no title line', '2 cups flour\nMix and fry.'],
+  ])('a title filled in from a text with %s gives way to that of a new text', (_with, text) => {
+    mount()
+    toIngredients(text, '')
+    changeText('Cheese omelet\n3 eggs\nWhisk and fry.')
+    expect(heading('Ingredients for Cheese omelet')).toBeTruthy()
+    expect(names()).toEqual(['eggs'])
+  })
+
+  test("so does the example's title", () => {
+    mount()
+    fireEvent.click(button('Use example'))
+    next()
+    changeText('Cheese omelet\n3 eggs\nWhisk and fry.')
+    expect(heading('Ingredients for Cheese omelet')).toBeTruthy()
+  })
+
+  test('a typed title stays with a new text', () => {
+    mount()
+    toIngredients('Fluffy pancakes\n2 cups flour\nMix and fry.', 'Brunch')
+    changeText('Cheese omelet\n3 eggs\nWhisk and fry.')
+    expect(heading('Ingredients for Brunch')).toBeTruthy()
+  })
+
+  test('a filled title stays when its line was only taken out of the text', () => {
+    mount()
+    toIngredients('Fluffy pancakes\n2 cups flour\nMix and fry.', '')
+    changeText('2 cups flour\nMix and fry.')
+    expect(heading('Ingredients for Fluffy pancakes')).toBeTruthy()
+  })
+
   // Under another title the first line is no title line but an ingredient.
   test.each([
     ['together with the text', false],
