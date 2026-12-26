@@ -5,7 +5,7 @@ import { checkVideo, prepareImage, prepareMedia } from './media.ts'
 
 const NOT_MEDIA = "That file isn't a photo or video we can use."
 const BAD_PHOTO = "That photo can't be used here. Try a JPEG or PNG."
-const BAD_VIDEO = "That video can't be used here. Try an MP4."
+const BAD_VIDEO = "That video can't be used here. Try another one."
 const TOO_LONG = 'Videos can be up to 30 seconds.'
 const TOO_BIG = 'Videos can be up to 25 MB.'
 

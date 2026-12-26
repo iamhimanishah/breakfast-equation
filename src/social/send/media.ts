@@ -59,7 +59,7 @@ export async function checkVideo(file: File): Promise<File> {
   const type = await sniff(file)
   if (!type) throw new PlainError("That file isn't a photo or video we can use.")
   const seconds = await durationOf(file)
-  if (!Number.isFinite(seconds)) throw new PlainError("That video can't be used here. Try an MP4.")
+  if (!Number.isFinite(seconds)) throw new PlainError("That video can't be used here. Try another one.")
   if (seconds > MAX_VIDEO_SECONDS) throw new PlainError('Videos can be up to 30 seconds.')
   return file.type === type ? file : new File([file], file.name, { type, lastModified: file.lastModified })
 }
