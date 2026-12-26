@@ -24,6 +24,8 @@ export type Attempt = {
 export type Draft = {
   stage: 1 | 2 | 3 | 4
   title: string
+  /** The title the page put in itself, or ''. While it is still the title, that of another recipe takes its place. */
+  filledTitle: string
   text: string
   ingredients: IngredientRow[]
   ingFrom: MadeFrom | null
@@ -42,6 +44,7 @@ const SAVE_AFTER_MS = 300
 const freshDraft = (): Draft => ({
   stage: 1,
   title: '',
+  filledTitle: '',
   text: '',
   ingredients: [],
   ingFrom: null,
@@ -52,7 +55,8 @@ const freshDraft = (): Draft => ({
 })
 
 const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b)
-export const isFresh = (draft: Draft) => same(draft, freshDraft())
+/** Nothing in it for the person to lose. */
+export const isFresh = (draft: Draft) => same({ ...draft, filledTitle: '' }, freshDraft())
 
 type Check = (value: unknown) => boolean
 const isString: Check = (v) => typeof v === 'string'
@@ -74,6 +78,7 @@ const isStored = shaped({
   v: (v) => v === VERSION,
   stage: (v) => v === 1 || v === 2 || v === 3 || v === 4,
   title: isString,
+  filledTitle: isString,
   text: isString,
   ingredients: listOf(shaped({ id: isString, name: isString, qty: isString, unit: isString })),
   ingFrom: isMadeFromOrNull,

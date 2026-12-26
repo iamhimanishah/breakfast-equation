@@ -126,7 +126,7 @@ const METADATA =
   /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d)/i
 
 /** The lines of a paste, trimmed. The box to tick that recipe cards put before a line is read as a bullet. */
-function linesOf(text: string): string[] {
+export function linesOf(text: string): string[] {
   return text.trim().split('\n').map((l) => l.replace(/^\s*[▢☐□]\s*/, '- ').trim())
 }
 

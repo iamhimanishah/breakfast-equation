@@ -33,7 +33,7 @@ export const SERVE = step('s3', 'Serve', { action: 'serve' })
 export function open(steps: StepRow[] = [WHISK, FRY, SERVE], over: Partial<Draft> = {}) {
   const { title = 'Eggs', text = TEXT } = over
   const from = { text, title }
-  const draft: Draft = { stage: 3, title, text, ingredients: ingredientRows(text, title), ingFrom: from, steps, stepsFrom: from, recipients: [], attempt: null, ...over }
+  const draft: Draft = { stage: 3, title, filledTitle: '', text, ingredients: ingredientRows(text, title), ingFrom: from, steps, stepsFrom: from, recipients: [], attempt: null, ...over }
   localStorage.setItem(KEY, JSON.stringify({ v: 1, ...draft }))
   return render(page())
 }

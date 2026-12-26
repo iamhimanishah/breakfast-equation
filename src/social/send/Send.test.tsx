@@ -276,31 +276,49 @@ describe('a changed text', () => {
   ])('a title filled in from a text with %s gives way to that of a new text', (_with, text) => {
     mount()
     toIngredients(text, '')
-    changeText('Cheese omelet\n3 eggs\nWhisk and fry.')
-    expect(heading('Ingredients for Cheese omelet')).toBeTruthy()
+    // Under the title before, this one's title line would be an ingredient.
+    changeText('cheese omelet\n3 eggs\nMethod\nWhisk and fry.')
+    expect(heading('Ingredients for cheese omelet')).toBeTruthy()
     expect(names()).toEqual(['eggs'])
   })
 
-  test("so does the example's title", () => {
+  test.each([['after a look at its ingredients', true], ['at once', false]])("so does the example's title, %s", (_when, looked) => {
     mount()
     fireEvent.click(button('Use example'))
+    if (looked) {
+      next()
+      back()
+    }
+    type(textField(), 'Cheese omelet\n3 eggs\nWhisk and fry.')
     next()
-    changeText('Cheese omelet\n3 eggs\nWhisk and fry.')
     expect(heading('Ingredients for Cheese omelet')).toBeTruthy()
   })
 
-  test('a typed title stays with a new text', () => {
-    mount()
-    toIngredients('Fluffy pancakes\n2 cups flour\nMix and fry.', 'Brunch')
-    changeText('Cheese omelet\n3 eggs\nWhisk and fry.')
-    expect(heading('Ingredients for Brunch')).toBeTruthy()
-  })
-
-  test('a filled title stays when its line was only taken out of the text', () => {
+  test('a typed title stays with a new text, and an emptied one is filled again', () => {
     mount()
     toIngredients('Fluffy pancakes\n2 cups flour\nMix and fry.', '')
-    changeText('2 cups flour\nMix and fry.')
+    back()
+    type(titleField(), 'Brunch')
+    next()
+    changeText('Cheese omelet\n3 eggs\nWhisk and fry.')
+    expect(heading('Ingredients for Brunch')).toBeTruthy()
+    back()
+    type(titleField(), '')
+    next()
+    expect(heading('Ingredients for Cheese omelet')).toBeTruthy()
+    changeText('Granola\n2 cups oats\nBake.')
+    expect(heading('Ingredients for Granola')).toBeTruthy()
+  })
+
+  test('a filled title stays when its line was only taken out of the text, until there is another recipe', () => {
+    mount()
+    toIngredients('Fluffy pancakes\nflour\n2 eggs\nMethod\nWhisk and fry.', '')
+    changeText('flour\n2 eggs\nMethod\nWhisk and fry.')
     expect(heading('Ingredients for Fluffy pancakes')).toBeTruthy()
+    expect(names()).toEqual(['flour', 'eggs'])
+    changeText('cheese omelet\n3 eggs\nMethod\nWhisk and fry.')
+    expect(heading('Ingredients for cheese omelet')).toBeTruthy()
+    expect(names()).toEqual(['eggs'])
   })
 
   // Under another title the first line is no title line but an ingredient.
@@ -384,6 +402,18 @@ describe('a changed text', () => {
 })
 
 describe('the draft', () => {
+  test('is gone once the example is emptied by hand', () => {
+    vi.useFakeTimers()
+    mount()
+    fireEvent.click(button('Use example'))
+    expect(absent('Start over')).toBe(false)
+    type(titleField(), '')
+    type(textField(), '')
+    act(() => void vi.advanceTimersByTime(300))
+    expect(absent('Start over')).toBe(true)
+    expect(stored()).toBeNull()
+  })
+
   test('is restored after the page is left and opened again', () => {
     const page = mount()
     toIngredients()
@@ -439,10 +469,11 @@ describe('the draft', () => {
 })
 
 describe('useDraft', () => {
-  const FRESH = { stage: 1, title: '', text: '', ingredients: [], ingFrom: null, steps: [], stepsFrom: null, recipients: [], attempt: null }
+  const FRESH = { stage: 1, title: '', filledTitle: '', text: '', ingredients: [], ingFrom: null, steps: [], stepsFrom: null, recipients: [], attempt: null }
   const FULL = {
     stage: 4,
     title: 'Eggs',
+    filledTitle: 'My recipe',
     text: '2 eggs',
     ingredients: [{ id: 'a', name: 'eggs', qty: '2', unit: '' }],
     ingFrom: { text: '2 eggs', title: 'Eggs' },
@@ -505,6 +536,7 @@ describe('useDraft', () => {
     ['an extra field', JSON.stringify({ v: 1, ...FULL, photo: 'x' })],
     ['a stage out of range', JSON.stringify({ v: 1, ...FULL, stage: 5 })],
     ['a wrong title', JSON.stringify({ v: 1, ...FULL, title: 3 })],
+    ['a wrong filled title', JSON.stringify({ v: 1, ...FULL, filledTitle: 3 })],
     ['a wrong ingFrom', JSON.stringify({ v: 1, ...FULL, ingFrom: { text: '2 eggs', title: 3 } })],
     ['rows from before their title was kept', JSON.stringify({ v: 1, ...FULL, ingFrom: '2 eggs' })],
     ['steps from before their title was kept', JSON.stringify({ v: 1, ...FULL, stepsFrom: '2 eggs' })],

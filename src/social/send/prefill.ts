@@ -1,7 +1,7 @@
 // What stages 1 and 2 fill in from the pasted text: the title, the ingredient rows and the steps.
 
 import { looksEmpty } from '../name.ts'
-import { breakDown, EXAMPLE, ingredientLines, recipeTitleLine, type DraftStep } from './breakdown.ts'
+import { breakDown, EXAMPLE, ingredientLines, linesOf, recipeTitleLine, type DraftStep } from './breakdown.ts'
 import { MAX_AMOUNT, MAX_INGREDIENT_NAME, MAX_INGREDIENTS } from './limits.ts'
 import type { IngredientRow } from './useDraft.ts'
 
@@ -19,8 +19,15 @@ function cut(s: string, max: number): string {
 /** The typed title, or the recipe's title line cut short. */
 export function fillTitle(title: string, text: string): string {
   if (!looksEmpty(title)) return title.trim()
-  if (text === EXAMPLE.text) return EXAMPLE.title
   return cut(spaced(recipeTitleLine(text)), MAX_FILLED_TITLE) || 'My recipe'
+}
+
+/** A filled-in title once the text has changed. It gives way to a title line that the text before didn't
+ * have, so taking lines out never changes it. */
+export function refillTitle(title: string, text: string, before: string): string {
+  const line = recipeTitleLine(text)
+  const isNew = line !== '' && !linesOf(before).includes(line)
+  return fillTitle(isNew ? '' : title, text)
 }
 
 /** The words of a title to compare: "Pancakes!" and "pancake" are the same. */

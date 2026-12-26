@@ -1,9 +1,9 @@
 import { useId, useRef, type RefObject } from 'react'
 import { looksEmpty } from '../name.ts'
-import { EXAMPLE, recipeTitleLine } from './breakdown.ts'
+import { EXAMPLE } from './breakdown.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
 import { MAX_RECIPE_TEXT, MAX_RECIPE_TITLE } from './limits.ts'
-import { fillTitle, ingredientRows } from './prefill.ts'
+import { ingredientRows, refillTitle } from './prefill.ts'
 import type { Draft, IngredientRow } from './useDraft.ts'
 
 /** Whether two lists of rows say the same, whatever their ids. */
@@ -26,27 +26,28 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
   const tooLong = length > MAX_RECIPE_TEXT
   const blocked = blank || tooLong
 
-  /** The title to go on with. One that was filled in from the text before gives way to the new text's own. */
-  function titleNow() {
-    const { title, text, ingFrom } = draft
-    const filled = ingFrom !== null && title === fillTitle('', ingFrom.text) && recipeTitleLine(text) !== ''
-    return fillTitle(filled ? '' : title, text)
+  const { ingFrom } = draft
+  /** The title to go on with: the typed one, or one filled in from the text. */
+  function titles(): Pick<Draft, 'title' | 'filledTitle'> {
+    const { title, filledTitle, text } = draft
+    if (!looksEmpty(title) && title !== filledTitle) return { title: title.trim(), filledTitle }
+    const filled = refillTitle(title, text, ingFrom?.text ?? '')
+    return { title: filled, filledTitle: filled }
   }
 
   /** On to stage 2 with the text counted as handled, and with new rows when some are given. */
   function goOn(ingredients?: IngredientRow[]) {
-    const title = titleNow()
-    update({ title, stage: 2, ingFrom: { text: draft.text, title }, ...(ingredients && { ingredients }) })
+    const { title, filledTitle } = titles()
+    update({ title, filledTitle, stage: 2, ingFrom: { text: draft.text, title }, ...(ingredients && { ingredients }) })
   }
 
-  const rowsFromText = () => ingredientRows(draft.text, titleNow())
+  const rowsFromText = () => ingredientRows(draft.text, titles().title)
 
   function next() {
     if (blocked) return
-    const { ingFrom } = draft
     if (ingFrom === null) return goOn(rowsFromText())
     // The rows stay, so what they were made from does too.
-    if (ingFrom.text === draft.text) return update({ title: titleNow(), stage: 2 })
+    if (ingFrom.text === draft.text) return update({ ...titles(), stage: 2 })
     // What matters is what the text gives: rows are only replaced when that changed.
     const before = ingredientRows(ingFrom.text, ingFrom.title)
     const after = rowsFromText()
@@ -86,7 +87,7 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
               type="button"
               className="btn btn-quiet btn-sm"
               onClick={() => {
-                update({ title: EXAMPLE.title, text: EXAMPLE.text })
+                update({ title: EXAMPLE.title, filledTitle: EXAMPLE.title, text: EXAMPLE.text })
                 textField.current?.focus()
               }}
             >

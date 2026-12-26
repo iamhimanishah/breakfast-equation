@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { breakDown, EXAMPLE } from './breakdown'
-import { fillTitle, ingredientRows, recipeSteps, titleLine } from './prefill'
+import { fillTitle, ingredientRows, recipeSteps, refillTitle, titleLine } from './prefill'
 
 describe('fillTitle', () => {
   it('keeps a typed title, trimmed', () => {
@@ -110,6 +110,42 @@ describe('title, rows and steps of one paste', () => {
 
   it('cuts a long name without leaving half an emoji', () => {
     expect(ingredientRows(`2 ${'b'.repeat(79)}\u{1F95E}`, 'x')[0].name).toBe('b'.repeat(79))
+  })
+})
+
+describe('a filled-in title once the text has changed', () => {
+  const lines = (...l: string[]) => l.join('\n')
+  const PANCAKES = ['Fluffy pancakes', 'flour', '2 eggs', '1 cup milk', 'Method', 'Whisk and fry.']
+  const OMELET = lines('Cheese omelet', '3 eggs', 'Whisk and fry.')
+
+  it.each([
+    ['another recipe', lines(...PANCAKES), OMELET, 'Cheese omelet'],
+    ['another recipe, after one with no title line', lines('2 eggs', 'Whisk and fry.'), OMELET, 'Cheese omelet'],
+    ['a corrected title line', lines('Flufy pancakes', '2 eggs'), lines('Fluffy pancakes', '2 eggs'), 'Fluffy pancakes'],
+    ['a recipe with no title line', lines(...PANCAKES), lines('3 eggs', 'Whisk and fry.'), 'Fluffy pancakes'],
+  ])('to %s', (_what, before, text, title) => {
+    expect(refillTitle(fillTitle('', before), text, before)).toBe(title)
+  })
+
+  it('gives way to another recipe after its own line was taken out', () => {
+    expect(refillTitle('Fluffy pancakes', OMELET, lines(...PANCAKES.slice(1)))).toBe('Cheese omelet')
+  })
+
+  // People take the title line out once it is in the title field. The line below it is no title then.
+  it.each([
+    [PANCAKES],
+    [['Fluffy pancakes', 'By Jane Doe', 'Ingredients', '2 eggs', 'Method', 'Whisk.']],
+    [['Fluffy pancakes', 'For the sauce', '2 eggs', 'Whisk.']],
+    [['Fluffy pancakes', '▢ flour', '▢ 2 eggs', 'Whisk.']],
+    [['2 eggs', 'flour', 'Berries', 'Whisk.']],
+    [EXAMPLE.text.split('\n')],
+  ])('stays whichever lines are taken out of %j', (all) => {
+    const before = lines(...all)
+    const title = fillTitle('', before)
+    for (let kept = 1; kept < 2 ** all.length; kept++) {
+      const text = lines(...all.filter((_, i) => kept & (1 << i)))
+      expect(refillTitle(title, text, before), text).toBe(title)
+    }
   })
 })
 
