@@ -28,6 +28,33 @@ it('reads the plain recipe', () => {
   expect(read(paste())).toEqual(PLAIN)
 })
 
+describe('round 3 cases', () => {
+  it.each(['Macros per serving', 'Nutrition per serving', 'Nutrition (per serving)', '*Tips*'])('a Notes heading above the list keeps the list: %j', (notes) => {
+    expect(read(lines('Banana pancakes', notes, 'Protein: 20g', '', ...['Ingredients', ...ROWS], '', 'Method', ...STEPS))).toEqual(PLAIN)
+  })
+
+  it.each(['How to make it vegan', 'How to make ahead', 'Directions for freezing', 'How to cook in an air fryer:', 'Instructions for reheating'])(
+    'a late %j keeps the method above it',
+    (late) => {
+      const { rows, steps } = read(lines('Banana pancakes', '', 'Ingredients', ...ROWS, '', ...STEPS, late, 'Use tofu instead.'))
+      expect(rows).toEqual(ROWS)
+      expect(steps.slice(0, 3)).toEqual(PLAIN.steps)
+    },
+  )
+
+  it('a recipe with an unheaded first part keeps its steps above "Method for the syrup"', () => {
+    const { rows, steps } = read(lines('Pancakes', 'Ingredients', '2 eggs', '', 'Whisk and fry.', 'Ingredients for the syrup', '1 cup sugar', 'Method for the syrup', 'Boil it.'))
+    expect(rows).toEqual(['2 eggs', '1 cup sugar'])
+    expect(steps).toContain('Whisk and fry')
+    expect(steps).toContain('Boil it')
+  })
+
+  it('a block of macros under the list is no ingredients', () => {
+    expect(read(paste({ rows: [...ROWS, 'Protein: 45g', 'Carbs: 60g', 'Fat: 12g'] }))).toEqual(PLAIN)
+    expect(read(paste({ rows: [...ROWS, 'Protein: 45g, Carbs: 60g'] }))).toEqual(PLAIN)
+  })
+})
+
 it('leaves plain lines as they are', () => {
   const plain = [
     'Banana pancakes', 'Serves 2', 'Ingredients:', '1 - 2 cups flour', '- 2 eggs', '• 1 cup milk', '– 1 tsp salt & pepper', '* ½ cup oats (see note*)', '1. “Good” bread', '',
@@ -263,7 +290,7 @@ describe('an amount at the end of an ingredient', () => {
     expect(read(paste({ rows: [row, '2 eggs'] })).rows).toHaveLength(2)
   })
 
-  it.each(['Ground beef 80/20', 'Ground beef - 80/20', 'Ground beef - 93/7', 'Flour tipo 00', 'Flour - 00', 'Dark chocolate 70', 'Pasta no 5', 'Eggs, size 3', 'Water 1,5 l'])('is none in the name %j', (row) => {
+  it.each(['Ground beef 80/20', 'Ground beef - 80/20', 'Ground beef - 93/7', 'Flour tipo 00', 'Flour - 00', 'Dark chocolate 70', 'Pasta no 5', 'Eggs, size 3', 'Water 1,5 l', 'Sugar 1.000 g', 'Sugar - 1.000 g', 'Flour - 10/12 oz', 'Flour 10/12 oz'])('is none in the name %j', (row) => {
     expect(ingredientRows(paste({ rows: [row] }), 'Banana pancakes')[0].qty).toBe('')
   })
 

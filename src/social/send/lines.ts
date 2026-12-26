@@ -21,7 +21,19 @@ const OTHER_HEADINGS: [RegExp, string][] = [
   [/^(?:macros|nutrition)\s+per\s+serving$/i, 'Notes'],
 ]
 
-// These read as headings only in some places: the first above the method, the second below an Ingredients heading and not in the notes.
+export const COOKING_VERBS = new Set(
+  ('add assemble bake beat blend boil brush chill chop combine cook cool cover crack cut dice drain drizzle flip ' +
+    'fold fry garnish grate grill halve heat knead layer leave let mash melt microwave mix peel place poach pour ' +
+    'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
+    'sprinkle squeeze steam stir toast top toss transfer wash warm whisk ' +
+    'bring discard divide dust fill finish grease line marinate meanwhile press reduce refrigerate return sear ' +
+    'shake sift spray strain sweeten thicken turn wrap cream').split(' '),
+)
+// Whether a line opens with a cooking verb, after any number or sign: "1. Whisk the eggs".
+const opensWithVerb = (line: string) => COOKING_VERBS.has(/^[^\p{L}]*(\p{L}+)/u.exec(line)?.[1].toLowerCase() ?? '')
+
+// These read as headings only in some places: the first above the method, the second below an Ingredients heading,
+// not in the notes, and not after a step with no Method heading ("How to make it vegan" at the end).
 const NEEDED = /^(?:(?:here['\u2019]?s\s+)?what\s+)?you(?:['\u2019]?ll|\s+will)?\s+need$/i
 const METHOD_FOR = /^(?:how\s+to\s+(?:make|cook|prepare)|(?:method|directions|instructions|steps|preparation)\s+for)\s[^:]{1,40}$/i
 
@@ -99,13 +111,17 @@ const unmarked = (raw: string) =>
     .replace(MARKED, '$2')
 
 /** A heading that has something around it, or another word for one, as the plain word. */
-function plainHeading(line: string, above: string[]): string | undefined {
+/** Whether the line names the method for a part ("Method for the syrup"), heading or not. */
+export const namesAMethod = (line: string) => METHOD_FOR.test(line.replace(/[^\p{L}\p{N}]+$/u, ''))
+
+function plainHeading(line: string, above: string[], stepAbove: boolean): string | undefined {
   // Too long for a heading.
   if (line.length > 150) return undefined
   const bare = line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
   if (isHeading(bare)) return bare
   if (NEEDED.test(bare) && !above.includes('Method')) return 'Ingredients'
-  if (METHOD_FOR.test(bare) && above.includes('Ingredients') && above.at(-1) !== 'Notes') return 'Method'
+  const methodMayStart = above.includes('Method') || !stepAbove
+  if (METHOD_FOR.test(bare) && above.includes('Ingredients') && above.at(-1) !== 'Notes' && methodMayStart) return 'Method'
   return OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
 }
 
@@ -125,14 +141,16 @@ function withoutPostTalk(line: string): string {
 /** One line for each line of the paste, in the same places. */
 export function linesOf(text: string): string[] {
   const above: string[] = []
+  let stepAbove = false
   return text.trim().split('\n').map((raw, i, all) => {
     const line = unmarked(raw)
     if (LONE_SIGN.test(line)) return '-'
-    const heading = isHeading(line) ? line : plainHeading(line, above)
+    const heading = isHeading(line) ? line : plainHeading(line, above, stepAbove)
     if (heading) {
       above.push(METHOD_HEADING.test(heading) ? 'Method' : INGREDIENTS_HEADING.test(heading) ? 'Ingredients' : 'Notes')
       return heading
     }
+    if (opensWithVerb(line)) stepAbove = true
 
     const said = withoutPostTalk(line)
     const lead = LEAD.exec(said)?.[0] ?? ''
@@ -156,7 +174,8 @@ export const sameLine = (a: string, b: string) => barely(a) === barely(b)
 const AMOUNT_LAST =
   /^((?:[-*•·\u2013\u2014]|\d+[.)])\s+)?(\p{L}[^\d½¼¾⅓⅔⅛]*?)\s*(?:[-\u2013\u2014:=]\s*|\s[x×]\s*|\s)(?=[\d½¼¾⅓⅔⅛])([^,(]+)(.*)$/u
 // "80/20", "00" and "no 5" are names. With only a space before it, a number needs a unit or is a small count.
-const NO_AMOUNT = /^0\d|^\d\d+\/\d+(?!\d*\s*[a-z])|\/\d\d(?!\d*\s*[a-z])/i
+// "1.000 g" may be a thousand and "10/12 oz" a range, so neither gets an amount.
+const NO_AMOUNT = /^0\d|^\d\d+\/\d+|\/\d\d(?!\d*\s*[a-z])|^\d{1,3}\.\d{3}(?!\d)/i
 const NAMED_BY_NUMBER = /(?:^|\s)(?:no\.?|number|size|type|tipo)$/i
 const SMALL_COUNT = /^(?:[1-9]|1\d|20)?\s*[½¼¾⅓⅔⅛]?$|^\d(?:\s+\d)?\/\d$|^\d+\s*[-\u2013]\s*\d+$/
 const PREPARED = /^(?:[a-z]+ly\s+)?(?:[a-z]+ed|beaten|ripe)$/i
