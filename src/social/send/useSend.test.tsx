@@ -86,6 +86,7 @@ describe('Send', () => {
 
   test.each([
     ['A line without a number', undefined],
+    ['Serves 1', 1],
     ['Makes 50 servings', 50],
     ['Serves 51', undefined],
     ['Serves 2.5', undefined],

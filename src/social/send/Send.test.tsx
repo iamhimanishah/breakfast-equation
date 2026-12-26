@@ -321,6 +321,17 @@ describe('a changed text', () => {
     expect(names()).toEqual(['eggs'])
   })
 
+  test('one recipe after another replaces the rows without asking', () => {
+    mount()
+    toIngredients('Fluffy pancakes\n2 cups flour\nMix and fry.', '')
+    // Under the title before, "cheese omelet" would be an ingredient, and the rows would look edited.
+    changeText('cheese omelet\n3 eggs\nMethod\nWhisk and fry.')
+    changeText('Granola\n2 cups oats\nBake.')
+    expect(dialog()).toBeNull()
+    expect(heading('Ingredients for Granola')).toBeTruthy()
+    expect(names()).toEqual(['oats'])
+  })
+
   // Under another title the first line is no title line but an ingredient.
   test.each([
     ['together with the text', false],
