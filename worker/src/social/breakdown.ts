@@ -1,5 +1,6 @@
 /** The AI recipe breakdown: its prompt, its reply schema and the check that reply must pass. */
 
+import { MAX_STEP_TEXT, MAX_STEPS } from '../../../src/social/send/limits.ts'
 import { UnreadableError } from '../errors.ts'
 
 /** The site's ACTIONS (src/social/figure/actions.ts) without wave. test/breakdown.test.ts keeps them equal. */
@@ -8,8 +9,6 @@ export const STEP_ACTIONS = ['chop', 'mash', 'stir', 'pour', 'toast', 'spread', 
 export type Step = { text: string; action: (typeof STEP_ACTIONS)[number] }
 
 const MIN_STEPS = 5
-const MAX_STEPS = 8
-const MAX_STEP_TEXT = 200
 
 export const BREAKDOWN_SCHEMA = {
   type: 'object',

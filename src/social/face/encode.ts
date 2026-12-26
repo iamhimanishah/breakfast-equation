@@ -14,7 +14,7 @@ declare global {
   }
 }
 
-function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> {
+export function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality))
 }
 
@@ -52,17 +52,21 @@ export async function locateHead(src: HTMLCanvasElement, fallback: Crop): Promis
   }
 }
 
-/** Decodes a chosen file onto a canvas, at most 1400 px on the long edge. Rejects if it can't. */
-export function decodePhoto(file: File): Promise<HTMLCanvasElement> {
+/** The size scaled down so its long edge is at most `maxEdge`. A small size stays as it is. */
+export function fitWithin(width: number, height: number, maxEdge: number): { width: number; height: number } {
+  const k = Math.min(1, maxEdge / Math.max(width, height))
+  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) }
+}
+
+/** Decodes a chosen file onto a canvas, at most `maxEdge` px on the long edge. Rejects if it can't. */
+export function decodePhoto(file: File, maxEdge = MAX_EDGE): Promise<HTMLCanvasElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => {
       URL.revokeObjectURL(url)
-      const k = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight))
       const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * k))
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * k))
+      Object.assign(canvas, fitWithin(img.naturalWidth, img.naturalHeight, maxEdge))
       const ctx = canvas.getContext('2d')
       if (!ctx || !img.naturalWidth) {
         reject(new Error('Could not decode'))

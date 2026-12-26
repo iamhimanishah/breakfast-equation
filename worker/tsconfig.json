@@ -15,5 +15,5 @@
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "../src/engine/types.ts", "../src/engine/worker-types.ts", "../src/engine/usda-nutrients.ts"]
+  "include": ["src", "../src/engine/types.ts", "../src/engine/worker-types.ts", "../src/engine/usda-nutrients.ts", "../src/social/send/video-type.ts"]
 }

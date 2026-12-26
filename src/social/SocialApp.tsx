@@ -9,7 +9,9 @@ import { peekInvite, rememberInvite, takeInvite, wasSent } from './invite.ts'
 import Onboarding from './Onboarding.tsx'
 import Feed from './Feed.tsx'
 import Friends from './Friends.tsx'
-import { Inbox, Profile, Send } from './pages.tsx'
+import { Inbox, Profile } from './pages.tsx'
+import Send from './send/Send.tsx'
+import { StepMediaProvider } from './send/step-media.tsx'
 import Shell from './Shell.tsx'
 import Welcome from './Welcome.tsx'
 
@@ -144,17 +146,19 @@ export function AppRoutes() {
 
   // Once onboarded, /setup falls through to the catch-all and goes to the Feed, or to a kept invite.
   return (
-    <Routes>
-      <Route element={<Shell />}>
-        <Route index element={<Feed />} />
-        <Route path="inbox" element={<Inbox />} />
-        <Route path="friends" element={<Friends />} />
-        <Route path="send" element={<Send />} />
-        <Route path="profile" element={<Profile />} />
-        <Route path="invite/:code" element={<OpenInvite />} />
-      </Route>
-      <Route path="*" element={<AfterSetup />} />
-    </Routes>
+    <StepMediaProvider key={auth.me.id}>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route index element={<Feed />} />
+          <Route path="inbox" element={<Inbox />} />
+          <Route path="friends" element={<Friends />} />
+          <Route path="send" element={<Send />} />
+          <Route path="profile" element={<Profile />} />
+          <Route path="invite/:code" element={<OpenInvite />} />
+        </Route>
+        <Route path="*" element={<AfterSetup />} />
+      </Routes>
+    </StepMediaProvider>
   )
 }
 

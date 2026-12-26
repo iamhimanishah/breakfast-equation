@@ -79,6 +79,13 @@ test('rows name the sender, the title and how many friends got it', async () => 
   expect(feed).toHaveBeenCalledWith()
 })
 
+// Without it, a right-to-left override in a title turns the words after it around.
+test('a title keeps its text direction to itself', async () => {
+  feed.mockResolvedValue(page([item(ARI, 'Toast \u202Efor two', 1)]))
+  mount()
+  expect((await screen.findByText('Toast \u202Efor two')).tagName).toBe('BDI')
+})
+
 test('an empty feed shows the empty state', async () => {
   feed.mockResolvedValue(page([]))
   mount()

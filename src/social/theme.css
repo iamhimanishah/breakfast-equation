@@ -129,7 +129,8 @@
 .social-app .btn:focus-visible,
 .social-app .nav:focus-visible,
 .social-app .icon-btn:focus-visible,
-.social-app .field:focus-visible {
+.social-app .field:focus-visible,
+.social-app .recipe-text summary:focus-visible {
   outline: 3px solid var(--blue-600);
   outline-offset: 2px;
 }
@@ -143,10 +144,12 @@
   background: var(--blue-800);
 }
 
+/* Paler than the prototype's gray: a blocked button is still focused and read, so its text keeps 4.5:1. */
 .social-app .btn-primary:disabled,
 .social-app .btn-primary[aria-disabled='true'] {
-  background: var(--neutral-200);
+  background: var(--neutral-50);
   color: var(--neutral-600);
+  box-shadow: inset 0 0 0 1.5px var(--neutral-200);
   cursor: not-allowed;
   transform: none;
 }
@@ -170,6 +173,13 @@
 
 .social-app .btn-quiet:hover {
   background: var(--blue-50);
+}
+
+.social-app .btn-quiet[aria-disabled='true'] {
+  background: transparent;
+  color: var(--neutral-600);
+  cursor: not-allowed;
+  transform: none;
 }
 
 /* The prototype has 40px here; raised to the 44px tap target. */
@@ -871,7 +881,9 @@
 
 /* The live regions stay rendered; empty, they take no space. */
 .social-app .friends-error:empty,
-.social-app .friends-hint:empty {
+.social-app .friends-hint:empty,
+.social-app .step-status:empty,
+.social-app .send-why:empty {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -957,6 +969,596 @@
 
 .social-app .feed-more-error:not(:empty) {
   text-align: center;
+}
+
+/* Send: the stepper, the stage cards and the ingredient rows */
+.social-app .send-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 16px;
+}
+
+.social-app .stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 24px;
+}
+
+.social-app .stp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap-min);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--neutral-600);
+}
+
+.social-app .stp-num {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--neutral-0);
+  box-shadow: inset 0 0 0 1.5px var(--neutral-200);
+}
+
+.social-app .stp-on {
+  color: var(--blue-800);
+  font-weight: 600;
+}
+
+.social-app .stp-on .stp-num {
+  background: var(--blue-600);
+  color: var(--neutral-0);
+  box-shadow: none;
+}
+
+.social-app .stp-done .stp-num {
+  background: var(--blue-50);
+  color: var(--blue-800);
+  box-shadow: none;
+}
+
+.social-app .send-reset {
+  margin-left: auto;
+}
+
+.social-app .send-card {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.social-app .send-heading {
+  margin: 0;
+  font-weight: 600;
+  font-size: 19px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Focused by script after a stage change. Not a control. */
+.social-app .send-heading:focus {
+  outline: none;
+}
+
+.social-app .send-hint {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--neutral-600);
+}
+
+.social-app .send-text-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap-min);
+}
+
+.social-app .send-text-head .lbl {
+  margin: 0;
+}
+
+.social-app .send-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.social-app .send-actions-end {
+  justify-content: flex-end;
+}
+
+.social-app .ing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.social-app .ing-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px 104px var(--tap-min);
+  grid-template-areas: 'name qty unit remove';
+  align-items: center;
+  gap: 8px;
+}
+
+.social-app .ing-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--neutral-600);
+}
+
+.social-app .ing-name {
+  grid-area: name;
+}
+
+.social-app .ing-qty {
+  grid-area: qty;
+}
+
+.social-app .ing-unit {
+  grid-area: unit;
+}
+
+.social-app .ing-remove {
+  grid-area: remove;
+}
+
+/* Send, stage 3: the recipe text, the AI's offer and a card per step */
+.social-app .steps,
+.social-app .step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.social-app .steps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.social-app .steps-head p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--neutral-600);
+}
+
+.social-app .recipe-text {
+  padding: 0 16px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.social-app .recipe-text summary {
+  padding: 12px 0;
+  border-radius: 12px;
+  font-weight: 600;
+  color: var(--blue-600);
+  cursor: pointer;
+}
+
+.social-app .recipe-text p {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.social-app .ai-offer {
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  background: var(--blue-50);
+  border-color: var(--blue-100);
+}
+
+.social-app .ai-offer p {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.social-app .ai-offer .friends-error {
+  flex-basis: 100%;
+}
+
+.social-app .step-set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.social-app .step-set > .btn {
+  margin-top: 8px;
+}
+
+/* Off while the AI is asked, its button while a step is being edited, and Back and Start over while the recipe is sent. */
+.social-app .step-set:disabled .btn,
+.social-app .step-set:disabled .link-btn,
+.social-app .ai-offer .btn[aria-disabled='true'],
+.social-app .send-actions .btn-secondary[aria-disabled='true'],
+.social-app .send-bar .send-reset[aria-disabled='true'] {
+  background: transparent;
+  color: var(--neutral-600);
+  cursor: not-allowed;
+}
+
+.social-app .step-card {
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.social-app .step-tile {
+  flex: none;
+  width: 150px;
+  height: 150px;
+  border-radius: 16px;
+  background: var(--neutral-50);
+}
+
+.social-app .step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.social-app .step-num {
+  margin: 0;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--blue-600);
+}
+
+/* Focused by script after a step is deleted. Not a control. */
+.social-app .step-num:focus {
+  outline: none;
+}
+
+.social-app .step-text-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.social-app .step-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: 500;
+  font-size: 17px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.social-app .step-body > .friends-error {
+  margin: 0;
+}
+
+/* Its 44px reach over the gaps above and below, so the row is as tall as the text. */
+.social-app .step-text-row .link-btn {
+  flex: none;
+  margin: -10px 4px -11px 0;
+}
+
+.social-app .step-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.social-app .step-edit-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.social-app .step-count {
+  margin-right: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral-600);
+}
+
+.social-app .step-count-over {
+  font-weight: 600;
+  color: var(--red-600);
+}
+
+.social-app .step-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.social-app .step-action label {
+  font-size: 13px;
+  color: var(--neutral-600);
+}
+
+.social-app .step-action .field {
+  width: 150px;
+  padding: 6px 10px;
+}
+
+.social-app .step-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 12px;
+}
+
+/* 266px is the add button, so Delete step fits beside it when the card is wide enough. */
+.social-app .step-media {
+  flex: 1 1 266px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+/* A file, or the note about a lost one, has the line to itself. */
+.social-app .step-media:has(.step-status:not(:empty), .friends-hint:not(:empty)) {
+  flex-basis: 100%;
+}
+
+.social-app .step-media .friends-error:not(:empty),
+.social-app .step-media .friends-hint {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.social-app .step-status {
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  color: var(--neutral-600);
+}
+
+.social-app .step-media progress {
+  flex: 1 1 100px;
+  min-width: 0;
+  height: 8px;
+  accent-color: var(--blue-600);
+}
+
+.social-app .step-thumb {
+  width: 120px;
+  height: 80px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+/* Not a photo: its clear parts would turn black. */
+.social-app video.step-thumb {
+  background: var(--neutral-900);
+}
+
+.social-app .step-optional {
+  font-weight: 400;
+  color: var(--neutral-600);
+}
+
+.social-app .step-delete {
+  margin-left: auto;
+}
+
+.social-app .send-why {
+  align-self: center;
+  margin: 0 0 0 auto;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: right;
+  color: var(--neutral-600);
+}
+
+/* Send, stage 4: the friends to pick, and the confirmation after it */
+.social-app .chips-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.social-app .chips-head .send-hint {
+  margin: 0;
+}
+
+/* Its 44px reach over the gaps above and below, so the row is as tall as the text. */
+.social-app .chips-head .btn {
+  flex: none;
+  margin: -13px 0;
+}
+
+.social-app .chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.social-app .chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 1.5px solid var(--neutral-200);
+  border-radius: 16px;
+  background: var(--neutral-0);
+  color: var(--neutral-800);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.social-app .chip:hover {
+  border-color: var(--blue-100);
+}
+
+.social-app .chip-on,
+.social-app .chip-on:hover {
+  border-color: var(--blue-600);
+  background: var(--blue-50);
+}
+
+.social-app .chip[aria-disabled='true'] {
+  color: var(--neutral-600);
+  cursor: not-allowed;
+}
+
+.social-app .chip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The prototype's ring is paler; this gray keeps 3:1. */
+.social-app .check {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  box-sizing: border-box;
+  margin-left: auto;
+  border: 1.5px solid var(--neutral-600);
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Hidden, not transparent: Windows high contrast sets its own colors. */
+.social-app .chip:not(.chip-on) .check svg {
+  visibility: hidden;
+}
+
+.social-app .chip-on .check {
+  border-color: var(--blue-600);
+  background: var(--blue-600);
+  color: var(--neutral-0);
+}
+
+.social-app .sent {
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.social-app .sent-title {
+  margin: 0;
+  font-weight: 800;
+  font-size: 28px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Focused by script once it is sent. Not a control. */
+.social-app .sent-title:focus {
+  outline: none;
+}
+
+.social-app .sent p {
+  margin: 0;
+  font-size: 16px;
+  color: var(--neutral-600);
+}
+
+.social-app .sent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* A narrow screen shows the name of the current stage only; the others stay for screen readers.
+   An ingredient takes two lines: name and Remove, then quantity and unit. A step's figure sits
+   above its text, and the reason Next or Send is blocked above the buttons. Friends are in one column. */
+@media (max-width: 639px) {
+  .social-app .stepper {
+    gap: 12px;
+  }
+
+  .social-app .stp:not(.stp-on) .stp-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .social-app .send-card {
+    padding: 16px;
+  }
+
+  .social-app .ing-list {
+    gap: 16px;
+  }
+
+  .social-app .ing-head {
+    display: none;
+  }
+
+  .social-app .ing-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--tap-min);
+    grid-template-areas:
+      'name name remove'
+      'qty unit .';
+  }
+
+  .social-app .step-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .social-app .step-tile {
+    align-self: center;
+  }
+
+  .social-app .send-actions {
+    flex-wrap: wrap;
+  }
+
+  .social-app .send-why:not(:empty) {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .social-app .chips {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .social-app .sent {
+    padding: 24px;
+  }
 }
 
 /* Phones: a top bar with the logo and Sign out, and the five nav items in a fixed bottom bar */
@@ -1097,6 +1699,334 @@
     padding-left: 58px;
     justify-content: flex-start;
   }
+}
+
+/* The story viewer: a recipe one step at a time, over the whole screen. Two buttons, back and on,
+   fill it. The content lies over them and lets clicks through, but for the part that scrolls. */
+.social-app .story {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  background: var(--blue-900);
+  color: var(--neutral-0);
+  -webkit-user-select: none;
+  user-select: none;
+  /* Quick taps move on; they don't zoom. */
+  touch-action: manipulation;
+}
+
+.social-app .story-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+}
+
+.social-app .story-zone-back {
+  left: 0;
+  width: 35%;
+  cursor: w-resize;
+}
+
+.social-app .story-zone-next {
+  right: 0;
+  width: 65%;
+  cursor: e-resize;
+}
+
+.social-app .story-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 28px clamp(16px, 4.5vw, 64px) 36px;
+  pointer-events: none;
+}
+
+.social-app .story-segs {
+  display: flex;
+  gap: 6px;
+}
+
+.social-app .seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.28);
+  transition: background-color 0.2s;
+}
+
+.social-app .seg-on {
+  background: var(--neutral-0);
+}
+
+.social-app .story-who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.social-app .story-who .head {
+  background: var(--neutral-0);
+}
+
+.social-app .story-names {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.social-app .story-from {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.social-app .story-title,
+.social-app .story-media figcaption {
+  font-size: 13px;
+  color: var(--blue-100);
+}
+
+.social-app .story-pill {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.social-app .story-close,
+.social-app .story-finish {
+  pointer-events: auto;
+}
+
+.social-app .story-close {
+  color: var(--neutral-0);
+}
+
+.social-app .story-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--neutral-0);
+}
+
+.social-app .story-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+/* Margins, not justify-content, so that the top of a tall step can still be scrolled to. */
+.social-app .story-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(20px, 3.9vw, 56px);
+  width: 100%;
+  margin: auto 0;
+  padding: 16px 0;
+}
+
+.social-app .story-words {
+  flex: 0 1 440px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.social-app .story-count {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--blue-100);
+}
+
+.social-app .story-text {
+  margin: 0;
+  font-size: clamp(28px, 2.8vw, 40px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.social-app .story-pictures {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}
+
+.social-app .story-figure {
+  flex: none;
+  width: min(380px, 30vw);
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 28px;
+  background: var(--neutral-0);
+}
+
+.social-app .story-figure .fig {
+  width: 92%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.social-app .story-media {
+  flex: none;
+  width: min(300px, 22vw);
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.social-app .story-media img,
+.social-app .story-media video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 300 / 380;
+  object-fit: cover;
+  border-radius: 24px;
+}
+
+.social-app .story-media video {
+  background: var(--neutral-900);
+}
+
+.social-app .story-media-failed {
+  font-size: 15px;
+  text-align: center;
+  color: var(--blue-100);
+}
+
+.social-app .story-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 52px;
+}
+
+.social-app .story-hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--blue-100);
+}
+
+.social-app .story-hint-touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .social-app .story-hint-mouse {
+    display: none;
+  }
+
+  .social-app .story-hint-touch {
+    display: block;
+  }
+}
+
+.social-app .story-finish {
+  margin-left: auto;
+  background: var(--neutral-0);
+  color: var(--blue-800);
+}
+
+.social-app .story-finish:hover {
+  background: var(--blue-50);
+}
+
+.social-app .story button:focus-visible,
+.social-app .story-scroll:focus-visible,
+.social-app .story video:focus-visible {
+  outline: 3px solid var(--neutral-0);
+  outline-offset: 2px;
+}
+
+/* At the edges of the screen, so the ring is drawn inside. */
+.social-app .story .story-zone:focus-visible,
+.social-app .story .story-scroll:focus-visible {
+  outline-offset: -6px;
+}
+
+/* A narrow screen: the figure and the media share a row, with the text below. */
+@media (max-width: 639px) {
+  .social-app .story-layer {
+    padding: 12px 16px 16px;
+  }
+
+  .social-app .story-who {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 10px;
+  }
+
+  /* The rest of the first line, so that the pill goes under it and Close stays at its end. */
+  .social-app .story-names {
+    flex-basis: calc(100% - 108px);
+  }
+
+  .social-app .story-pill {
+    order: 1;
+  }
+
+  .social-app .story-stage {
+    flex-direction: column;
+    gap: 14px;
+    padding: 8px 0;
+  }
+
+  .social-app .story-words {
+    order: 1;
+    flex: none;
+    align-self: stretch;
+    gap: 8px;
+  }
+
+  .social-app .story-text {
+    font-size: 22px;
+    line-height: 1.25;
+  }
+
+  .social-app .story-pictures {
+    align-self: stretch;
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* Half the row each, or the figure alone at its largest. */
+  .social-app .story-figure {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 240px;
+    border-radius: 20px;
+  }
+
+  .social-app .story-media {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .social-app .story-media img,
+  .social-app .story-media video {
+    aspect-ratio: 4 / 5;
+    border-radius: 20px;
+  }
+
 }
 
 /* Onboarding: face step (camera, upload crop, preview) and name step */

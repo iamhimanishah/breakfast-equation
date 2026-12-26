@@ -4,14 +4,36 @@ import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
 import { acceptRequest, createUser, type User } from '../src/social/db.ts'
 import { SESSION_COOKIE, SESSION_DAYS, startSession } from '../src/social/session.ts'
-import { testD1 } from './d1.ts'
 import { googleSigner } from './google-token.ts'
-import { bytes, fakeR2, PAGES, PNG, post, requestFriendship, testEnv, WEBP } from './helpers.ts'
+import {
+  addUser,
+  ask,
+  bytes,
+  call as callApi,
+  type Call,
+  cookieFor,
+  count,
+  db,
+  env,
+  expectNotFound,
+  freshApp,
+  media,
+  NOW,
+  PAGES,
+  PNG,
+  post,
+  request,
+  requestFriendship,
+  testEnv,
+  UNKNOWN_ID,
+  uuid,
+  UUID,
+  WEBP,
+  WORKER,
+} from './helpers.ts'
 
 const DAY = 86_400_000
-const NOW = 1_800_000_000_000
 const NOW_S = NOW / 1000
-const WORKER = 'https://worker.example'
 const LOCAL = 'http://localhost:8787'
 const VITE = 'http://localhost:5173'
 
@@ -29,40 +51,17 @@ const token = (claims: { sub: string; email: string; name?: string }) =>
     JSON.stringify({ iss: 'https://accounts.google.com', aud: 'test-client', email_verified: true, iat: NOW_S - 10, exp: NOW_S + 3600, ...claims }),
   )
 
-type Call = { body?: unknown; origin?: string | null; cookie?: string; base?: string }
-
-function request(method: string, path: string, { body, origin = PAGES, cookie, base = WORKER }: Call = {}): Request {
-  const headers: Record<string, string> = {}
-  if (origin) headers.Origin = origin
-  if (cookie) headers.Cookie = cookie
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  return new Request(`${base}${path}`, { method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
-}
-
-let db: D1Database
-let media: ReturnType<typeof fakeR2>
-let env: Env
-
-beforeEach(() => {
-  db = testD1()
-  media = fakeR2()
-  env = testEnv({ DB: db, MEDIA: media as unknown as Env['MEDIA'] })
-  // Every request writes a log line; keep test output quiet. Tests that read the lines spy again.
-  vi.spyOn(console, 'log').mockImplementation(() => {})
-})
+beforeEach(freshApp)
 
 afterEach(() => vi.restoreAllMocks())
 
-const call = (method: string, path: string, opts: Call = {}, e: Env = env, getKeys = async () => keys) =>
-  handleApi(request(method, path, opts), e, NOW, getKeys)
+const call = (method: string, path: string, opts: Call = {}, e: Env = env, getKeys = async () => keys) => callApi(method, path, opts, e, getKeys)
 
 const signIn = async (claims: { sub: string; email: string; name?: string }, invite?: string, e: Env = env) =>
   call('POST', '/api/session', { body: { credential: await token(claims), ...(invite ? { invite } : {}) } }, e)
 
 /** The cookie pair a browser would send back, from a Set-Cookie header. */
 const cookieFrom = (res: Response) => res.headers.get('Set-Cookie')!.split(';')[0]!
-
-const count = async (table: string) => (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n
 
 /** An invite made at `createdAt`, valid for 14 days from then. */
 async function addInvite(code: string, ownerId: string, createdAt = NOW) {
@@ -106,8 +105,6 @@ function bothLookFirst(db: D1Database): D1Database {
 const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite from a friend to join.' }
 
 describe('POST /api/session', () => {
-  afterEach(() => vi.restoreAllMocks())
-
   it('creates the owner on first sign-in, whatever the email case, and returns only their own public fields', async () => {
     const res = await signIn({ sub: 'g-1', email: 'Owner@Example.COM', name: 'Himani' })
     expect(res.status).toBe(200)
@@ -380,6 +377,12 @@ describe('origins', () => {
     ['DELETE', '/api/friends/00000000-0000-0000-0000-000000000000', null],
     ['POST', '/api/breakdown', 'https://evil.example'],
     ['POST', '/api/breakdown', null],
+    ['POST', '/api/media', 'https://evil.example'],
+    ['POST', '/api/media', null],
+    ['DELETE', '/api/media/00000000-0000-0000-0000-000000000000', 'https://evil.example'],
+    ['DELETE', '/api/media/00000000-0000-0000-0000-000000000000', null],
+    ['POST', '/api/recipes', 'https://evil.example'],
+    ['POST', '/api/recipes', null],
   ])('refuses %s %s from origin %s before touching the database', async (method, path, origin) => {
     // testEnv's default DB and MEDIA throw if used.
     const res = await call(method, path, { origin, body: { credential: 'a.b.c' } }, testEnv({ DEV_AUTH: undefined }))
@@ -485,8 +488,6 @@ describe('routing', () => {
 })
 
 describe('failures and logs', () => {
-  afterEach(() => vi.restoreAllMocks())
-
   it('answers a readable 500 with CORS headers when the database throws', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     // testEnv's default DB throws if used.
@@ -520,10 +521,7 @@ describe('failures and logs', () => {
 })
 
 const MAX_FACE = 262_144
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-const addUser = (sub: string, name = sub) => createUser(db, { googleSub: sub, email: `${sub}@example.com`, name }, NOW)
-const cookieFor = async (user: User) => `${SESSION_COOKIE}=${await startSession(db, user.id, NOW)}`
 const row = (id: string) =>
   db.prepare('SELECT name, face_key AS faceKey, onboarded_at AS onboardedAt FROM users WHERE id = ?').bind(id).first<{ name: string; faceKey: string | null; onboardedAt: number | null }>()
 
@@ -910,22 +908,12 @@ describe('GET /api/faces/:userId', () => {
   })
 })
 
-const UNKNOWN_ID = '00000000-0000-0000-0000-000000000000'
-
-/** `from` asks `to` to be friends, at NOW. */
-const ask = (from: User, to: User) => requestFriendship(db, from.id, to.id, NOW)
-
 type InviteBody = { code: string; name: string; createdAt: number; expiresAt: number }
 
 async function makeInvite(cookie: string, name = 'Maya'): Promise<InviteBody> {
   const res = await call('POST', '/api/invites', { cookie, body: { name } })
   expect(res.status).toBe(201)
   return ((await res.json()) as { invite: InviteBody }).invite
-}
-
-async function expectNotFound(res: Response) {
-  expect(res.status).toBe(404)
-  expect(await res.json()).toEqual({ error: 'not_found' })
 }
 
 describe('signed out', () => {
@@ -935,6 +923,9 @@ describe('signed out', () => {
     ['DELETE', `/api/invites/${'c'.repeat(22)}`],
     ['POST', `/api/friends/${UNKNOWN_ID}/accept`],
     ['DELETE', `/api/friends/${UNKNOWN_ID}`],
+    ['POST', '/api/media'],
+    ['DELETE', `/api/media/${UNKNOWN_ID}`],
+    ['POST', '/api/recipes'],
   ])('answers 401 signed_out to %s %s', async (method, path) => {
     const res = await call(method, path, { body: method === 'POST' ? { name: 'Maya' } : undefined })
     expect(res.status).toBe(401)
@@ -1405,8 +1396,6 @@ describe('requestCount', () => {
 })
 
 type FeedBody = { items: { id: string; sender: { id: string; name: string; faceKey: string | null }; title: string; recipientCount: number; createdAt: number }[]; next: string | null }
-
-const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 const addItem = (n: number, senderId: string, createdAt: number) =>
   db

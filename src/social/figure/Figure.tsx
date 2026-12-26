@@ -1,20 +1,8 @@
-import { useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { BlueberryHead } from '../Mascot.tsx'
+import { usePrefersReducedMotion } from '../reduced-motion.ts'
 import { ACTION_DRAWINGS, INK, isAction } from './actions.ts'
 import './figure.css'
-
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
-
-// matchMedia is missing in jsdom, hence the optional calls.
-function subscribe(onChange: () => void) {
-  const query = window.matchMedia?.(REDUCED_MOTION)
-  query?.addEventListener('change', onChange)
-  return () => query?.removeEventListener('change', onChange)
-}
-
-function usePrefersReducedMotion() {
-  return useSyncExternalStore(subscribe, () => window.matchMedia?.(REDUCED_MOTION).matches ?? false)
-}
 
 // An inline <style> applies to the whole page, so each rule is limited to its own action's figure.
 // Keyframe steps (0%, 100%) do not start with a dot and are left alone.
