@@ -259,6 +259,14 @@ describe('media', () => {
     expect(screen.getByRole('img', { name: 'Ari, fry' })).toBeTruthy()
   })
 
+  test("one that failed doesn't hide the next step's", async () => {
+    await open({ steps: [STEPS[1], { ...STEPS[2], media: { url: 'blob:next', type: 'image' } }] })
+    const photo = () => screen.getByRole('img', { name: 'Photo the sender added for this step' })
+    fireEvent.error(photo())
+    key('ArrowRight')
+    expect(photo().getAttribute('src')).toBe('blob:next')
+  })
+
   test('so does a video', async () => {
     await open({ steps: [STEPS[2]] })
     fireEvent.error(video()!)
