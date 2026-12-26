@@ -4,6 +4,7 @@
 import { parseLine, parseRecipe, readUnit, type ParsedLine } from '../../engine/parse'
 import { ACTIONS, type Action } from '../figure/actions'
 import { MAX_STEP_TEXT, MAX_STEPS } from './limits.ts'
+import { amountFirst, INGREDIENTS_HEADING, isHeading, linesOf, METHOD_HEADING, NOTES_HEADING, sameLine, titleText, withoutEmojis } from './lines.ts'
 
 export type StepAction = Exclude<Action, 'wave'>
 export const STEP_ACTIONS: readonly StepAction[] = ACTIONS.filter((a): a is StepAction => a !== 'wave')
@@ -75,11 +76,6 @@ export const EXAMPLE = {
   ] satisfies DraftStep[] as DraftStep[],
 }
 
-const METHOD_HEADING = /^(?:method|directions|instructions|steps|preparation)\s*:?$/i
-const INGREDIENTS_HEADING = /^ingredients\s*:?$/i
-// Recipe cards put these after the method. parse.ts knows only "Notes", "Tips" and "Nutrition".
-const NOTES_HEADING =
-  /^(?:(?:(?:recipe|cook['\u2019]?s|chef['\u2019]?s)\s+)?(?:notes?|tips?)|nutrition(?:al)?(?:\s+(?:facts|info|information))?)\s*:?$/i
 // A line opening with one of these is an instruction. Separate from the action keywords, which
 // include food words. "meanwhile" is no verb, but it opens a method line all the same.
 const COOKING_VERBS = new Set(
@@ -103,6 +99,8 @@ const STARTS_WITH_AMOUNT = /^[\d½¼¾⅓⅔⅛]/
 const TIME_WORD = /(?<![a-z])(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|overnight)\b/i
 // A number with a time word straight after it: "20-min noodles".
 const NAMES_A_TIME = /^\d+[\s-]*(?:secs?|seconds?|mins?|minutes?|hrs?|hours?)\b/i
+// A dish named by a number: "3-ingredient pancakes", "1-bowl banana bread".
+const NAMES_A_DISH = /^\d+(?:[\s-]ingredient|-(?:bowl|pan|pot|layer|calorie))\s+\p{L}/iu
 const DEGREES = /(?<![a-z])degrees?\b/i
 // A period after one of these, or after a word parse.ts reads as a unit ("1 t. vanilla", "1 c.
 // flour"), does not end a sentence.
@@ -120,15 +118,10 @@ const MEASURE_WORDS = new Set(
 const AFTER_MEASURE = /^(?:[.!?]|$|\s+(?:the|a|an|it|them|into|in|on|over|with|until|to)\b)/i
 // Here a cooking word names a food or a measure: "Cream cheese", "Cream, to serve", "Squeeze of lemon".
 const NAMES_A_FOOD = /^(?:cream(?:\s+cheese\b|\s*,|$)|[a-z]+\s+of\b)/i
-// Servings, yield and time lines. They aren't instructions. parse.ts's time pattern isn't used
-// here: it needs no colon, so it would take "Cook 2 eggs".
+// Servings, yield, time and calorie lines. They aren't instructions. parse.ts's time pattern isn't
+// used here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
-  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d)/i
-
-/** The lines of a paste, trimmed. The box to tick that recipe cards put before a line is read as a bullet. */
-export function linesOf(text: string): string[] {
-  return text.trim().split('\n').map((l) => l.replace(/^\s*[▢☐□]\s*/, '- ').trim())
-}
+  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d|(?:macros|calories)\s*:|calories\s+\d|\d+\s*(?:kcal|calories)\b|(?:protein|carbs|carbohydrates|fats?|fib(?:er|re))\s*:\s*\d)/i
 
 function isMetadata(content: string): boolean {
   // A line that goes on to another sentence may hold a step, so keep it.
@@ -138,6 +131,8 @@ function isMetadata(content: string): boolean {
 /** Its first word is a cooking verb. */
 const isVerbLed = (text: string) =>
   COOKING_VERBS.has(/^[a-z]+/i.exec(text)?.[0].toLowerCase() ?? '') && !NAMES_A_FOOD.test(text)
+
+const holdsVerb = (text: string) => (text.match(/[a-z]+/gi) ?? []).some((word) => COOKING_VERBS.has(word.toLowerCase()))
 
 /** Opens with a cooking verb, also right after a number: "1 Preheat oven to 180C" and "1 Slice the
  * onion" do, "1 slice bread" and "1 drizzle honey" don't. */
@@ -233,8 +228,7 @@ function unwrap(lines: (Line | null)[]): string[] {
 
 /** Where the title line is in the text, or -1. */
 function titleIndex(lines: string[], title?: string): number {
-  const titled = title?.trim().toLowerCase()
-  return titled ? lines.findIndex((l) => l.toLowerCase() === titled) : -1
+  return title?.trim() ? lines.findIndex((l) => l && sameLine(l, title)) : -1
 }
 
 /** An ingredient row. A timed line is no amount row, but "1 cup oats, soaked overnight" is still one. */
@@ -260,26 +254,29 @@ function readsAsName({ content, marked }: Line): boolean {
   )
 }
 
-/** Whether the next line that isn't blank or metadata starts a list of ingredients. */
+/** Whether the next line that isn't blank or metadata starts a list of ingredients, or an Ingredients
+ * heading comes after an intro with no cooking verb. */
 function listFollows(lines: string[]): boolean {
+  const headingAt = lines.findIndex((l) => isHeading(l) || holdsVerb(l) || isIngredient(readLine(l, false)))
+  if (headingAt >= 0 && INGREDIENTS_HEADING.test(lines[headingAt])) return true
   const next = lines.find((l) => /[\p{L}\p{N}]/u.test(l) && !isMetadata(readLine(l, false).content))
   return next !== undefined && (INGREDIENTS_HEADING.test(next) || isIngredient(readLine(next, false)))
 }
 
 /** Where the recipe's title line is, or -1: the first line that isn't metadata and doesn't read as
  * an instruction. A heading, a step or an ingredient ends the search, so none below it is one. The
- * very first line may open with a cooking verb, when it reads as a name and a list follows. */
+ * very first line may open with a cooking verb or a number, when it reads as a name and a list follows. */
 function recipeTitleIndex(lines: string[]): number {
   let first = true
   // An intro line has been passed over.
   let passed = false
   for (const [i, text] of lines.entries()) {
-    if ([METHOD_HEADING, INGREDIENTS_HEADING, NOTES_HEADING, STEP_LABEL].some((re) => re.test(text))) break
+    if (isHeading(text) || STEP_LABEL.test(text)) break
     // Blank lines and dividers.
     if (!/[\p{L}\p{N}]/u.test(text)) continue
     const line = readLine(text, false)
     if (isMetadata(line.content)) continue
-    if (first && readsAsName(line) && listFollows(lines.slice(i + 1))) return i
+    if (first && (readsAsName(line) || NAMES_A_DISH.test(text)) && listFollows(lines.slice(i + 1))) return i
     first = false
     // A number opens an ingredient or a step, unless it names a time: "30 minute chili".
     const numbered = [text, line.content].some((t) => STARTS_WITH_AMOUNT.test(t) && !NAMES_A_TIME.test(t))
@@ -292,10 +289,10 @@ function recipeTitleIndex(lines: string[]): number {
   return -1
 }
 
-/** The recipe's title line, or '' when it has none. */
+/** The recipe's title line with its emojis, or '' when it has none. */
 export function recipeTitleLine(text: string): string {
-  const lines = linesOf(text)
-  return lines[recipeTitleIndex(lines)] ?? ''
+  const at = recipeTitleIndex(linesOf(text))
+  return at < 0 ? '' : titleText(text.trim().split('\n')[at])
 }
 
 /** The method lines in order, with null for a gap. With a method heading, the lines under every
@@ -308,6 +305,11 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
   // A title line that reads as an instruction is a step too, unless it is the name of the dish.
   const named = titleAt >= 0 && titleAt === ownTitleAt
   const headed = lines.some((l) => METHOD_HEADING.test(l))
+  // Without one, steps below an Ingredients heading make the lines above it an intro, but for those
+  // that hold a cooking verb.
+  const listAt = headed ? -1 : lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
+  const below = lines.slice(listAt + 1).find((l) => NOTES_HEADING.test(l) || readLine(l, false).startsMethod)
+  const introEnds = below === undefined || NOTES_HEADING.test(below) ? -1 : listAt
   // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
   // rows are left out. method: every line counts. notes: under a Notes, Tips or Nutrition heading
   // that ended the method, left out until the next method or Ingredients heading.
@@ -340,6 +342,7 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     stepAbove = false
     const isTitle = i === titleAt
     if (isMetadata(line.content) || (isTitle && (named || !line.instruction))) continue
+    if (i < introEnds && !holdsVerb(line.content)) continue
     // That block also ends at the first line that can't be a row.
     if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
@@ -394,18 +397,25 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
   // Under another title, a lowercase first line ("flour") is more likely an ingredient.
   if (titleAt >= 0 && titleAt !== titleIndex(lines, title) && !/^[^\p{L}\p{N}]*[\p{Lu}\p{Lt}\p{N}]/u.test(lines[titleAt])) titleAt = -1
   const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
-  const recipe = parseRecipe(lines.join('\n'))
+  // In a list under such a heading an amount may come last. The first step or another heading ends it.
+  let inList = false
+  const rows = lines.map((l, i) => {
+    if (isHeading(l)) inList = INGREDIENTS_HEADING.test(l)
+    else if (used.has(i) || STEP_LABEL.test(l)) inList = false
+    return inList && !isMetadata(readLine(l, false).content) ? amountFirst(l) : l
+  })
+  const recipe = parseRecipe(rows.join('\n'))
   // parse.ts takes a first line with no amount as its title. That can be an ingredient here.
-  const parsedLines = recipe.title !== undefined && lines.includes(recipe.title) ? [parseLine(recipe.title), ...recipe.lines] : recipe.lines
+  const parsedLines = recipe.title !== undefined && rows.includes(recipe.title) ? [parseLine(recipe.title), ...recipe.lines] : recipe.lines
   // The list starts at its heading or its first row. The first Notes heading below that ends it.
   const firstRow = parsedLines.find(({ raw }) => isIngredient(readLine(raw, false)))
-  const listAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l) || l === firstRow?.raw)
-  const notesAt = listAt < 0 ? -1 : lines.findIndex((l, i) => i > listAt && NOTES_HEADING.test(l))
+  const listAt = rows.findIndex((l) => INGREDIENTS_HEADING.test(l) || l === firstRow?.raw)
+  const notesAt = listAt < 0 ? -1 : rows.findIndex((l, i) => i > listAt && NOTES_HEADING.test(l))
   let from = 0
   let listed = false
   return parsedLines.filter((parsed) => {
     // parse.ts keeps the order of the text, so each line is found after the one before it.
-    const at = lines.indexOf(parsed.raw, from)
+    const at = rows.indexOf(parsed.raw, from)
     from = at + 1
     if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw) || parsed.name === '') return false
     if (NOTES_HEADING.test(parsed.raw) || (notesAt >= 0 && at > notesAt)) return false
@@ -432,6 +442,6 @@ export function breakDown(text: string, title?: string): DraftStep[] {
 
   // A piece with no letter or digit is left out, also one that cap leaves ("," before a long rest).
   const parts = merge(sentences.flatMap(cap).filter((s) => /[\p{L}\p{N}]/u.test(s)))
-  if (parts.length === 0) parts.push(whole)
+  if (parts.length === 0) parts.push(withoutEmojis(whole))
   return parts.map((p) => ({ text: p, action: actionFor(p) }))
 }

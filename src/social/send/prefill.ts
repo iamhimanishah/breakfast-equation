@@ -1,8 +1,9 @@
 // What stages 1 and 2 fill in from the pasted text: the title, the ingredient rows and the steps.
 
 import { looksEmpty } from '../name.ts'
-import { breakDown, EXAMPLE, ingredientLines, linesOf, recipeTitleLine, type DraftStep } from './breakdown.ts'
+import { breakDown, EXAMPLE, ingredientLines, recipeTitleLine, type DraftStep } from './breakdown.ts'
 import { MAX_AMOUNT, MAX_INGREDIENT_NAME, MAX_INGREDIENTS } from './limits.ts'
+import { linesOf, sameLine } from './lines.ts'
 import type { IngredientRow } from './useDraft.ts'
 
 const MAX_FILLED_TITLE = 40
@@ -26,7 +27,7 @@ export function fillTitle(title: string, text: string): string {
  * have, so taking lines out never changes it. */
 export function refillTitle(title: string, text: string, before: string): string {
   const line = recipeTitleLine(text)
-  const isNew = line !== '' && !linesOf(before).includes(line)
+  const isNew = line !== '' && !linesOf(before).some((l) => sameLine(l, line))
   return fillTitle(isNew ? '' : title, text)
 }
 
