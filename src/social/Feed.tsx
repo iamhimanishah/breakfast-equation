@@ -188,7 +188,7 @@ export default function Feed() {
                   <Head src={i.sender.faceKey ? faceUrl(i.sender.id, i.sender.faceKey) : null} size={44} />
                   <div className="row-text">
                     <p className="feed-line">
-                      <b>{own ? 'You' : i.sender.name}</b> shared <b>{i.title}</b> with {i.recipientCount}{' '}
+                      <b>{own ? 'You' : i.sender.name}</b> shared <b><bdi>{i.title}</bdi></b> with {i.recipientCount}{' '}
                       {i.recipientCount === 1 ? 'friend' : 'friends'}
                     </p>
                     <time className="row-sub" dateTime={new Date(i.createdAt).toISOString()} title={exactWhen(i.createdAt)}>
