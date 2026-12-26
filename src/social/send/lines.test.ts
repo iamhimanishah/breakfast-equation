@@ -67,6 +67,17 @@ describe('a heading', () => {
     }
   })
 
+  it.each(['Method for perfect rice', 'How to make perfect rice', 'Directions for rice'])('is none on top: %j', (title) => {
+    const rest = ['1 cup rice', '2 cups water', '', 'Boil it.']
+    for (const text of [lines(title, ...rest), lines(title, 'Ingredients', ...rest)]) {
+      expect(read(text)).toEqual({ title, rows: ['1 cup rice', '2 cup water'], steps: ['Boil it'] })
+    }
+  })
+
+  it.each(['How to make it vegan', 'How to make ahead', 'Directions for freezing'])('is none in the notes: %j', (line) => {
+    expect(read(paste({ end: ['Notes', line, 'Swap the eggs for flax.'] }))).toEqual(PLAIN)
+  })
+
   it('is no list of ingredients when "What you need:" comes in the method', () => {
     const { steps } = read(paste({ steps: ['1. Whisk it.', 'What you need:', '1 cake tin', '3. Bake.'] }))
     expect(steps).toEqual(['Whisk it', 'What you need:', '1 cake tin', 'Bake'])
@@ -187,6 +198,10 @@ describe('left out', () => {
     expect(read(paste({ end: ['', line] }))).toEqual(PLAIN)
   })
 
+  it('a numbered line about the post, with its number', () => {
+    expect(read(paste({ steps: ['1. Whisk it.', '2. Fry it.', '3. Save this for later!'] })).steps).toEqual(['Whisk it', 'Fry it'])
+  })
+
   it('hashtags at the end of a line', () => {
     expect(read(paste({ steps: ['Mash the banana.', 'add the eggs and oats', 'Fry until golden 😋 #pancakes #easy'] }))).toEqual(PLAIN)
   })
@@ -198,9 +213,9 @@ describe('left out', () => {
   })
 
   it('but an ingredient named after what it gives stays', () => {
-    const rows = ['Fat: 1 tbsp butter', 'Protein: 2 scoops whey', 'Carbs: 200 g rice']
-    expect(read(paste({ rows })).rows).toHaveLength(3)
-    expect(read(paste({ end: ['Carbs: 30 g | Fat: 8g', 'Fat: 8 g, Protein: 20 g', 'Fiber: 5'] }))).toEqual(PLAIN)
+    const rows = ['Fat: 1 tbsp butter', 'Protein: 2 scoops whey', 'Carbs: 200 g rice', 'Protein: 30 g protein powder', 'Protein: 200 g, cubed tofu', 'Sugar: 50 g', 'Fat: 20 g', 'Sugar: 5']
+    expect(read(paste({ rows })).rows).toHaveLength(8)
+    expect(read(paste({ end: ['Carbs: 30 g | Fat: 8g', 'Fat: 8 g, Protein: 20 g', 'Fiber: 5', 'Fiber: 5g.', 'Protein: 28g Carbs: 30g Fat: 8g', 'Protein: 28 grams', 'Carbs: 30g per serving'] }))).toEqual(PLAIN)
   })
 
   it('but not a brand among the ingredients or the steps', () => {
@@ -212,6 +227,8 @@ describe('left out', () => {
   it.each([
     'Set the oven to #2.', 'Email me@example.com about it.', 'Save the egg whites for later.', 'Save it for the sauce.', 'Save this for the topping.', 'Save and reuse the oil.',
     'Save this water for the sauce.', 'Save this stock, you will need it to loosen the risotto.', 'Save this for last: add the butter.', 'Save this for your sauce.',
+    'Save this recipe water.', 'Let me know when it boils.', 'Would you believe it, stir again.', 'Like and fold gently.', 'Link in the sausages.', 'Recipe in 3 parts: mix, rest, bake.',
+    'Share it with a sprinkle of salt.', 'Comment on texture: it is soft.', 'How to make the sauce: whisk it.', 'Instructions for the oven: preheat.',
     'Follow the packet instructions.', 'Share between two plates.', 'Share it between two bowls.', 'Like a crepe, it should be thin.', 'Like this, fold it over.',
   ])('but not %j', (step) => {
     expect(read(paste({ steps: ['Mash the banana.', step] })).steps).toEqual(['Mash the banana', step.replace(/\.$/, '')])
@@ -246,7 +263,7 @@ describe('an amount at the end of an ingredient', () => {
     expect(read(paste({ rows: [row, '2 eggs'] })).rows).toHaveLength(2)
   })
 
-  it.each(['Ground beef 80/20', 'Ground beef - 80/20', 'Flour tipo 00', 'Flour - 00', 'Dark chocolate 70', 'Pasta no 5', 'Eggs, size 3'])('is none in the name %j', (row) => {
+  it.each(['Ground beef 80/20', 'Ground beef - 80/20', 'Ground beef - 93/7', 'Flour tipo 00', 'Flour - 00', 'Dark chocolate 70', 'Pasta no 5', 'Eggs, size 3', 'Water 1,5 l'])('is none in the name %j', (row) => {
     expect(ingredientRows(paste({ rows: [row] }), 'Banana pancakes')[0].qty).toBe('')
   })
 

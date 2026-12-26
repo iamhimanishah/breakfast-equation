@@ -13,8 +13,7 @@ export const isHeading = (line: string) => [METHOD_HEADING, INGREDIENTS_HEADING,
 
 // Other words for the headings above.
 const OTHER_HEADINGS: [RegExp, string][] = [
-  [/^ingredients?(?:\s+list|\s+for\s.{1,40})?$/i, 'Ingredients'],
-  [/^(?:method|directions|instructions|steps|preparation)\s+for\s.{1,40}$/i, 'Method'],
+  [/^ingredients?(?:\s+list|\s+for\s[^:]{1,40})?$/i, 'Ingredients'],
   [
     /^(?:(?:cooking|preparation)\s+(?:method|directions|instructions|steps)|procedure|here['\u2019]?s\s+how|(?:here['\u2019]?s\s+)?how\s+to(?:\s+(?:make|cook|prepare)(?:\s+(?:it|this|them))?)?)$/i,
     'Method',
@@ -22,9 +21,9 @@ const OTHER_HEADINGS: [RegExp, string][] = [
   [/^(?:macros|nutrition)\s+per\s+serving$/i, 'Notes'],
 ]
 
-// These read as headings only in some places: the first above the method, the second below an Ingredients heading.
+// These read as headings only in some places: the first above the method, the second below an Ingredients heading and not in the notes.
 const NEEDED = /^(?:(?:here['\u2019]?s\s+)?what\s+)?you(?:['\u2019]?ll|\s+will)?\s+need$/i
-const HOW_TO_MAKE = /^how\s+to\s+(?:make|cook|prepare)\s.{1,40}$/i
+const METHOD_FOR = /^(?:how\s+to\s+(?:make|cook|prepare)|(?:method|directions|instructions|steps|preparation)\s+for)\s[^:]{1,40}$/i
 
 // An emoji with its skin tones and joiners, or a flag. ©, ® and ™ are text.
 const EMOJI = String.raw`(?:(?![©®™])\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}])[\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}\uFE0E\uFE0F\u200D]*`
@@ -54,8 +53,22 @@ const ONLY_TAGS = /^(?:[#@]\p{L}[\p{L}\p{M}\p{N}_.]*[\s,]*)+$/u
 const NAME_SIGN = /(?<=^|[\s(])[@#](?=\p{L})/gu
 // Whose recipe it is, and what the reader should do with the post. Not what to cook.
 const CREDIT = /^(?:follow|tag|recipe|credits?|by|via|from|inspired|adapted|photo|video)\b.*@\p{L}/iu
-const ABOUT_THE_POST =
-  /^(?:save this(?: (?:post|recipe|reel|video|one))?(?=\W*$| (?:post|recipe|reel|video)\b| for later\b(?!:)| for (?:your next|when you)\b)|save (?:and|&) share\b|share (?:this|it) with\b|follow (?:me|us|for|along)\b|tag (?:a|me|us|your|someone)\b|let me know\b|comment\b|(?:would|have) you\b|link in\b|like (?:and|&) |(?:full )?recipe (?:below|in|on)\b)/i
+const ABOUT_THE_POST = new RegExp(
+  [
+    'save this(?: (?:post|recipe|reel|video|one))?(?=\\W*$| for later\\b(?!:)| for (?:your next|when you)\\b)',
+    'save (?:and|&) share\\b',
+    'share (?:this|it) with (?:me|us|someone|anyone|everyone|(?:an?|your|the) (?:\\w+ )?(?:friends?|family|bestie|partner|mom|mum))\\b',
+    'follow (?:me|us|for|along)\\b',
+    'tag (?:a|me|us|your|someone)\\b',
+    'let me know (?:if|how|what|in|below)\\b',
+    'comment\\b(?!\\s*:| on\\b)',
+    '(?:would|have) you (?:ever |already )?(?:try|tried|make|made|eat|eaten|cook|cooked)\\b[^,]*$',
+    'link in (?:the |my |our )?(?:bio|comments?|profile|description|story|stories)\\b',
+    'like (?:and|&|,) ?(?:share|save|follow|comment|subscribe)\\b',
+    '(?:full )?recipe (?:below\\W*$|(?:in|on) (?:my|our|the) (?:bio|blog|comments?|caption|profile|site|website|page|stories)\\b)',
+  ].map((talk) => `^${talk}`).join('|'),
+  'i',
+)
 
 /** Text without its emojis, and with no gap where they were. */
 export function withoutEmojis(text: string): string {
@@ -76,21 +89,23 @@ function withoutEndTags(line: string): string {
 const unmarked = (raw: string) =>
   withoutEndTags(
     raw
-    .replace(FANCY_LETTERS, (letters) => letters.normalize('NFKC'))
-    .replace(/[\u200B\u200E\u200F\u2060-\u2064\uFEFF]/g, '')
-    .replaceAll('\u2800', ' ')
-    .trim()
-    .replace(MESSAGE_STAMP, ''),
+      .replace(FANCY_LETTERS, (letters) => letters.normalize('NFKC'))
+      .replace(/[\u200B\u200E\u200F\u2060-\u2064\uFEFF]/g, '')
+      .replaceAll('\u2800', ' ')
+      .trim()
+      .replace(MESSAGE_STAMP, ''),
   )
     .replace(MARKDOWN_HEADING, '')
     .replace(MARKED, '$2')
 
 /** A heading that has something around it, or another word for one, as the plain word. */
-function plainHeading(line: string, above: Set<string>): string | undefined {
+function plainHeading(line: string, above: string[]): string | undefined {
+  // Too long for a heading.
+  if (line.length > 150) return undefined
   const bare = line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
   if (isHeading(bare)) return bare
-  if (NEEDED.test(bare) && !above.has('Method')) return 'Ingredients'
-  if (HOW_TO_MAKE.test(bare) && above.has('Ingredients')) return 'Method'
+  if (NEEDED.test(bare) && !above.includes('Method')) return 'Ingredients'
+  if (METHOD_FOR.test(bare) && above.includes('Ingredients') && above.at(-1) !== 'Notes') return 'Method'
   return OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
 }
 
@@ -102,19 +117,20 @@ function withoutPostTalk(line: string): string {
     const plain = sentence.replace(/^[^\p{L}\p{N}@]+/u, '')
     return !CREDIT.test(plain) && !ABOUT_THE_POST.test(plain)
   })
-  return (kept.length < sentences.length ? kept.join(' ') : line).replace(NAME_SIGN, '')
+  if (kept.length === sentences.length) return line.replace(NAME_SIGN, '')
+  // "3. Save this!" leaves only its number.
+  return kept.some((sentence) => /\p{L}/u.test(sentence)) ? kept.join(' ').replace(NAME_SIGN, '') : ''
 }
 
 /** One line for each line of the paste, in the same places. */
 export function linesOf(text: string): string[] {
-  const above = new Set<string>()
+  const above: string[] = []
   return text.trim().split('\n').map((raw, i, all) => {
     const line = unmarked(raw)
     if (LONE_SIGN.test(line)) return '-'
     const heading = isHeading(line) ? line : plainHeading(line, above)
     if (heading) {
-      if (METHOD_HEADING.test(heading)) above.add('Method')
-      if (INGREDIENTS_HEADING.test(heading)) above.add('Ingredients')
+      above.push(METHOD_HEADING.test(heading) ? 'Method' : INGREDIENTS_HEADING.test(heading) ? 'Ingredients' : 'Notes')
       return heading
     }
 
@@ -140,7 +156,7 @@ export const sameLine = (a: string, b: string) => barely(a) === barely(b)
 const AMOUNT_LAST =
   /^((?:[-*•·\u2013\u2014]|\d+[.)])\s+)?(\p{L}[^\d½¼¾⅓⅔⅛]*?)\s*(?:[-\u2013\u2014:=]\s*|\s[x×]\s*|\s)(?=[\d½¼¾⅓⅔⅛])([^,(]+)(.*)$/u
 // "80/20", "00" and "no 5" are names. With only a space before it, a number needs a unit or is a small count.
-const NO_AMOUNT = /^0\d|\/\d\d(?!\d*\s*[a-z])/i
+const NO_AMOUNT = /^0\d|^\d\d+\/\d+(?!\d*\s*[a-z])|\/\d\d(?!\d*\s*[a-z])/i
 const NAMED_BY_NUMBER = /(?:^|\s)(?:no\.?|number|size|type|tipo)$/i
 const SMALL_COUNT = /^(?:[1-9]|1\d|20)?\s*[½¼¾⅓⅔⅛]?$|^\d(?:\s+\d)?\/\d$|^\d+\s*[-\u2013]\s*\d+$/
 const PREPARED = /^(?:[a-z]+ly\s+)?(?:[a-z]+ed|beaten|ripe)$/i
@@ -148,7 +164,8 @@ const PREPARED = /^(?:[a-z]+ly\s+)?(?:[a-z]+ed|beaten|ripe)$/i
 /** "Banana - 1" and "Oats: 30g" with the amount first, which is how the rules and parse.ts read a row. */
 export function amountFirst(line: string): string {
   const [, mark = '', name, end, rest] = AMOUNT_LAST.exec(line) ?? []
-  if (!name) return line
+  // "1,5 l" is no 1.
+  if (!name || /^,\d/.test(rest)) return line
   // "1 chopped" in "Onion - 1 chopped" says how, after the name.
   const how = parseLine(end).name
   if (how && !PREPARED.test(how)) return line

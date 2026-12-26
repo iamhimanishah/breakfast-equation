@@ -121,11 +121,16 @@ const NAMES_A_FOOD = /^(?:cream(?:\s+cheese\b|\s*,|$)|[a-z]+\s+of\b)/i
 // Servings, yield, time and calorie lines. They aren't instructions. parse.ts's time pattern isn't
 // used here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
-  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d|(?:macros|calories)\s*:|calories\s+\d|\d+\s*(?:kcal|calories)\b|(?:protein|carbs|carbohydrates|fats?|fib(?:er|re))\s*:\s*\d[\d.]*\s*g?\s*(?:$|[|,;/·•]))/i
+  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d|(?:macros|calories)\s*:|calories\s+\d|\d+\s*(?:kcal|calories)\b)/i
+
+// "Protein: 28g", alone or with more of them after it. "Protein: 200 g tofu" is an ingredient.
+const NUTRIENT = '(?:protein|(?:net )?carbs|carbohydrates|fats?|fib(?:er|re))\\s*:'
+// Under an Ingredients heading every such line is one.
+const NUTRIENTS = new RegExp(`^${NUTRIENT}\\s*\\d[\\d.]*\\s*(?:g|grams?)?\\.?\\s*(?:$|[|/·•]|per\\b|[,;]?\\s*${NUTRIENT})`, 'i')
 
 function isMetadata(content: string): boolean {
   // A line that goes on to another sentence may hold a step, so keep it.
-  return METADATA.test(content) && !/[.!?]\s+\S/.test(content)
+  return (METADATA.test(content) || NUTRIENTS.test(content)) && !/[.!?]\s+\S/.test(content)
 }
 
 /** Its first word is a cooking verb. */
@@ -399,13 +404,17 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
   const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
   // In a list under such a heading an amount may come last. The first step or another heading ends it.
   let inList = false
+  const listedAt = new Set<number>()
   const lastListAt = lines.findLastIndex((l) => INGREDIENTS_HEADING.test(l))
   const rows = lines.map((l, i) => {
     // parse.ts stops at a method heading, but a recipe in two parts has another list below it.
     if (METHOD_HEADING.test(l) && i < lastListAt) return ''
     if (isHeading(l)) inList = INGREDIENTS_HEADING.test(l)
     else if (used.has(i) || STEP_LABEL.test(l)) inList = false
-    return inList && !isMetadata(readLine(l, false).content) ? amountFirst(l) : l
+    if (!inList) return l
+    const { content } = readLine(l, false)
+    if (NUTRIENTS.test(content)) listedAt.add(i)
+    return NUTRIENTS.test(content) || !isMetadata(content) ? amountFirst(l) : l
   })
   const recipe = parseRecipe(rows.join('\n'))
   // parse.ts takes a first line with no amount as its title. That can be an ingredient here.
@@ -423,7 +432,7 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
     if (used.has(at) || at === titleAt || STEP_LABEL.test(parsed.raw) || parsed.name === '') return false
     if (NOTES_HEADING.test(parsed.raw) || (notesAt >= 0 && at > notesAt)) return false
     const line = readLine(parsed.raw, false)
-    if (isMetadata(line.content)) return false
+    if (isMetadata(line.content) && !listedAt.has(at)) return false
     if (at < headingAt) return isIngredient(line)
     if (headingAt < 0 && !listed) {
       listed = isIngredient(line)
