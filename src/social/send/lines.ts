@@ -13,7 +13,8 @@ export const isHeading = (line: string) => [METHOD_HEADING, INGREDIENTS_HEADING,
 
 // Other words for the headings above.
 const OTHER_HEADINGS: [RegExp, string][] = [
-  [/^(?:ingredients?(?:\s+list|\s+for\s.{1,40})?|(?:(?:here['\u2019]?s\s+)?what\s+)?you(?:['\u2019]?ll|\s+will)?\s+need)$/i, 'Ingredients'],
+  [/^ingredients?(?:\s+list|\s+for\s.{1,40})?$/i, 'Ingredients'],
+  [/^(?:method|directions|instructions|steps|preparation)\s+for\s.{1,40}$/i, 'Method'],
   [
     /^(?:(?:cooking|preparation)\s+(?:method|directions|instructions|steps)|procedure|here['\u2019]?s\s+how|(?:here['\u2019]?s\s+)?how\s+to(?:\s+(?:make|cook|prepare)(?:\s+(?:it|this|them))?)?)$/i,
     'Method',
@@ -21,12 +22,16 @@ const OTHER_HEADINGS: [RegExp, string][] = [
   [/^(?:macros|nutrition)\s+per\s+serving$/i, 'Notes'],
 ]
 
+// These read as headings only in some places: the first above the method, the second below an Ingredients heading.
+const NEEDED = /^(?:(?:here['\u2019]?s\s+)?what\s+)?you(?:['\u2019]?ll|\s+will)?\s+need$/i
+const HOW_TO_MAKE = /^how\s+to\s+(?:make|cook|prepare)\s.{1,40}$/i
+
 // An emoji with its skin tones and joiners, or a flag. ©, ® and ™ are text.
 const EMOJI = String.raw`(?:(?![©®™])\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}])[\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}\uFE0E\uFE0F\u200D]*`
 // Emojis with the space around them, and a sign that follows.
 const EMOJIS = new RegExp(String.raw`[^\S\n]*(?:${EMOJI}[^\S\n]*)+([.,!?;:)]?)`, 'gu')
 // Signs that open a line of a list, with or without a space after them. "~15 minutes" is about 15.
-const LIST_SIGN = String.raw`(?:[-*•·\u2013\u2014▢☐□‣▸►◦○●■◆→➜➤✓✗»>+]|~(?!\d))`
+const LIST_SIGN = String.raw`(?:[-*•·\u2013\u2014▢☐□‣▸►◦○●■◆→➜➤✓✗»>+]|\[[ xX]?\]|~(?!\d))`
 const LEAD = new RegExp(String.raw`^(?:(?:${LIST_SIGN}|${EMOJI})\s*)+(?=[\p{L}\p{N}.("'\u2018\u201C])`, 'u')
 const SIGNS_FIRST = new RegExp(String.raw`^(?:${LIST_SIGN}\s*)+(?=\S)`, 'u')
 // Those the rules know.
@@ -40,40 +45,56 @@ const FANCY_LETTERS = /[\u{1D400}-\u{1D7FF}]+/gu
 // *bold*, **bold**, _italic_ and ~struck~, around whole words.
 const MARKED = /(?<![\p{L}\p{N}])([*_~]{1,3})(?=\S)([^*_~]+?)(?<=\S)\1(?![\p{L}\p{N}])/gu
 // "[10:32, 25/12/2026] Mum: ", which WhatsApp puts before each message when several are copied.
-const MESSAGE_STAMP = /^\[[^\]]*\d:\d\d[^\]]*\]\s*[^:]{1,60}:\s*/
+const MESSAGE_STAMP = /^\[[^\]]*\d[:.]\d\d[^\]]*\]\s*[^:]{1,60}:\s*/
 const MARKDOWN_HEADING = /^#{1,6}\s+/
 const END_TAGS = /(?:\s+#\p{L}[\p{L}\p{M}\p{N}_]*)+$/u
+// What can't end a line: "Grill the", "Add".
+const UNFINISHED = /(?:^|\s)(?:the|an?|some|your|of|with|and|or|in|into|on|to|for)$|^add$/i
 const ONLY_TAGS = /^(?:[#@]\p{L}[\p{L}\p{M}\p{N}_.]*[\s,]*)+$/u
-const ACCOUNT_SIGN = /(?<=^|[\s(])@(?=\p{L})/gu
+const NAME_SIGN = /(?<=^|[\s(])[@#](?=\p{L})/gu
 // Whose recipe it is, and what the reader should do with the post. Not what to cook.
 const CREDIT = /^(?:follow|tag|recipe|credits?|by|via|from|inspired|adapted|photo|video)\b.*@\p{L}/iu
 const ABOUT_THE_POST =
-  /^(?:save this\b(?! for the\b)|save (?:and|&) share\b|share (?:this|it) with\b|follow (?:me|us|for|along)\b|tag (?:a|me|us|your|someone)\b|let me know\b|comment\b|(?:would|have) you\b|link in\b|like (?:and|&) |(?:full )?recipe (?:below|in|on)\b)/i
+  /^(?:save this(?: (?:post|recipe|reel|video|one))?(?=\W*$| (?:post|recipe|reel|video)\b| for later\b(?!:)| for (?:your next|when you)\b)|save (?:and|&) share\b|share (?:this|it) with\b|follow (?:me|us|for|along)\b|tag (?:a|me|us|your|someone)\b|let me know\b|comment\b|(?:would|have) you\b|link in\b|like (?:and|&) |(?:full )?recipe (?:below|in|on)\b)/i
 
 /** Text without its emojis, and with no gap where they were. */
 export function withoutEmojis(text: string): string {
   return text.replace(EMOJIS, (_, sign: string, at: number) => sign || (at === 0 || text[at - 1] === '\n' ? '' : ' ')).trim()
 }
 
+/** The line without the hashtags at its end, but for a first one that finishes it: "200g #paneer". */
+function withoutEndTags(line: string): string {
+  const tags = END_TAGS.exec(line)
+  if (!tags) return line
+  const rest = line.slice(0, tags.index)
+  const bare = withoutEmojis(rest)
+  const needsMore = UNFINISHED.test(bare) || (/\d/.test(bare) && parseLine(bare).name === '')
+  return needsMore ? `${rest} ${tags[0].trim().split(/\s+/)[0]}` : rest
+}
+
 /** The line in plain letters, without spacers, message stamps, hashtags and bold marks. */
 const unmarked = (raw: string) =>
-  raw
+  withoutEndTags(
+    raw
     .replace(FANCY_LETTERS, (letters) => letters.normalize('NFKC'))
-    .replace(/[\u200B\u2060-\u2064\uFEFF]/g, '')
+    .replace(/[\u200B\u200E\u200F\u2060-\u2064\uFEFF]/g, '')
     .replaceAll('\u2800', ' ')
     .trim()
-    .replace(MESSAGE_STAMP, '')
-    .replace(END_TAGS, '')
+    .replace(MESSAGE_STAMP, ''),
+  )
     .replace(MARKDOWN_HEADING, '')
     .replace(MARKED, '$2')
 
 /** A heading that has something around it, or another word for one, as the plain word. */
-function plainHeading(line: string): string | undefined {
+function plainHeading(line: string, above: Set<string>): string | undefined {
   const bare = line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
-  return isHeading(bare) ? bare : OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
+  if (isHeading(bare)) return bare
+  if (NEEDED.test(bare) && !above.has('Method')) return 'Ingredients'
+  if (HOW_TO_MAKE.test(bare) && above.has('Ingredients')) return 'Method'
+  return OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
 }
 
-/** The line without its sentences on the post itself. A brand among the ingredients only loses its "@". */
+/** The line without its sentences on the post itself. A brand's "@" and a food's "#" only lose the sign. */
 function withoutPostTalk(line: string): string {
   if (ONLY_TAGS.test(line)) return ''
   const sentences = line.split(/(?<=[.!?])\s+/)
@@ -81,16 +102,21 @@ function withoutPostTalk(line: string): string {
     const plain = sentence.replace(/^[^\p{L}\p{N}@]+/u, '')
     return !CREDIT.test(plain) && !ABOUT_THE_POST.test(plain)
   })
-  return (kept.length < sentences.length ? kept.join(' ') : line).replace(ACCOUNT_SIGN, '')
+  return (kept.length < sentences.length ? kept.join(' ') : line).replace(NAME_SIGN, '')
 }
 
 /** One line for each line of the paste, in the same places. */
 export function linesOf(text: string): string[] {
+  const above = new Set<string>()
   return text.trim().split('\n').map((raw, i, all) => {
     const line = unmarked(raw)
     if (LONE_SIGN.test(line)) return '-'
-    const heading = isHeading(line) ? line : plainHeading(line)
-    if (heading) return heading
+    const heading = isHeading(line) ? line : plainHeading(line, above)
+    if (heading) {
+      if (METHOD_HEADING.test(heading)) above.add('Method')
+      if (INGREDIENTS_HEADING.test(heading)) above.add('Ingredients')
+      return heading
+    }
 
     const said = withoutPostTalk(line)
     const lead = LEAD.exec(said)?.[0] ?? ''
@@ -113,6 +139,10 @@ export const sameLine = (a: string, b: string) => barely(a) === barely(b)
 
 const AMOUNT_LAST =
   /^((?:[-*•·\u2013\u2014]|\d+[.)])\s+)?(\p{L}[^\d½¼¾⅓⅔⅛]*?)\s*(?:[-\u2013\u2014:=]\s*|\s[x×]\s*|\s)(?=[\d½¼¾⅓⅔⅛])([^,(]+)(.*)$/u
+// "80/20", "00" and "no 5" are names. With only a space before it, a number needs a unit or is a small count.
+const NO_AMOUNT = /^0\d|\/\d\d(?!\d*\s*[a-z])/i
+const NAMED_BY_NUMBER = /(?:^|\s)(?:no\.?|number|size|type|tipo)$/i
+const SMALL_COUNT = /^(?:[1-9]|1\d|20)?\s*[½¼¾⅓⅔⅛]?$|^\d(?:\s+\d)?\/\d$|^\d+\s*[-\u2013]\s*\d+$/
 const PREPARED = /^(?:[a-z]+ly\s+)?(?:[a-z]+ed|beaten|ripe)$/i
 
 /** "Banana - 1" and "Oats: 30g" with the amount first, which is how the rules and parse.ts read a row. */
@@ -123,5 +153,8 @@ export function amountFirst(line: string): string {
   const how = parseLine(end).name
   if (how && !PREPARED.test(how)) return line
   const amount = end.trim().slice(0, how ? -how.length : undefined).trim()
+  if (NO_AMOUNT.test(amount) || NAMED_BY_NUMBER.test(name)) return line
+  const signed = /^\s*(?:[-\u2013\u2014:=]|[x×]\s*\d)/.test(line.slice(mark.length + name.length))
+  if (!signed && !parseLine(`${amount} x`).unit && !SMALL_COUNT.test(amount)) return line
   return `${mark}${amount} ${name}${how && `, ${how}`}${rest}`
 }

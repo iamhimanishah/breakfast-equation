@@ -60,13 +60,25 @@ describe('a heading', () => {
     expect(read(paste({ steps: ['Mash the banana.', step] })).steps).toEqual(['Mash the banana', step.replace(/\.$/, '')])
   })
 
+  it('may name a part of the dish', () => {
+    const text = lines('Cake', 'Ingredients for the cake', '2 eggs', 'Method for the cake', 'Whisk and bake.', 'Ingredients for the frosting', '1 cup butter', 'How to make the frosting', 'Beat it.')
+    for (const t of [text, text.replace(/ for the \w+/g, '').replace(/How to make.*/, 'Method')]) {
+      expect(read(t)).toEqual({ title: 'Cake', rows: ['2 eggs', '1 cup butter'], steps: ['Whisk and bake', 'Beat it'] })
+    }
+  })
+
+  it('is no list of ingredients when "What you need:" comes in the method', () => {
+    const { steps } = read(paste({ steps: ['1. Whisk it.', 'What you need:', '1 cake tin', '3. Bake.'] }))
+    expect(steps).toEqual(['Whisk it', 'What you need:', '1 cake tin', 'Bake'])
+  })
+
   it.each(['How to make masala dosa', 'What you need to know about eggs'])('%j is a title', (title) => {
     expect(read(paste({ title })).title).toBe(title)
   })
 })
 
 describe('a mark before a line', () => {
-  it.each(['🥚 ', '🔸 ', '🔸', '✅ ', '▪️ ', '👉🏽 ', '🇮🇳 ', '👩🏽‍🍳 ', '🥚🥛 ', '→ ', '➜', '‣ ', '► ', '✓ ', '• ', '•', '-', '*', '–', '+ ', '~ '])(
+  it.each(['🥚 ', '🔸 ', '🔸', '✅ ', '▪️ ', '👉🏽 ', '🇮🇳 ', '👩🏽‍🍳 ', '🥚🥛 ', '→ ', '➜', '‣ ', '► ', '✓ ', '• ', '•', '-', '*', '–', '+ ', '~ ', '- [ ] ', '- [x] ', '[ ] ', '[] '])(
     '%j is a bullet',
     (mark) => {
       const marked = (all: string[]) => all.map((l) => mark + l)
@@ -179,6 +191,18 @@ describe('left out', () => {
     expect(read(paste({ steps: ['Mash the banana.', 'add the eggs and oats', 'Fry until golden 😋 #pancakes #easy'] }))).toEqual(PLAIN)
   })
 
+  it('but a hashtag that is part of the text only loses its "#"', () => {
+    expect(read(paste({ rows: ['200g #paneer', '1 cup #yogurt #greek', '2 🥚 #eggs'], steps: ['Grill the #paneer', 'Add #yogurt', 'Fry #paneer until golden 😋 #easy'] }))).toMatchObject({
+      rows: ['200 g paneer', '1 cup yogurt', '2 eggs'], steps: ['Grill the paneer', 'Add yogurt', 'Fry paneer until golden'],
+    })
+  })
+
+  it('but an ingredient named after what it gives stays', () => {
+    const rows = ['Fat: 1 tbsp butter', 'Protein: 2 scoops whey', 'Carbs: 200 g rice']
+    expect(read(paste({ rows })).rows).toHaveLength(3)
+    expect(read(paste({ end: ['Carbs: 30 g | Fat: 8g', 'Fat: 8 g, Protein: 20 g', 'Fiber: 5'] }))).toEqual(PLAIN)
+  })
+
   it('but not a brand among the ingredients or the steps', () => {
     expect(read(paste({ rows: ['200 g @fage yogurt', '1 scoop (@myprotein) whey'], steps: ['Mash it.', 'Top with @gfree granola. Tag @maya.cooks if you try it!'] }))).toMatchObject({
       rows: ['200 g fage yogurt', '1 scoop whey'], steps: ['Mash it', 'Top with gfree granola'],
@@ -187,6 +211,7 @@ describe('left out', () => {
 
   it.each([
     'Set the oven to #2.', 'Email me@example.com about it.', 'Save the egg whites for later.', 'Save it for the sauce.', 'Save this for the topping.', 'Save and reuse the oil.',
+    'Save this water for the sauce.', 'Save this stock, you will need it to loosen the risotto.', 'Save this for last: add the butter.', 'Save this for your sauce.',
     'Follow the packet instructions.', 'Share between two plates.', 'Share it between two bowls.', 'Like a crepe, it should be thin.', 'Like this, fold it over.',
   ])('but not %j', (step) => {
     expect(read(paste({ steps: ['Mash the banana.', step] })).steps).toEqual(['Mash the banana', step.replace(/\.$/, '')])
@@ -219,6 +244,10 @@ describe('an amount at the end of an ingredient', () => {
   it.each(['1 tin tomatoes 400 g', 'Egg whites from 3 eggs', 'Vitamin D3 drops', 'cream cheese', 'Salt'])('%j stays as it is', (row) => {
     expect(linesOf(paste({ rows: [row] }))).toContain(row)
     expect(read(paste({ rows: [row, '2 eggs'] })).rows).toHaveLength(2)
+  })
+
+  it.each(['Ground beef 80/20', 'Ground beef - 80/20', 'Flour tipo 00', 'Flour - 00', 'Dark chocolate 70', 'Pasta no 5', 'Eggs, size 3'])('is none in the name %j', (row) => {
+    expect(ingredientRows(paste({ rows: [row] }), 'Banana pancakes')[0].qty).toBe('')
   })
 
   it('counts only under an Ingredients heading', () => {
@@ -399,6 +428,7 @@ Salt to taste
 
   it.each([
     ['[10:32, 25/12/2026] Mum: ', '[10:33, 25/12/2026] Mum: '],
+    ['\u200E[10.32, 25.12.2026] Mama: ', '[10.33, 25.12.2026] Mama: '],
     ['[25/12/26, 10:32:05 PM] Maya Rao: ', '[25/12/26, 10:33:40 PM] +1 555 0100: '],
   ])('WhatsApp messages copied together, without %j', (first, second) => {
     const text = lines(`${first}*Dal*`, '1 cup toor dal', '2 tomatoes', `${second}Boil the dal`, 'Add the tomatoes and cook for 10 min')

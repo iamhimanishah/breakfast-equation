@@ -121,7 +121,7 @@ const NAMES_A_FOOD = /^(?:cream(?:\s+cheese\b|\s*,|$)|[a-z]+\s+of\b)/i
 // Servings, yield, time and calorie lines. They aren't instructions. parse.ts's time pattern isn't
 // used here: it needs no colon, so it would take "Cook 2 eggs".
 const METADATA =
-  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d|(?:macros|calories)\s*:|calories\s+\d|\d+\s*(?:kcal|calories)\b|(?:protein|carbs|carbohydrates|fats?|fib(?:er|re))\s*:\s*\d)/i
+  /^(?:(?:serves|servings|makes|yields?)\s*:?\s*(?:about\s+)?\d|(?:servings|yields?)\s*:|(?:prep(?:aration)?|cook(?:ing)?|total)(?:\s+time\s*(?::|(?:about\s+)?\d|$)|\s*:\s*(?:about\s+)?\d)|ready\s+in\s+(?:about\s+)?\d|(?:macros|calories)\s*:|calories\s+\d|\d+\s*(?:kcal|calories)\b|(?:protein|carbs|carbohydrates|fats?|fib(?:er|re))\s*:\s*\d[\d.]*\s*g?\s*(?:$|[|,;/·•]))/i
 
 function isMetadata(content: string): boolean {
   // A line that goes on to another sentence may hold a step, so keep it.
@@ -399,7 +399,10 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
   const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
   // In a list under such a heading an amount may come last. The first step or another heading ends it.
   let inList = false
+  const lastListAt = lines.findLastIndex((l) => INGREDIENTS_HEADING.test(l))
   const rows = lines.map((l, i) => {
+    // parse.ts stops at a method heading, but a recipe in two parts has another list below it.
+    if (METHOD_HEADING.test(l) && i < lastListAt) return ''
     if (isHeading(l)) inList = INGREDIENTS_HEADING.test(l)
     else if (used.has(i) || STEP_LABEL.test(l)) inList = false
     return inList && !isMetadata(readLine(l, false).content) ? amountFirst(l) : l
