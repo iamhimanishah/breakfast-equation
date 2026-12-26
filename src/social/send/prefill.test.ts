@@ -222,6 +222,21 @@ describe('a dish name that opens with a cooking word', () => {
     expect(breakDown(roast).map((s) => s.text)[0]).toBe('Roast chicken')
   })
 
+  // It shows as a step there, so that no line is lost.
+  it.each([
+    [
+      lines('Toast with jam', '2 slices bread', '1 tbsp jam', '', 'Toast the bread.', 'Spread the jam.'),
+      ['bread', 'jam'], ['Toast with jam', 'Toast the bread', 'Spread the jam'],
+    ],
+    [roast, ['chicken', 'oil'], ['Roast chicken', 'Rub the oil on', 'Roast for 1 hour']],
+    [
+      lines('Stir fry noodles', 'Serves 2', '200 g noodles', '1 tbsp soy sauce', 'Fry the noodles.'),
+      ['noodles', 'soy sauce'], ['Stir fry noodles', 'Fry the noodles'],
+    ],
+  ])('starts no method under another title, so the ingredients stay rows: %j', (text, rows, steps) => {
+    expect(rowsAndSteps(text, 'Breakfast for Maya')).toEqual({ rows, steps })
+  })
+
   it('is found below time metadata that opens with a cooking word', () => {
     expect(fillTitle('', lines('Cook time: 5 min', 'Pancakes', '2 eggs'))).toBe('Pancakes')
     expect(fillTitle('', lines('Cook time: 5 min', 'Roast chicken', '1 chicken'))).toBe('Roast chicken')

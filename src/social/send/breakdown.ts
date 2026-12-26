@@ -304,8 +304,9 @@ export function recipeTitleLine(text: string): string {
  * a title line that isn't an instruction are left out. */
 function methodLines(lines: string[], title?: string): ((Line & { at: number }) | null)[] {
   const titleAt = titleIndex(lines, title)
+  const ownTitleAt = recipeTitleIndex(lines)
   // A title line that reads as an instruction is a step too, unless it is the name of the dish.
-  const named = titleAt >= 0 && titleAt === recipeTitleIndex(lines)
+  const named = titleAt >= 0 && titleAt === ownTitleAt
   const headed = lines.some((l) => METHOD_HEADING.test(l))
   // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
   // rows are left out. method: every line counts. notes: under a Notes, Tips or Nutrition heading
@@ -345,8 +346,8 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     out.push(kept ? { ...line, at: i } : null)
     // Any instruction makes a method. Only an opening verb, "Step N" or a time word past the intro
     // starts it, so no later line is a row: an intro sentence ("An easy breakfast.", "Quick 5-minute
-    // pancakes.") doesn't. Nor does a title.
-    if (kept && !isTitle) {
+    // pancakes.") doesn't. Nor does a title, or the recipe's own under another one ("Toast with jam").
+    if (kept && !isTitle && i !== ownTitleAt) {
       if (line.instruction) hasMethod = true
       if (section === 'free' && (line.startsMethod || (line.timed && pastIntro))) section = 'method'
     }
