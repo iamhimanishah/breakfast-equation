@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { breakdownWithAi, faceUrl, messageOf } from '../api.ts'
 import { useAuth } from '../auth-context.ts'
-import { actionFor, MAX_CHARS, MAX_STEPS } from './breakdown.ts'
+import { actionFor } from './breakdown.ts'
+import { MAX_STEP_TEXT, MAX_STEPS } from './limits.ts'
 import { recipeSteps } from './prefill.ts'
 import { useStepMedia } from './step-media-context.ts'
 import StepCard from './StepCard.tsx'
@@ -120,8 +121,8 @@ export default function StepsStage({ draft, update, notice = '' }: Props) {
     if (busy) return 'Wait for uploads to finish.'
     if (asking) return 'Wait for the AI to finish.'
     if (editing) return EDITING
-    const tooLong = steps.findIndex((s) => s.text.length > MAX_CHARS)
-    return tooLong < 0 ? '' : `Shorten step ${tooLong + 1} to ${MAX_CHARS} characters first.`
+    const tooLong = steps.findIndex((s) => s.text.length > MAX_STEP_TEXT)
+    return tooLong < 0 ? '' : `Shorten step ${tooLong + 1} to ${MAX_STEP_TEXT} characters first.`
   }
   const why = whyBlocked()
 

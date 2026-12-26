@@ -1,5 +1,6 @@
 /** Step photos and videos: what an upload may be, how large, and where it lives in and goes to and from R2. */
 
+import { MAX_VIDEO_BYTES } from '../../../src/social/send/limits.ts'
 import { videoType } from '../../../src/social/send/video-type.ts'
 import type { Env } from '../env.ts'
 import { imageType } from './faces.ts'
@@ -7,7 +8,7 @@ import { imageType } from './faces.ts'
 export type MediaKind = 'image' | 'video'
 
 /** The largest upload of each kind, in bytes. */
-export const MAX_MEDIA_BYTES: Record<MediaKind, number> = { image: 5 * 1024 * 1024, video: 25 * 1024 * 1024 }
+export const MAX_MEDIA_BYTES: Record<MediaKind, number> = { image: 5 * 1024 * 1024, video: MAX_VIDEO_BYTES }
 
 /** mediaType needs at most this many leading bytes. */
 export const SNIFF_BYTES = 12

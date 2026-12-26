@@ -1,5 +1,6 @@
 /** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed, the AI breakdown, step media and sending recipes. */
 
+import { MAX_RECIPE_TEXT, MAX_RECIPE_TITLE, MAX_RECIPIENTS } from '../../../src/social/send/limits.ts'
 import type { Env } from '../env.ts'
 import { siteCap, visitorLimit } from '../caps.ts'
 import { UnreadableError, UpstreamError } from '../errors.ts'
@@ -49,7 +50,7 @@ import { faceObjectKey, faceVersion, imageType } from './faces.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
 import { deleteObject, MAX_MEDIA_BYTES, mediaKind, type MediaKind, mediaObjectKey, mediaType, SNIFF_BYTES, storeBody } from './media.ts'
 import { cleanName, HIDDEN_CHARS, looksEmpty, MAX_CHOSEN_NAME } from './names.ts'
-import { MAX_RECIPE_TITLE, MAX_RECIPIENTS, readSend } from './recipe.ts'
+import { readSend } from './recipe.ts'
 import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
 type GetKeys = () => Promise<JsonWebKey[]>
@@ -72,7 +73,6 @@ const MAX_SEND_BODY = 65_536
 const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
-const MAX_RECIPE_TEXT = 4000
 const DAILY_AI_PER_USER = 10
 /** `<createdAt>.<id>`. 15 digits keeps the time a safe integer. */
 const FEED_CURSOR = /^(\d{1,15})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/

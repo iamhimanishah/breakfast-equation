@@ -2,11 +2,11 @@
 
 import { PlainError } from '../api.ts'
 import { decodePhoto, toBlob } from '../face/encode.ts'
+import { MAX_VIDEO_BYTES } from './limits.ts'
 import { videoType, type VideoType } from './video-type.ts'
 
 const MAX_EDGE = 1600
 const QUALITY = 0.85
-const MAX_VIDEO_BYTES = 25 * 1024 * 1024
 /** Half a second over the 30 the copy says: clips trimmed to 30 s on a phone often run a few frames long. */
 const MAX_VIDEO_SECONDS = 30.5
 const PROBE_TIMEOUT_MS = 10_000

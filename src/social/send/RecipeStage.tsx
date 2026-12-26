@@ -2,6 +2,7 @@ import { useId, useRef, type RefObject } from 'react'
 import { looksEmpty } from '../name.ts'
 import { EXAMPLE } from './breakdown.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
+import { MAX_RECIPE_TEXT, MAX_RECIPE_TITLE } from './limits.ts'
 import { fillTitle, ingredientRows } from './prefill.ts'
 import type { Draft, IngredientRow } from './useDraft.ts'
 
@@ -9,8 +10,6 @@ import type { Draft, IngredientRow } from './useDraft.ts'
 function sameRows(a: IngredientRow[], b: IngredientRow[]) {
   return a.length === b.length && a.every((r, i) => r.name === b[i].name && r.qty === b[i].qty && r.unit === b[i].unit)
 }
-
-const MAX_TEXT = 4000
 
 type Props = { draft: Draft; update(patch: Partial<Draft>): void; titleRef: RefObject<HTMLInputElement | null> }
 
@@ -24,7 +23,7 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const blank = looksEmpty(draft.text)
   const { length } = draft.text.trim()
-  const tooLong = length > MAX_TEXT
+  const tooLong = length > MAX_RECIPE_TEXT
   const blocked = blank || tooLong
 
   /** On to stage 2 with the text counted as handled, and with new rows when some are given. */
@@ -63,7 +62,7 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
           id={titleId}
           className="field"
           value={draft.title}
-          maxLength={80}
+          maxLength={MAX_RECIPE_TITLE}
           placeholder="What are you making?"
           autoComplete="off"
           onChange={(e) => update({ title: e.target.value })}
@@ -102,7 +101,7 @@ export default function RecipeStage({ draft, update, titleRef }: Props) {
         />
         <p id={messageId} className="friends-error" aria-live="polite">
           {tooLong &&
-            `Recipes can be up to ${MAX_TEXT.toLocaleString('en-US')} characters. This one is ${length.toLocaleString('en-US')}.`}
+            `Recipes can be up to ${MAX_RECIPE_TEXT.toLocaleString('en-US')} characters. This one is ${length.toLocaleString('en-US')}.`}
         </p>
       </div>
       <div className="send-actions send-actions-end">

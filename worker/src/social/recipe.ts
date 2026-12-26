@@ -1,20 +1,21 @@
-/** A sent recipe: its limits, and the check of a POST /api/recipes body. */
+/** A sent recipe: the check of a POST /api/recipes body. */
 
+import {
+  MAX_AMOUNT,
+  MAX_INGREDIENT_NAME,
+  MAX_INGREDIENTS,
+  MAX_RECIPE_TITLE,
+  MAX_RECIPIENTS,
+  MAX_SERVINGS,
+  MAX_STEP_TEXT,
+  MAX_STEPS,
+} from '../../../src/social/send/limits.ts'
 import { STEP_ACTIONS } from './breakdown.ts'
 import type { MediaKind } from './media.ts'
 import { looksEmpty } from './names.ts'
 
 /** The stored recipe payload, as UTF-8 JSON. */
 const MAX_PAYLOAD = 32_768
-export const MAX_RECIPIENTS = 50
-export const MAX_RECIPE_TITLE = 80
-const MAX_STEPS = 8
-const MAX_STEP_TEXT = 200
-const MAX_INGREDIENTS = 40
-const MAX_INGREDIENT_NAME = 80
-/** An ingredient's quantity, or its unit. */
-const MAX_AMOUNT = 20
-const MAX_SERVINGS = 50
 /** A lowercase uuid, which the feed cursor depends on. */
 const SEND_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 

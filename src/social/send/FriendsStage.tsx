@@ -2,11 +2,9 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { faceUrl, getFriends, messageOf, type Person } from '../api.ts'
 import Head from '../Head.tsx'
+import { MAX_RECIPIENTS } from './limits.ts'
 import type { Draft, DraftChange } from './useDraft.ts'
 import type { SendFailure } from './useSend.ts'
-
-/** What the Worker takes for one send. */
-const MAX_RECIPIENTS = 50
 
 type Props = {
   draft: Draft

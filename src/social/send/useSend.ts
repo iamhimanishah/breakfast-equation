@@ -2,10 +2,9 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { parseRecipe } from '../../engine/parse.ts'
 import { ApiError, messageOf, sendRecipe, type Person, type SendInput } from '../api.ts'
 import { looksEmpty } from '../name.ts'
+import { MAX_SERVINGS } from './limits.ts'
 import { useStepMedia, type StepMedia } from './step-media-context.ts'
 import { dropSentDraft, type Attempt, type Draft, type useDraft } from './useDraft.ts'
-
-const MAX_SERVINGS = 50
 
 /** The draft as it went out, for the confirmation, and who got it. */
 export type SentDraft = { draft: Draft; to: Person[] }

@@ -3,14 +3,11 @@
 
 import { parseLine, parseRecipe, readUnit, type ParsedLine } from '../../engine/parse'
 import { ACTIONS, type Action } from '../figure/actions'
+import { MAX_STEP_TEXT, MAX_STEPS } from './limits.ts'
 
 export type StepAction = Exclude<Action, 'wave'>
 export const STEP_ACTIONS: readonly StepAction[] = ACTIONS.filter((a): a is StepAction => a !== 'wave')
 export type DraftStep = { text: string; action: StepAction }
-
-export const MAX_STEPS = 8
-/** Per step. */
-export const MAX_CHARS = 200
 
 // The prototype's keyword map. The first match wins, so the order matters.
 //   serve     serve, plate, enjoy
@@ -361,10 +358,10 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
 /** Splits text over 200 characters at punctuation, else before "and" or "then". A piece with
  * neither stays long: text is never cut, and the step editor asks the sender to shorten it. */
 function cap(text: string): string[] {
-  if (text.length <= MAX_CHARS) return [text]
+  if (text.length <= MAX_STEP_TEXT) return [text]
   const boundaries = [/(?<=[,;:])\s/g, /\s(?=(?:and|then)\s)/g].map((re) => [...text.matchAll(re)].map((m) => m.index))
   // The last boundary that fits, else the first one there is.
-  const at = boundaries.map((found) => found.findLast((i) => i <= MAX_CHARS)).find((i) => i !== undefined)
+  const at = boundaries.map((found) => found.findLast((i) => i <= MAX_STEP_TEXT)).find((i) => i !== undefined)
     ?? boundaries.flat().sort((a, b) => a - b)[0]
   if (at === undefined) return [text]
   return [text.slice(0, at).replace(/[\s,;:]+$/, ''), ...cap(text.slice(at).trim())]

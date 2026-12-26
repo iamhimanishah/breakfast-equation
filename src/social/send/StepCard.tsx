@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, type ChangeEvent } from 'react'
 import Figure from '../figure/Figure.tsx'
 import { looksEmpty } from '../name.ts'
 import { usePrefersReducedMotion } from '../reduced-motion.ts'
-import { actionFor, MAX_CHARS, STEP_ACTIONS, type StepAction } from './breakdown.ts'
+import { actionFor, STEP_ACTIONS, type StepAction } from './breakdown.ts'
+import { MAX_STEP_TEXT } from './limits.ts'
 import { useStepMedia, type StepMedia } from './step-media-context.ts'
 import type { StepRow } from './useDraft.ts'
 
@@ -89,9 +90,9 @@ function StepText({ step: { text, edit }, onChange, onRemove }: Pick<Props, 'ste
             Edit
           </button>
         </div>
-        {text.length > MAX_CHARS && (
+        {text.length > MAX_STEP_TEXT && (
           <p className="friends-error">
-            This step is {text.length} characters. Shorten it to {MAX_CHARS} or less.
+            This step is {text.length} characters. Shorten it to {MAX_STEP_TEXT} or less.
           </p>
         )}
       </>
@@ -100,7 +101,7 @@ function StepText({ step: { text, edit }, onChange, onRemove }: Pick<Props, 'ste
 
   const isNew = text === ''
   const typed = edit.trim().replace(/\s*\n\s*/g, ' ')
-  const tooLong = typed.length > MAX_CHARS
+  const tooLong = typed.length > MAX_STEP_TEXT
   const blocked = tooLong || looksEmpty(typed)
 
   function save() {
@@ -133,11 +134,11 @@ function StepText({ step: { text, edit }, onChange, onRemove }: Pick<Props, 'ste
       />
       {/* The counter is silent. This is said once, as the limit is passed. */}
       <p className="friends-error" aria-live="polite">
-        {tooLong && `Shorten it to ${MAX_CHARS} or less.`}
+        {tooLong && `Shorten it to ${MAX_STEP_TEXT} or less.`}
       </p>
       <div className="step-edit-foot">
         <span id={counterId} className={tooLong ? 'step-count step-count-over' : 'step-count'}>
-          {typed.length} / {MAX_CHARS}
+          {typed.length} / {MAX_STEP_TEXT}
         </span>
         <button type="button" className="btn btn-quiet btn-sm" onClick={cancel}>
           Cancel

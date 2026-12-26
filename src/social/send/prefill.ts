@@ -2,12 +2,10 @@
 
 import { looksEmpty } from '../name.ts'
 import { breakDown, EXAMPLE, ingredientLines, recipeTitleLine, type DraftStep } from './breakdown.ts'
+import { MAX_AMOUNT, MAX_INGREDIENT_NAME, MAX_INGREDIENTS } from './limits.ts'
 import type { IngredientRow } from './useDraft.ts'
 
-export const MAX_ROWS = 40
 const MAX_FILLED_TITLE = 40
-const MAX_NAME = 80
-const MAX_AMOUNT = 20
 
 const spaced = (s: string) => s.replace(/\s+/g, ' ')
 
@@ -50,10 +48,10 @@ export function ingredientRows(text: string, title: string): IngredientRow[] {
   // As with its steps, the example has hand-written rows.
   if (text === EXAMPLE.text) return EXAMPLE.ingredients.map(newRow)
   const rows = ingredientLines(text, titleLine(text, title))
-    .slice(0, MAX_ROWS)
+    .slice(0, MAX_INGREDIENTS)
     .map(({ name, amount, unit }) =>
       newRow({
-        name: cut(name, MAX_NAME),
+        name: cut(name, MAX_INGREDIENT_NAME),
         qty: amount === undefined ? '' : String(Math.round(amount * 100) / 100).slice(0, MAX_AMOUNT),
         unit: unit.slice(0, MAX_AMOUNT),
       }),

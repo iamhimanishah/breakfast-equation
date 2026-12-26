@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import type { DraftStep } from './breakdown.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
-import { countIngredients, emptyRow, MAX_ROWS, recipeSteps } from './prefill.ts'
+import { MAX_AMOUNT, MAX_INGREDIENT_NAME, MAX_INGREDIENTS } from './limits.ts'
+import { countIngredients, emptyRow, recipeSteps } from './prefill.ts'
 import { useStepMedia } from './step-media-context.ts'
 import type { Draft, IngredientRow } from './useDraft.ts'
 
@@ -11,9 +12,9 @@ function sameSteps(a: DraftStep[], b: DraftStep[]) {
 }
 
 const FIELDS = [
-  { key: 'name', label: 'Name', hint: 'Ingredient', max: 80 },
-  { key: 'qty', label: 'Quantity', hint: 'Qty', max: 20 },
-  { key: 'unit', label: 'Unit', hint: 'Unit', max: 20 },
+  { key: 'name', label: 'Name', hint: 'Ingredient', max: MAX_INGREDIENT_NAME },
+  { key: 'qty', label: 'Quantity', hint: 'Qty', max: MAX_AMOUNT },
+  { key: 'unit', label: 'Unit', hint: 'Unit', max: MAX_AMOUNT },
 ] as const
 
 type Props = { draft: Draft; update(patch: Partial<Draft>): void }
@@ -28,11 +29,11 @@ export default function IngredientsStage({ draft, update }: Props) {
   const { clear: clearMedia } = useStepMedia()
   // Where focus goes once the rows have changed.
   const focusAfter = useRef<{ row: number; on: 'input' | 'button' } | null>(null)
-  const full = rows.length >= MAX_ROWS
+  const full = rows.length >= MAX_INGREDIENTS
   const found = useMemo(() => (ingFrom === null ? 0 : countIngredients(ingFrom.text, ingFrom.title)), [ingFrom])
 
   // Both say why the list is full: more were found than fit, or no more can be added.
-  const atLimit = found > MAX_ROWS ? `Only the first ${MAX_ROWS} ingredients fit.` : `A recipe can have up to ${MAX_ROWS} ingredients.`
+  const atLimit = found > MAX_INGREDIENTS ? `Only the first ${MAX_INGREDIENTS} ingredients fit.` : `A recipe can have up to ${MAX_INGREDIENTS} ingredients.`
 
   // A layout effect, as in StepsStage: uploads can render this stage at any time.
   useLayoutEffect(() => {
