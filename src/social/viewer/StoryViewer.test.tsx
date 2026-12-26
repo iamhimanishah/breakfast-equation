@@ -103,6 +103,15 @@ test('the arrow keys go on and back, and stop at step 1', async () => {
   expect(shows(1)).toBe(true)
 })
 
+test('the left arrow key goes back one step, not to the start', async () => {
+  await open()
+  key('ArrowRight')
+  key('ArrowRight')
+  expect(shows(3)).toBe(true)
+  key('ArrowLeft')
+  expect(shows(2)).toBe(true)
+})
+
 test('arrow keys with a modifier are left to the browser', async () => {
   await open()
   key('ArrowRight', undefined, { altKey: true })
