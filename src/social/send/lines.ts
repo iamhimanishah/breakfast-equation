@@ -107,7 +107,8 @@ function plainHeading(line: string, above: string[]): string | undefined {
   // Too long for a heading.
   if (line.length > 150) return undefined
   const bare = line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
-  if (isHeading(bare)) return bare
+  // A marked second list below the method ("Ingredients (frosting)") stays text, as a plain one does (HIM-231).
+  if (isHeading(bare)) return INGREDIENTS_HEADING.test(bare) && above.includes('Method') ? undefined : bare
   const word = NEEDED.test(bare) ? 'Ingredients' : OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
   // Another word for Ingredients opens only the first list, above the method. A recipe in two parts is
   // read as before: its second list ("Ingredients for the frosting") stays text, so no step below it is lost.

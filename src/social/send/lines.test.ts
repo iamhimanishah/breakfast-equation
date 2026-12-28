@@ -100,6 +100,11 @@ describe('round 3 cases', () => {
     [['Cake', 'Ingredients for the cake', '2 eggs', 'Method for the cake', 'Whisk and bake.', 'Ingredients for the frosting', '1 cup butter', 'How to make the frosting', 'Beat it.'],
       ['2 eggs'], ['Whisk and bake', 'Beat it']],
     [['Cake', 'Ingredients', '2 eggs', 'Method', 'Whisk and bake.', 'Ingredients', '1 cup butter', 'Method', 'Beat it.'], ['2 eggs'], ['Whisk and bake', 'Beat it']],
+    [['Carrot cake', 'Ingredients', '250g flour', '3 eggs', 'Method', 'Mix and bake for 40 minutes.', 'Ingredients (frosting)', '200g cream cheese', '100g icing sugar', 'How to make the frosting',
+      'Beat the cream cheese and sugar.', 'Spread over the cake.'], ['250 g flour', '3 eggs'], ['Mix and bake for 40 minutes', 'Beat the cream cheese and sugar', 'Spread over the cake']],
+    [['Cake', 'Ingredients', '2 eggs', 'Method', 'Whisk and bake.', 'Ingredients -', '1 cup butter', 'Beat it until pale.'], ['2 eggs'], ['Whisk and bake', 'Beat it until pale']],
+    [['Cake', 'Ingredients', '2 eggs', 'Method', 'Whisk and bake.', 'Ingredients (for the syrup):', '1 cup sugar', 'Boil the sugar.'], ['2 eggs'], ['Whisk and bake', 'Boil the sugar']],
+    [['Cake', 'Method', '1. Whisk the eggs.', '2. Fold in the flour.', 'What you need:', '1 cake tin', '3. Bake.'], [''], ['Whisk the eggs', 'Fold in the flour', 'Bake']],
   ])('a recipe in two parts keeps every step and takes rows from the first list: %j', (paste, rows, steps) => {
     const read2 = read(lines(...paste))
     expect(read2.rows).toEqual(rows)
