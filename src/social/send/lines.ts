@@ -103,16 +103,30 @@ const unmarked = (raw: string) =>
 export const namesAMethod = (line: string) => METHOD_FOR.test(line.replace(/[^\p{L}\p{N}]+$/u, ''))
 
 /** A heading that has something around it, or another word for one, as the plain word. */
-function plainHeading(line: string, above: string[]): string | undefined {
+/** The line without the signs, emojis and "(note)" around its words. */
+const bareOf = (line: string) =>
+  line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
+
+/** Whether the line opens a list of ingredients, in any of its words. */
+const opensAList = (line: string) => {
+  const bare = bareOf(line)
+  return INGREDIENTS_HEADING.test(line) || INGREDIENTS_HEADING.test(bare) || NEEDED.test(bare) || OTHER_HEADINGS.some(([re, word]) => word === 'Ingredients' && re.test(bare))
+}
+
+function plainHeading(line: string, above: string[], listBelow: boolean): string | undefined {
   // Too long for a heading.
   if (line.length > 150) return undefined
-  const bare = line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
-  // A marked second list below the method ("Ingredients (frosting)") stays text, as a plain one does (HIM-231).
+  const bare = bareOf(line)
+  // A marked second list below the method ("Ingredients (frosting)") stays text, as "Ingredients for the frosting"
+  // does. One marked only with emojis ("Ingredients 👇") reads as a bare second heading, as on main (HIM-231).
   if (isHeading(bare)) return INGREDIENTS_HEADING.test(bare) && above.includes('Method') ? undefined : bare
   const word = NEEDED.test(bare) ? 'Ingredients' : OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
   // Another word for Ingredients opens only the first list, above the method. A recipe in two parts is
   // read as before: its second list ("Ingredients for the frosting") stays text, so no step below it is lost.
   if (word === 'Ingredients' && (above.includes('Ingredients') || above.includes('Method'))) return undefined
+  // "Here's how to make it" above the first list, with or without its heading, introduces the recipe.
+  // As a heading it would end the list before it starts.
+  if (word === 'Method' && !above.includes('Ingredients') && listBelow) return undefined
   return word
 }
 
@@ -132,10 +146,18 @@ function withoutPostTalk(line: string): string {
 /** One line for each line of the paste, in the same places. */
 export function linesOf(text: string): string[] {
   const above: string[] = []
-  return text.trim().split('\n').map((raw, i, all) => {
-    const line = unmarked(raw)
+  const plain = text.trim().split('\n').map(unmarked)
+  const lastList = plain.findLastIndex(opensAList)
+  // Whether the next line that isn't blank opens with an amount, as a row does: "🥣 50g oats", not
+  // "1. Mix the oats", "1️⃣ Mix" or "5 minutes to mix".
+  const rowNext = (i: number) => {
+    const next = plain.slice(i + 1).find((l) => l.trim())?.replace(/^[^\p{L}\p{N}]+/u, '') ?? ''
+    return /^[\d½¼¾⅓⅔⅛]/.test(next) && !NUMBERED.test(next) && !/^\d\uFE0F?\u20E3/.test(next) && !/\b(?:secs?|seconds?|mins?|minutes?|hrs?|hours?)\b/i.test(next)
+  }
+  return plain.map((_, i, all) => {
+    const line = plain[i]
     if (LONE_SIGN.test(line)) return '-'
-    const heading = isHeading(line) ? line : plainHeading(line, above)
+    const heading = isHeading(line) ? line : plainHeading(line, above, i < lastList || rowNext(i))
     if (heading) {
       above.push(METHOD_HEADING.test(heading) ? 'Method' : INGREDIENTS_HEADING.test(heading) ? 'Ingredients' : 'Notes')
       return heading

@@ -111,6 +111,29 @@ describe('round 3 cases', () => {
     for (const step of steps) expect(read2.steps).toContain(step)
   })
 
+  it.each([
+    ['Protein overnight oats', "Here's how to make it", 'Ingredients', '- 50g oats', '- 200ml milk', 'Method', 'Mix and chill overnight.'],
+    ['𝗣𝗿𝗼𝘁𝗲𝗶𝗻 𝗼𝗮𝘁𝘀 🥣', 'Here\u2019s how to make it 👇', '🛒 Ingredients', '🥣 50g oats', '🥛 200ml milk', '👩🏽\u200d🍳 Method', '1️⃣ Mix and chill overnight'],
+    ['Oats', '[10:32, 25/12/2026] Mum: How to make it:', 'Ingredients', '50g oats', '200ml milk', 'Method', 'Mix and chill overnight.'],
+    ['Oats', "Here's how:", 'Ingredients (serves 4)', '50g oats', '200ml milk', 'Method', 'Mix and chill overnight.'],
+  ])('a "how to make it" line above the Ingredients heading keeps every ingredient: %j', (...paste) => {
+    expect(read(lines(...paste))).toMatchObject({ rows: ['50 g oats', '200 ml milk'], steps: ['Mix and chill overnight'] })
+  })
+
+  it('a "how to make it" line right above a list with no heading keeps it a list', () => {
+    // The line itself stays a step, as on main.
+    const { rows, steps } = read(lines('Oats', 'Here\u2019s how to make it 👇', '🥣 50g oats', '🥛 200ml milk', '', 'Mix and chill overnight.'))
+    expect(rows).toEqual(['50 g oats', '200 ml milk'])
+    expect(steps).toContain('Mix and chill overnight')
+  })
+
+  it.each([
+    [['Oats', "Here's how:", '1. Mix the oats and milk.', '2. Chill overnight.'], ['Mix the oats and milk', 'Chill overnight']],
+    [['Oats', 'How to make it:', '5 minutes to mix, then chill.'], ['5 minutes to mix, then chill']],
+  ])('a "how to make it" line above numbered or timed steps stays a heading: %j', (paste, steps) => {
+    expect(read(lines(...paste)).steps).toEqual(steps)
+  })
+
   it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
     expect(read(lines('Chicken bowl', 'Ingredients', '200g chicken', '1 cup rice', '', calories, 'Protein: 45g', '', 'Method', 'Cook it all.')).rows).toEqual(['200 g chicken', '1 cup rice'])
   })
