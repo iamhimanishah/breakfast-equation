@@ -81,6 +81,30 @@ describe('round 3 cases', () => {
     }
   })
 
+  it.each([
+    [
+      ['Carrot cake', 'Ingredients', '250g flour', '200g sugar', '3 eggs', 'Method', '1. Mix the dry ingredients.', '2. Beat in the eggs.', '3. Bake at 180C for 40 minutes.', '',
+        'Ingredients for the frosting', '200g cream cheese', '100g icing sugar', '', 'How to make the frosting', '1. Beat the butter and cream cheese.', '2. Sift in the sugar and beat until smooth.'],
+      ['250 g flour', '200 g sugar', '3 eggs', '200 g cream cheese', '100 g icing sugar'],
+      ['Mix the dry ingredients', 'Beat in the eggs', 'Bake at 180C for 40 minutes', 'Beat the butter and cream cheese', 'Sift in the sugar and beat until smooth'],
+    ],
+    [
+      ['Cake', 'Ingredients', '200g flour', '2 eggs', 'Method', 'Mix and bake for 30 minutes.', 'Ingredients for the syrup', '100g sugar', '100ml water', 'Method for the syrup', 'Boil the sugar with the water.'],
+      ['200 g flour', '2 eggs', '100 g sugar', '100 ml water'],
+      ['Mix and bake for 30 minutes', 'Boil the sugar with the water'],
+    ],
+    [
+      ['Rice', '[10:32, 25/12/2026] Mum: Ingredients', '1 cup rice', '[10:32, 25/12/2026] Mum: Method', 'Boil the rice.', '[10:33, 25/12/2026] Mum: Ingredients for the tadka', '1 tbsp ghee',
+        '[10:33, 25/12/2026] Mum: How to make the tadka', '[10:34, 25/12/2026] Mum: Heat the ghee, add jeera and pour over the rice.'],
+      ['1 cup rice', '1 tbsp ghee'],
+      ['Boil the rice', 'Heat the ghee, add jeera and pour over the rice'],
+    ],
+  ])('the second part keeps its steps below a part method line when the first part has a Method heading: %j', (paste, rows, steps) => {
+    const read2 = read(lines(...paste))
+    expect(read2.rows).toEqual(rows)
+    expect(read2.steps).toEqual(steps)
+  })
+
   it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
     expect(read(lines('Chicken bowl', 'Ingredients', '200g chicken', '1 cup rice', '', calories, 'Protein: 45g', '', 'Method', 'Cook it all.')).rows).toEqual(['200 g chicken', '1 cup rice'])
   })

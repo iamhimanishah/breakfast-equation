@@ -324,6 +324,8 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
   let section: 'intro' | 'ingredients' | 'free' | 'method' | 'notes' = headed ? 'intro' : 'free'
   let stepAbove = false
   let hasMethod = headed
+  // A Method heading has been passed, so in a recipe in two parts a later opening verb is a step.
+  let methodSeen = false
   // A row or a heading has been seen, so the intro is over.
   let pastIntro = false
   const out: ((Line & { at: number }) | null)[] = []
@@ -339,6 +341,7 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
       // Without a method heading, a blank line ends an Ingredients block.
       else if (!headed && section === 'ingredients') section = 'free'
       if (text) pastIntro = true
+      if (METHOD_HEADING.test(text)) methodSeen = true
       out.push(null)
       continue
     }
@@ -351,8 +354,9 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     const isTitle = i === titleAt
     if (isMetadata(line.content) || (isTitle && (named || !line.instruction))) continue
     if (i < introEnds && !holdsVerb(line.content)) continue
-    // That block also ends at the first line that can't be a row.
-    if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
+    // That block also ends at the first line that can't be a row. With a method heading it ends only
+    // below one, at a line that opens the method ("How to make the frosting" is no heading).
+    if (section === 'ingredients' && !line.mayBeRow && (!headed || (methodSeen && line.startsMethod))) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
     out.push(kept ? { ...line, at: i } : null)
     // Any instruction makes a method. Only an opening verb, "Step N" or a time word past the intro
