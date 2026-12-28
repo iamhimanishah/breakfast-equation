@@ -42,12 +42,6 @@ describe('round 3 cases', () => {
     },
   )
 
-  it('a recipe with an unheaded first part keeps its steps above "Method for the syrup"', () => {
-    const { rows, steps } = read(lines('Pancakes', 'Ingredients', '2 eggs', '', 'Whisk and fry.', 'Ingredients for the syrup', '1 cup sugar', 'Method for the syrup', 'Boil it.'))
-    expect(rows).toEqual(['2 eggs', '1 cup sugar'])
-    expect(steps).toContain('Whisk and fry')
-    expect(steps).toContain('Boil it')
-  })
 
   it.each([
     [['In a large bowl, beat the eggs with the milk.', 'Then fold in the flour.', 'Once a pan is hot, fry ladlefuls until golden.', ''], 'How to make it vegan', 'Use oat milk and flax eggs.'],
@@ -81,54 +75,7 @@ describe('round 3 cases', () => {
     }
   })
 
-  it.each([
-    [
-      ['Carrot cake', 'Ingredients', '250g flour', '200g sugar', '3 eggs', 'Method', '1. Mix the dry ingredients.', '2. Beat in the eggs.', '3. Bake at 180C for 40 minutes.', '',
-        'Ingredients for the frosting', '200g cream cheese', '100g icing sugar', '', 'How to make the frosting', '1. Beat the butter and cream cheese.', '2. Sift in the sugar and beat until smooth.'],
-      ['250 g flour', '200 g sugar', '3 eggs', '200 g cream cheese', '100 g icing sugar'],
-      ['Mix the dry ingredients', 'Beat in the eggs', 'Bake at 180C for 40 minutes', 'Beat the butter and cream cheese', 'Sift in the sugar and beat until smooth'],
-    ],
-    [
-      ['Cake', 'Ingredients', '200g flour', '2 eggs', 'Method', 'Mix and bake for 30 minutes.', 'Ingredients for the syrup', '100g sugar', '100ml water', 'Method for the syrup', 'Boil the sugar with the water.'],
-      ['200 g flour', '2 eggs', '100 g sugar', '100 ml water'],
-      ['Mix and bake for 30 minutes', 'Boil the sugar with the water'],
-    ],
-    [
-      ['Rice', '[10:32, 25/12/2026] Mum: Ingredients', '1 cup rice', '[10:32, 25/12/2026] Mum: Method', 'Boil the rice.', '[10:33, 25/12/2026] Mum: Ingredients for the tadka', '1 tbsp ghee',
-        '[10:33, 25/12/2026] Mum: How to make the tadka', '[10:34, 25/12/2026] Mum: Heat the ghee, add jeera and pour over the rice.'],
-      ['1 cup rice', '1 tbsp ghee'],
-      ['Boil the rice', 'Heat the ghee, add jeera and pour over the rice'],
-    ],
-  ])('the second part keeps its steps below a part method line when the first part has a Method heading: %j', (paste, rows, steps) => {
-    const read2 = read(lines(...paste))
-    expect(read2.rows).toEqual(rows)
-    expect(read2.steps).toEqual(steps)
-  })
 
-  it.each([
-    [
-      ['Carrot cake', 'Ingredients', '250g flour', '3 eggs', 'Method', '1. Mix the dry ingredients.', '2. Bake at 180C for 40 minutes.', '',
-        'Ingredients for the salad', 'Roast peppers from a jar, 100g', '100g feta', '1 tbsp olive oil', '', 'How to make the salad', 'Toss everything together.'],
-      ['Toss everything together'],
-    ],
-    [
-      ['Carrot cake', '*Ingredients*', '• 250g flour', '*Method*', '👉 Mix and bake for 40 minutes', '*Ingredients for the frosting*', '• 200g cream cheese', '• Warm milk, 2 tbsp',
-        '• 100g icing sugar', '*How to make the frosting*', '👉 Beat until smooth.'],
-      ['Beat until smooth'],
-    ],
-    [
-      ['Rice', '[10:32, 25/12/2026] Mum: Ingredients', '1 cup rice', '[10:32, 25/12/2026] Mum: Method', 'Boil the rice.', '[10:33, 25/12/2026] Mum: Ingredients for the tadka', '1 tbsp ghee',
-        'Roast cumin powder - 1 tsp', 'Garnish: fresh coriander', '2 red chillies', '[10:33, 25/12/2026] Mum: How to make the tadka', 'Heat the ghee and pour over the rice.'],
-      ['Heat the ghee and pour over the rice'],
-    ],
-    [['Pancakes', 'Method', 'Whisk everything and fry.', 'Ingredients', '2 eggs', 'Warm milk, 1 cup', 'Spray oil', '1 cup flour'], []],
-  ])('a second-list ingredient that opens with a cooking word stays a row: %j', (paste, laterSteps) => {
-    const { rows, steps } = read(lines(...paste))
-    const listed = paste.filter((l, i) => i > paste.findLastIndex((x) => /Ingredients/.test(x)) && !/How to make|^👉|\.$/u.test(l) && l)
-    expect(rows.length).toBeGreaterThanOrEqual(listed.length)
-    for (const row of listed) expect(steps.join(' / ')).not.toContain(row.replace(/^• /, ''))
-    for (const step of laterSteps) expect(steps).toContain(step)
-  })
 
   it('a sentence in the first list ends no list above the Method heading', () => {
     expect(read(lines('Pancakes', 'Ingredients', '2 eggs', 'Season to taste.', '1 cup milk', 'Method', 'Whisk and fry.'))).toMatchObject({
@@ -136,9 +83,27 @@ describe('round 3 cases', () => {
     })
   })
 
-  it('a sentence in the second list that opens with no verb ends no list', () => {
-    const { rows } = read(lines('Cake', 'Ingredients', '200g flour', 'Method', 'Mix and bake.', 'Ingredients for the salad', 'Fresh basil, torn.', '100g feta', 'Method for the salad', 'Toss it all.'))
-    expect(rows).toEqual(['200 g flour', 'Fresh basil, torn', '100 g feta'])
+
+  // A recipe in two parts is read as before this change: the first list gives the rows, and every
+  // step of both parts stays a step. The second list is left to the sender (HIM-231).
+  it.each([
+    [['Pancakes', 'Ingredients', '2 eggs', '', 'Whisk and fry.', 'Ingredients for the syrup', '1 cup sugar', 'Method for the syrup', 'Boil it.'], ['2 eggs'], ['Whisk and fry', 'Boil it']],
+    [['Carrot cake', 'Ingredients', '250g flour', '3 eggs', 'Method', '1. Mix the dry ingredients.', '2. Bake at 180C for 40 minutes.', '', 'Ingredients for the frosting', '200g cream cheese',
+      'Roast peppers from a jar, 100g', '', 'How to make the frosting', '1. Beat the butter and cream cheese.', '2. Sift in the sugar and beat until smooth.'],
+      ['250 g flour', '3 eggs'], ['Mix the dry ingredients', 'Bake at 180C for 40 minutes', 'Beat the butter and cream cheese', 'Sift in the sugar and beat until smooth']],
+    [['Carrot cake', 'Ingredients', '250g flour', 'Method', 'Mix and bake.', 'Ingredients for the frosting', '200g cream cheese', 'How to make the frosting', 'Whisk everything together', 'Spread over the cake'],
+      ['250 g flour'], ['Mix and bake', 'Whisk everything together', 'Spread over the cake']],
+    [['Rice', '[10:32, 25/12/2026] Mum: Ingredients', '1 cup rice', '[10:32, 25/12/2026] Mum: Method', 'Boil the rice.', '[10:33, 25/12/2026] Mum: Ingredients for the tadka', '1 tbsp ghee',
+      '[10:33, 25/12/2026] Mum: How to make the tadka', 'Heat ghee, add jeera'], ['1 cup rice'], ['Boil the rice', 'Heat ghee, add jeera']],
+    [['Carrot cake', '*Ingredients*', '• 250g flour', '*Method*', '👉 Mix and bake for 40 minutes', '*Ingredients for the frosting*', '• 200g cream cheese', '• Warm milk, 2 tbsp',
+      '*How to make the frosting*', '👉 Beat everything together'], ['250 g flour'], ['Mix and bake for 40 minutes', 'Beat everything together']],
+    [['Cake', 'Ingredients for the cake', '2 eggs', 'Method for the cake', 'Whisk and bake.', 'Ingredients for the frosting', '1 cup butter', 'How to make the frosting', 'Beat it.'],
+      ['2 eggs'], ['Whisk and bake', 'Beat it']],
+    [['Cake', 'Ingredients', '2 eggs', 'Method', 'Whisk and bake.', 'Ingredients', '1 cup butter', 'Method', 'Beat it.'], ['2 eggs'], ['Whisk and bake', 'Beat it']],
+  ])('a recipe in two parts keeps every step and takes rows from the first list: %j', (paste, rows, steps) => {
+    const read2 = read(lines(...paste))
+    expect(read2.rows).toEqual(rows)
+    for (const step of steps) expect(read2.steps).toContain(step)
   })
 
   it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
@@ -183,12 +148,6 @@ describe('a heading', () => {
     expect(read(paste({ steps: ['Mash the banana.', step] })).steps).toEqual(['Mash the banana', step.replace(/\.$/, '')])
   })
 
-  it('may name a part of the dish', () => {
-    const text = lines('Cake', 'Ingredients for the cake', '2 eggs', 'Method for the cake', 'Whisk and bake.', 'Ingredients for the frosting', '1 cup butter', 'How to make the frosting', 'Beat it.')
-    for (const t of [text, text.replace(/ for the \w+/g, '').replace(/How to make.*/, 'Method')]) {
-      expect(read(t)).toEqual({ title: 'Cake', rows: ['2 eggs', '1 cup butter'], steps: ['Whisk and bake', 'Beat it'] })
-    }
-  })
 
   it.each(['Method for perfect rice', 'How to make perfect rice', 'Directions for rice'])('is none on top: %j', (title) => {
     const rest = ['1 cup rice', '2 cups water', '', 'Boil it.']

@@ -324,8 +324,6 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
   let section: 'intro' | 'ingredients' | 'free' | 'method' | 'notes' = headed ? 'intro' : 'free'
   let stepAbove = false
   let hasMethod = headed
-  // A Method heading has been passed, so in a recipe in two parts a later opening verb is a step.
-  let methodSeen = false
   // A row or a heading has been seen, so the intro is over.
   let pastIntro = false
   const out: ((Line & { at: number }) | null)[] = []
@@ -341,7 +339,6 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
       // Without a method heading, a blank line ends an Ingredients block.
       else if (!headed && section === 'ingredients') section = 'free'
       if (text) pastIntro = true
-      if (METHOD_HEADING.test(text)) methodSeen = true
       out.push(null)
       continue
     }
@@ -354,11 +351,8 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     const isTitle = i === titleAt
     if (isMetadata(line.content) || (isTitle && (named || !line.instruction))) continue
     if (i < introEnds && !holdsVerb(line.content)) continue
-    // That block also ends at the first line that can't be a row. With a method heading it ends only
-    // below one, at a line that opens the method and reads as a step: "Beat until smooth." or
-    // "Toss the salad", but not "Roast peppers from a jar, 100g" ("How to make the frosting" is no heading).
-    const readsAsStep = () => hasSentence(line.content) || AFTER_VERB.has(line.content.split(/\s+/)[1]?.toLowerCase() ?? '')
-    if (section === 'ingredients' && !line.mayBeRow && (!headed || (methodSeen && line.startsMethod && readsAsStep()))) section = 'free'
+    // That block also ends at the first line that can't be a row.
+    if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
     out.push(kept ? { ...line, at: i } : null)
     // Any instruction makes a method. Only an opening verb, "Step N" or a time word past the intro
@@ -419,11 +413,8 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
     for (let j = i + by; j >= 0 && j < lines.length; j += by) if (lines[j].trim()) return nutrientAt.has(j)
     return false
   }
-  const lastListAt = lines.findLastIndex((l) => INGREDIENTS_HEADING.test(l))
   const rows = lines.map((l, i) => {
-    // parse.ts stops at a method heading, but a recipe in two parts has another list below it.
-    if (METHOD_HEADING.test(l) && i < lastListAt) return ''
-    // Nor at a Notes heading above the list ("Macros per serving").
+    // parse.ts stops at a Notes heading, which is wrong above the list ("Macros per serving").
     if (NOTES_HEADING.test(l) && i < headingAt) return ''
     if (isHeading(l)) inList = INGREDIENTS_HEADING.test(l)
     else if (used.has(i) || STEP_LABEL.test(l)) inList = false

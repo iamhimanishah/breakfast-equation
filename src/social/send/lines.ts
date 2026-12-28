@@ -21,9 +21,9 @@ const OTHER_HEADINGS: [RegExp, string][] = [
   [/^(?:macros|nutrition)\s+per\s+serving$/i, 'Notes'],
 ]
 
-// A heading only above the method. Below it, "What you need:" may start a list of tools.
+// "What you need:". Below the method it may start a list of tools.
 const NEEDED = /^(?:(?:here['\u2019]?s\s+)?what\s+)?you(?:['\u2019]?ll|\s+will)?\s+need$/i
-// "Method for the syrup" names a part. It is never a heading, so nothing above it is lost, and never a row.
+// "Method for the syrup" names a part. It is never a heading and never a row.
 const METHOD_FOR = /^(?:how\s+to\s+(?:make|cook|prepare)|(?:method|directions|instructions|steps|preparation)\s+for)\s[^:]{1,40}$/i
 
 // An emoji with its skin tones and joiners, or a flag. ©, ® and ™ are text.
@@ -108,8 +108,11 @@ function plainHeading(line: string, above: string[]): string | undefined {
   if (line.length > 150) return undefined
   const bare = line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
   if (isHeading(bare)) return bare
-  if (NEEDED.test(bare) && !above.includes('Method')) return 'Ingredients'
-  return OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
+  const word = NEEDED.test(bare) ? 'Ingredients' : OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
+  // Another word for Ingredients opens only the first list, above the method. A recipe in two parts is
+  // read as before: its second list ("Ingredients for the frosting") stays text, so no step below it is lost.
+  if (word === 'Ingredients' && (above.includes('Ingredients') || above.includes('Method'))) return undefined
+  return word
 }
 
 /** The line without its sentences on the post itself. A brand's "@" and a food's "#" only lose the sign. */
