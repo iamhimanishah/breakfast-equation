@@ -134,6 +134,32 @@ describe('round 3 cases', () => {
     expect(read(lines(...paste)).steps).toEqual(steps)
   })
 
+  it.each([
+    [['Carrot cake', '200g flour', '150g sugar', '2 carrots, grated', '', 'How to make it:', 'Preheat oven to 180C.', 'In goes the carrot.', 'Bake 40 minutes.', '',
+      'Ingredients for the frosting:', '200g cream cheese', '50g butter', '', 'Method for the frosting:', 'Beat the butter and cream cheese.'],
+      ['Preheat oven to 180C', 'In goes the carrot', 'Bake 40 minutes', 'Beat the butter and cream cheese']],
+    [['🥕 Carrot cake 🥕', '🌾 200g flour', '🥕 2 carrots, grated', '', '👩\u200d🍳 Here\u2019s how:', '1️⃣ Preheat oven to 180C', '2️⃣ In goes the carrot', '3️⃣ Into the oven for 40 minutes', '',
+      '🧁 Ingredients for the frosting:', '200g cream cheese', 'How to make the frosting:', 'Beat the butter and cream cheese.'],
+      ['Preheat oven to 180C', 'In goes the carrot', 'Into the oven for 40 minutes', 'Beat the butter and cream cheese']],
+  ])('a "how to make it" heading between the rows and the steps stays a heading: %j', (paste, steps) => {
+    const read2 = read(lines(...paste))
+    for (const step of steps) expect(read2.steps).toContain(step)
+    expect(read2.rows).not.toContain('200 g cream cheese')
+  })
+
+  it('a tool list below "Here\'s how:" gives no rows', () => {
+    const { rows, steps } = read(lines('Smoothie', '1 banana', '200ml milk', '', "Here's how:", 'Blend until smooth.', '', 'What you need', '1 blender', '2 glasses'))
+    expect(rows).toEqual(['1 banana', '200 ml milk'])
+    expect(steps).toContain('Blend until smooth')
+  })
+
+  it('"How to make it:" below an Ingredients heading stays a heading', () => {
+    // A list with no amounts, so only the heading above tells the rows apart.
+    const { steps } = read(lines('Carrot cake', 'Ingredients', 'Flour', 'Sugar', '', 'How to make it:', 'Mix and bake.', '', 'Ingredients for the frosting:', 'Cream cheese', 'Beat it.'))
+    expect(steps).toContain('Mix and bake')
+    expect(steps.join(' / ')).not.toContain('How to make it')
+  })
+
   it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
     expect(read(lines('Chicken bowl', 'Ingredients', '200g chicken', '1 cup rice', '', calories, 'Protein: 45g', '', 'Method', 'Cook it all.')).rows).toEqual(['200 g chicken', '1 cup rice'])
   })

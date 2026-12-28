@@ -102,7 +102,6 @@ const unmarked = (raw: string) =>
 /** Whether the line names the method for a part ("Method for the syrup"). */
 export const namesAMethod = (line: string) => METHOD_FOR.test(line.replace(/[^\p{L}\p{N}]+$/u, ''))
 
-/** A heading that has something around it, or another word for one, as the plain word. */
 /** The line without the signs, emojis and "(note)" around its words. */
 const bareOf = (line: string) =>
   line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
@@ -113,6 +112,7 @@ const opensAList = (line: string) => {
   return INGREDIENTS_HEADING.test(line) || INGREDIENTS_HEADING.test(bare) || NEEDED.test(bare) || OTHER_HEADINGS.some(([re, word]) => word === 'Ingredients' && re.test(bare))
 }
 
+/** A heading that has something around it, or another word for one, as the plain word. */
 function plainHeading(line: string, above: string[], listBelow: boolean): string | undefined {
   // Too long for a heading.
   if (line.length > 150) return undefined
@@ -148,16 +148,19 @@ export function linesOf(text: string): string[] {
   const above: string[] = []
   const plain = text.trim().split('\n').map(unmarked)
   const lastList = plain.findLastIndex(opensAList)
-  // Whether the next line that isn't blank opens with an amount, as a row does: "🥣 50g oats", not
-  // "1. Mix the oats", "1️⃣ Mix" or "5 minutes to mix".
-  const rowNext = (i: number) => {
-    const next = plain.slice(i + 1).find((l) => l.trim())?.replace(/^[^\p{L}\p{N}]+/u, '') ?? ''
-    return /^[\d½¼¾⅓⅔⅛]/.test(next) && !NUMBERED.test(next) && !/^\d\uFE0F?\u20E3/.test(next) && !/\b(?:secs?|seconds?|mins?|minutes?|hrs?|hours?)\b/i.test(next)
+  // Whether a line opens with an amount, as a row does: "🥣 50g oats", not "1. Mix the oats", "1️⃣ Mix"
+  // or "5 minutes to mix".
+  const amountLed = (l: string) => {
+    const bare = l.replace(/^[^\p{L}\p{N}]+/u, '')
+    return /^[\d½¼¾⅓⅔⅛]/.test(bare) && !NUMBERED.test(bare) && !/^\d\uFE0F?\u20E3/.test(bare) && !/\b(?:secs?|seconds?|mins?|minutes?|hrs?|hours?)\b/i.test(bare)
   }
+  // A lead-in ("Here's how to make it") comes before any row, and a list or a row follows it. From the
+  // second line, so a title such as "3-ingredient pancakes" counts as no row.
+  const leadIn = (i: number) => (i < lastList || amountLed(plain.slice(i + 1).find((l) => l.trim()) ?? '')) && !plain.slice(1, i).some(amountLed)
   return plain.map((_, i, all) => {
     const line = plain[i]
     if (LONE_SIGN.test(line)) return '-'
-    const heading = isHeading(line) ? line : plainHeading(line, above, i < lastList || rowNext(i))
+    const heading = isHeading(line) ? line : plainHeading(line, above, leadIn(i))
     if (heading) {
       above.push(METHOD_HEADING.test(heading) ? 'Method' : INGREDIENTS_HEADING.test(heading) ? 'Ingredients' : 'Notes')
       return heading
