@@ -49,6 +49,31 @@ describe('round 3 cases', () => {
     expect(steps).toContain('Boil it')
   })
 
+  it.each([
+    [['In a large bowl, beat the eggs with the milk.', 'Then fold in the flour.', 'Once a pan is hot, fry ladlefuls until golden.', ''], 'How to make it vegan', 'Use oat milk and flax eggs.'],
+    [['1. In a bowl, whisk the eggs and milk.', '2. In a hot pan, cook until golden.'], 'How to make ahead', 'Freeze them in a bag.'],
+    [['Pressure cook the dal for 3 whistles.', 'Temper cumin in hot ghee and mix in.'], 'How to make it in an Instant Pot', 'Cook on high for 10 minutes.'],
+  ])('a late part heading keeps a method whose steps open with other words: %j', (method, late, after) => {
+    const { rows, steps } = read(lines('Pancakes', '*Ingredients*', '• 2 eggs', '• 1 cup milk', '', ...method, late, after))
+    expect(rows).toEqual(['2 eggs', '1 cup milk'])
+    expect(steps.length).toBeGreaterThanOrEqual(method.filter(Boolean).length + 1)
+    for (const step of method.filter(Boolean)) expect(steps.join(' / ')).toContain(step.replace(/^(?:👉 |\d\. )/u, '').replace(/\.$/, ''))
+  })
+
+  // Bulleted steps under the list with no Method heading read as rows, as on main (HIM-228). The heading adds nothing to that.
+  it('a late part heading changes nothing above it', () => {
+    const above = ['Pancakes', '*Ingredients*', '• 2 eggs', '• 1 cup milk', '', '👉 In a bowl, whisk eggs and milk', '👉 Once smooth, cook on a hot pan']
+    const without = read(lines(...above))
+    const withIt = read(lines(...above, '*How to make them vegan*', '👉 Swap in oat milk'))
+    expect(withIt.rows.slice(0, without.rows.length)).toEqual(without.rows)
+    // With no steps found, both fall back to one step holding the whole paste.
+    expect(withIt.steps).toHaveLength(without.steps.length)
+  })
+
+  it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
+    expect(read(lines('Chicken bowl', 'Ingredients', '200g chicken', '1 cup rice', '', calories, 'Protein: 45g', '', 'Method', 'Cook it all.')).rows).toEqual(['200 g chicken', '1 cup rice'])
+  })
+
   it('a block of macros under the list is no ingredients', () => {
     expect(read(paste({ rows: [...ROWS, 'Protein: 45g', 'Carbs: 60g', 'Fat: 12g'] }))).toEqual(PLAIN)
     expect(read(paste({ rows: [...ROWS, 'Protein: 45g, Carbs: 60g'] }))).toEqual(PLAIN)

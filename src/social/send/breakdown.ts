@@ -76,8 +76,6 @@ export const EXAMPLE = {
   ] satisfies DraftStep[] as DraftStep[],
 }
 
-// A line opening with one of these is an instruction. Separate from the action keywords, which
-// include food words. "meanwhile" is no verb, but it opens a method line all the same.
 // List markers: "1." "2)" "3:" (also right before a letter, "1.Boil"), "4 - " (but "1 - 2 cups" is
 // a range), "Step 5" alone or with any of those, or a bullet: - * • · or an en or em dash.
 // "1.5 cups" is not a marker.
@@ -118,6 +116,8 @@ const METADATA =
 // "Protein: 28g", alone or with more of them after it. "Protein: 200 g tofu" is an ingredient.
 const NUTRIENT = '(?:protein|(?:net )?carbs|carbohydrates|fats?|fib(?:er|re))\\s*:'
 const NUTRIENTS = new RegExp(`^${NUTRIENT}\\s*\\d[\\d.]*\\s*(?:g|grams?)?\\.?\\s*(?:$|[|/·•]|per\\b|[,;]?\\s*${NUTRIENT})`, 'i')
+// "Calories: 520" or "520 kcal": never an ingredient, but next to "Protein: 45g" it makes that a macro too.
+const CALORIES = /^(?:calories\s*:?\s*\d|\d+\s*(?:kcal|calories)\b)/i
 // One nutrient alone on its line, with no other below or above it: under Ingredients, "Fat: 20 g" is lard.
 const NUTRIENT_ALONE = new RegExp(`^${NUTRIENT}\\s*\\d[\\d.]*\\s*(?:g|grams?)?\\.?\\s*$`, 'i')
 
@@ -397,7 +397,7 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
   const headingAt = lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
   // In a list under such a heading an amount may come last. The first step or another heading ends it.
   let inList = false
-  const nutrientAt = new Set(lines.flatMap((l, i) => (NUTRIENTS.test(readLine(l, false).content) ? [i] : [])))
+  const nutrientAt = new Set(lines.flatMap((l, i) => (NUTRIENTS.test(readLine(l, false).content) || CALORIES.test(readLine(l, false).content) ? [i] : [])))
   // Whether the next line that isn't blank, above or below, is a nutrient too.
   const nextToNutrient = (i: number, by: number): boolean => {
     for (let j = i + by; j >= 0 && j < lines.length; j += by) if (lines[j].trim()) return nutrientAt.has(j)
@@ -410,7 +410,7 @@ export function ingredientLines(text: string, title?: string): ParsedLine[] {
     // Nor at a Notes heading above the list ("Macros per serving").
     if (NOTES_HEADING.test(l) && i < headingAt) return ''
     if (isHeading(l)) inList = INGREDIENTS_HEADING.test(l)
-    else if (used.has(i) || STEP_LABEL.test(l) || namesAMethod(l)) inList = false
+    else if (used.has(i) || STEP_LABEL.test(l)) inList = false
     if (!inList) return l
     const { content } = readLine(l, false)
     if (nutrientAt.has(i)) return NUTRIENT_ALONE.test(content) && !nextToNutrient(i, -1) && !nextToNutrient(i, 1) ? amountFirst(l) : l
