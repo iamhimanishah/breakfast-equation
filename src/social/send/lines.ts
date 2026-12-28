@@ -21,27 +21,9 @@ const OTHER_HEADINGS: [RegExp, string][] = [
   [/^(?:macros|nutrition)\s+per\s+serving$/i, 'Notes'],
 ]
 
-// A line opening with one of these is an instruction. Separate from the action keywords, which
-// include food words. "meanwhile" is no verb, but it opens a method line all the same.
-export const COOKING_VERBS = new Set(
-  ('add assemble bake beat blend boil brush chill chop combine cook cool cover crack cut dice drain drizzle flip ' +
-    'fold fry garnish grate grill halve heat knead layer leave let mash melt microwave mix peel place poach pour ' +
-    'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
-    'sprinkle squeeze steam stir toast top toss transfer wash warm whisk ' +
-    'bring discard divide dust fill finish grease line marinate meanwhile press reduce refrigerate return sear ' +
-    'shake sift spray strain sweeten thicken turn wrap cream').split(' '),
-)
-// Whether a line opens with a cooking verb, after any number or sign: "1. Whisk the eggs".
-const opensWithVerb = (line: string) => COOKING_VERBS.has(/^[^\p{L}]*(\p{L}+)/u.exec(line)?.[1].toLowerCase() ?? '')
-// Whether a line reads as an ingredient: it opens with an amount ("2 eggs"), or it is a few words that
-// are no sentence ("Salt"). Anything else ("In a bowl, whisk the eggs.") counts as a step.
-const looksListed = (line: string) =>
-  (/^[\d½¼¾⅓⅔⅛]/.test(line) && !NUMBERED.test(line)) || (!/[.!?,;]/.test(line) && line.split(/\s+/).length <= 4 && !opensWithVerb(line))
-
-// These read as headings only in some places: the first above the method, the second below an Ingredients heading,
-// not in the notes, and, with no Method heading above, only while every line below the first list reads as an
-// ingredient. Otherwise "How to make it vegan" at the end would take the steps above it.
+// A heading only above the method. Below it, "What you need:" may start a list of tools.
 const NEEDED = /^(?:(?:here['\u2019]?s\s+)?what\s+)?you(?:['\u2019]?ll|\s+will)?\s+need$/i
+// "Method for the syrup" names a part. It is never a heading, so nothing above it is lost, and never a row.
 const METHOD_FOR = /^(?:how\s+to\s+(?:make|cook|prepare)|(?:method|directions|instructions|steps|preparation)\s+for)\s[^:]{1,40}$/i
 
 // An emoji with its skin tones and joiners, or a flag. ©, ® and ™ are text.
@@ -117,18 +99,16 @@ const unmarked = (raw: string) =>
     .replace(MARKDOWN_HEADING, '')
     .replace(MARKED, '$2')
 
-/** Whether the line names the method for a part ("Method for the syrup"), heading or not. */
+/** Whether the line names the method for a part ("Method for the syrup"). */
 export const namesAMethod = (line: string) => METHOD_FOR.test(line.replace(/[^\p{L}\p{N}]+$/u, ''))
 
 /** A heading that has something around it, or another word for one, as the plain word. */
-function plainHeading(line: string, above: string[], stepAbove: boolean): string | undefined {
+function plainHeading(line: string, above: string[]): string | undefined {
   // Too long for a heading.
   if (line.length > 150) return undefined
   const bare = line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
   if (isHeading(bare)) return bare
   if (NEEDED.test(bare) && !above.includes('Method')) return 'Ingredients'
-  const methodMayStart = above.includes('Method') || !stepAbove
-  if (METHOD_FOR.test(bare) && above.includes('Ingredients') && above.at(-1) !== 'Notes' && methodMayStart) return 'Method'
   return OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
 }
 
@@ -148,12 +128,10 @@ function withoutPostTalk(line: string): string {
 /** One line for each line of the paste, in the same places. */
 export function linesOf(text: string): string[] {
   const above: string[] = []
-  // Whether a line below the first list reads as a step.
-  let stepAbove = false
   return text.trim().split('\n').map((raw, i, all) => {
     const line = unmarked(raw)
     if (LONE_SIGN.test(line)) return '-'
-    const heading = isHeading(line) ? line : plainHeading(line, above, stepAbove)
+    const heading = isHeading(line) ? line : plainHeading(line, above)
     if (heading) {
       above.push(METHOD_HEADING.test(heading) ? 'Method' : INGREDIENTS_HEADING.test(heading) ? 'Ingredients' : 'Notes')
       return heading
@@ -165,7 +143,6 @@ export function linesOf(text: string): string[] {
     ).replace(/^\.(?=\d)/, '0.')
     // An emoji in front of the first line belongs to the title. A sign alone on the line above belongs here.
     const listed = (i === 0 ? withoutEmojis(lead) : lead) !== '' || (i > 0 && LONE_SIGN.test(all[i - 1].trim()))
-    if (rest && above.includes('Ingredients') && !looksListed(rest)) stepAbove = true
     if (!listed || !rest || NUMBERED.test(rest)) return rest
     return (PLAIN_LEAD.test(lead) ? lead : '- ') + rest
   })

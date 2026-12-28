@@ -70,6 +70,17 @@ describe('round 3 cases', () => {
     expect(withIt.steps).toHaveLength(without.steps.length)
   })
 
+  it.each([
+    ['Pancakes', '2 eggs', '1 cup flour', 'Whisk the eggs. Fry.', 'Ingredients for the syrup', '1 cup sugar', 'Method for the syrup', 'Boil the sugar.'],
+    ['Chicken tikka', '500 g chicken', '1 cup yogurt', 'Mix the yogurt and spices.', 'Marinate the chicken for 2 hours.', 'Grill until charred.', 'Ingredients for the sauce', '2 tomatoes', 'Method for the sauce', 'Simmer the tomatoes.'],
+    ['Pancakes', 'Preheat the oven to 180C.', 'Ingredients', '2 eggs', 'How to make the pancakes', 'Whisk and bake.'],
+  ])('a part method line loses no step above it: %j', (...paste) => {
+    const steps = read(lines(...paste)).steps.join(' / ')
+    for (const step of paste.filter((l) => /^(?:Whisk|Fry|Mix|Marinate|Grill|Simmer|Boil|Preheat)/.test(l))) {
+      for (const sentence of step.split(/(?<=\.) /)) expect(steps).toContain(sentence.replace(/\.$/, ''))
+    }
+  })
+
   it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
     expect(read(lines('Chicken bowl', 'Ingredients', '200g chicken', '1 cup rice', '', calories, 'Protein: 45g', '', 'Method', 'Cook it all.')).rows).toEqual(['200 g chicken', '1 cup rice'])
   })
