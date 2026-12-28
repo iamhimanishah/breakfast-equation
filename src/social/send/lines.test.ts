@@ -105,6 +105,42 @@ describe('round 3 cases', () => {
     expect(read2.steps).toEqual(steps)
   })
 
+  it.each([
+    [
+      ['Carrot cake', 'Ingredients', '250g flour', '3 eggs', 'Method', '1. Mix the dry ingredients.', '2. Bake at 180C for 40 minutes.', '',
+        'Ingredients for the salad', 'Roast peppers from a jar, 100g', '100g feta', '1 tbsp olive oil', '', 'How to make the salad', 'Toss everything together.'],
+      ['Toss everything together'],
+    ],
+    [
+      ['Carrot cake', '*Ingredients*', '• 250g flour', '*Method*', '👉 Mix and bake for 40 minutes', '*Ingredients for the frosting*', '• 200g cream cheese', '• Warm milk, 2 tbsp',
+        '• 100g icing sugar', '*How to make the frosting*', '👉 Beat until smooth.'],
+      ['Beat until smooth'],
+    ],
+    [
+      ['Rice', '[10:32, 25/12/2026] Mum: Ingredients', '1 cup rice', '[10:32, 25/12/2026] Mum: Method', 'Boil the rice.', '[10:33, 25/12/2026] Mum: Ingredients for the tadka', '1 tbsp ghee',
+        'Roast cumin powder - 1 tsp', 'Garnish: fresh coriander', '2 red chillies', '[10:33, 25/12/2026] Mum: How to make the tadka', 'Heat the ghee and pour over the rice.'],
+      ['Heat the ghee and pour over the rice'],
+    ],
+    [['Pancakes', 'Method', 'Whisk everything and fry.', 'Ingredients', '2 eggs', 'Warm milk, 1 cup', 'Spray oil', '1 cup flour'], []],
+  ])('a second-list ingredient that opens with a cooking word stays a row: %j', (paste, laterSteps) => {
+    const { rows, steps } = read(lines(...paste))
+    const listed = paste.filter((l, i) => i > paste.findLastIndex((x) => /Ingredients/.test(x)) && !/How to make|^👉|\.$/u.test(l) && l)
+    expect(rows.length).toBeGreaterThanOrEqual(listed.length)
+    for (const row of listed) expect(steps.join(' / ')).not.toContain(row.replace(/^• /, ''))
+    for (const step of laterSteps) expect(steps).toContain(step)
+  })
+
+  it('a sentence in the first list ends no list above the Method heading', () => {
+    expect(read(lines('Pancakes', 'Ingredients', '2 eggs', 'Season to taste.', '1 cup milk', 'Method', 'Whisk and fry.'))).toMatchObject({
+      rows: ['2 eggs', 'Season', '1 cup milk'], steps: ['Whisk and fry'],
+    })
+  })
+
+  it('a sentence in the second list that opens with no verb ends no list', () => {
+    const { rows } = read(lines('Cake', 'Ingredients', '200g flour', 'Method', 'Mix and bake.', 'Ingredients for the salad', 'Fresh basil, torn.', '100g feta', 'Method for the salad', 'Toss it all.'))
+    expect(rows).toEqual(['200 g flour', 'Fresh basil, torn', '100 g feta'])
+  })
+
   it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
     expect(read(lines('Chicken bowl', 'Ingredients', '200g chicken', '1 cup rice', '', calories, 'Protein: 45g', '', 'Method', 'Cook it all.')).rows).toEqual(['200 g chicken', '1 cup rice'])
   })

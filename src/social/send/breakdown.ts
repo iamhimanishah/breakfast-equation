@@ -355,8 +355,10 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     if (isMetadata(line.content) || (isTitle && (named || !line.instruction))) continue
     if (i < introEnds && !holdsVerb(line.content)) continue
     // That block also ends at the first line that can't be a row. With a method heading it ends only
-    // below one, at a line that opens the method ("How to make the frosting" is no heading).
-    if (section === 'ingredients' && !line.mayBeRow && (!headed || (methodSeen && line.startsMethod))) section = 'free'
+    // below one, at a line that opens the method and reads as a step: "Beat until smooth." or
+    // "Toss the salad", but not "Roast peppers from a jar, 100g" ("How to make the frosting" is no heading).
+    const readsAsStep = () => hasSentence(line.content) || AFTER_VERB.has(line.content.split(/\s+/)[1]?.toLowerCase() ?? '')
+    if (section === 'ingredients' && !line.mayBeRow && (!headed || (methodSeen && line.startsMethod && readsAsStep()))) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
     out.push(kept ? { ...line, at: i } : null)
     // Any instruction makes a method. Only an opening verb, "Step N" or a time word past the intro
