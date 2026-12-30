@@ -130,8 +130,9 @@ describe('round 3 cases', () => {
   it.each([
     [['Oats', "Here's how:", '1. Mix the oats and milk.', '2. Chill overnight.'], ['Mix the oats and milk', 'Chill overnight']],
     [['Oats', 'How to make it:', '5 minutes to mix, then chill.'], ['5 minutes to mix, then chill']],
-  ])('a "how to make it" line above numbered or timed steps stays a heading: %j', (paste, steps) => {
-    expect(read(lines(...paste)).steps).toEqual(steps)
+  ])('a "how to make it" line above numbered or timed steps keeps every step: %j', (paste, steps) => {
+    // The line itself may show as a step too, as on main.
+    for (const step of steps) expect(read(lines(...paste)).steps).toContain(step)
   })
 
   it.each([
@@ -147,17 +148,21 @@ describe('round 3 cases', () => {
     expect(read2.rows).not.toContain('200 g cream cheese')
   })
 
+  it('a line with no cooking verb below the rows is no intro, above a bare second Ingredients heading too', () => {
+    const { steps } = read(lines('Carrot cake', '200g flour', '2 carrots, grated', '', 'How to make it:', 'Preheat oven to 180C.', 'In goes the carrot.', '', 'Ingredients', '200g cream cheese', 'Beat it.'))
+    expect(steps).toContain('In goes the carrot')
+  })
+
   it('a tool list below "Here\'s how:" gives no rows', () => {
     const { rows, steps } = read(lines('Smoothie', '1 banana', '200ml milk', '', "Here's how:", 'Blend until smooth.', '', 'What you need', '1 blender', '2 glasses'))
     expect(rows).toEqual(['1 banana', '200 ml milk'])
     expect(steps).toContain('Blend until smooth')
   })
 
-  it('"How to make it:" below an Ingredients heading stays a heading', () => {
-    // A list with no amounts, so only the heading above tells the rows apart.
+  it('"How to make it:" below a list with no amounts keeps the steps after it', () => {
     const { steps } = read(lines('Carrot cake', 'Ingredients', 'Flour', 'Sugar', '', 'How to make it:', 'Mix and bake.', '', 'Ingredients for the frosting:', 'Cream cheese', 'Beat it.'))
     expect(steps).toContain('Mix and bake')
-    expect(steps.join(' / ')).not.toContain('How to make it')
+    expect(steps).toContain('Beat it')
   })
 
   it.each(['Calories: 520', '520 kcal'])('a calorie line next to a nutrient line is no ingredient: %j', (calories) => {
@@ -188,11 +193,21 @@ describe('a heading', () => {
   })
 
   it.each([
-    '🥣 Method:', 'DIRECTIONS 👩‍🍳', '*Method*', '**Instructions:**', '~ Steps ~', '# Directions', '👩🏽‍🍳 *How to make it*', 'Method (10 min):',
-    '𝘔𝘦𝘵𝘩𝘰𝘥', 'How to', 'How to make:', 'How to make it:', 'How to make this', 'Procedure', 'Cooking instructions:', 'Preparation method', "Here's how:", 'Here\u2019s how to make it 👇',
+    '🥣 Method:', 'DIRECTIONS 👩‍🍳', '*Method*', '**Instructions:**', '~ Steps ~', '# Directions', 'Method (10 min):',
+    '𝘔𝘦𝘵𝘩𝘰𝘥', 'Procedure', 'Cooking instructions:', 'Preparation method',
   ])('%j opens the steps', (method) => {
     expect(read(paste({ method }))).toEqual(PLAIN)
   })
+
+  // Captions use these as a lead-in above the list as often as a heading, so they stay text, as on main.
+  it.each(['👩🏽‍🍳 *How to make it*', 'How to', 'How to make:', 'How to make it:', 'How to make this', "Here's how:", 'Here\u2019s how to make it 👇'])(
+    '%j in place of the method heading keeps every row and step',
+    (method) => {
+      const { rows, steps } = read(paste({ method }))
+      expect(rows).toEqual(ROWS)
+      expect(steps.slice(-3)).toEqual(PLAIN.steps)
+    },
+  )
 
   it.each(['📝 Notes:', '*Tips*', '💪 Nutrition Facts', 'Macros:', 'Macros (per serving)', '**Nutrition per serving:**'])('%j ends the steps', (heading) => {
     expect(read(paste({ end: ['', heading, 'Best eaten warm.', 'Protein 20 g'] }))).toEqual(PLAIN)
@@ -511,7 +526,7 @@ describe('random marks', () => {
       const marked = lines(
         around(title), ...gap,
         ...(listed ? [heading(['Ingredients', 'INGREDIENTS', 'What you need', 'You will need'])] : []), ...rows.map(line), '',
-        ...(headed ? [heading(['Method', 'Directions', 'How to make it', 'Cooking steps'])] : []),
+        ...(headed ? [heading(['Method', 'Directions', 'Cooking steps'])] : []),
         ...steps.map((s, n) => (numbered ? `${n + 1}\uFE0F\u20E3 ${around(s)}` : line(s))),
         ...(g.chance(0.4) ? ['.', '#breakfast #easy'] : []), ...(g.chance(0.2) ? ['Follow @maya.cooks 💛'] : []),
       )
@@ -605,7 +620,8 @@ Salt to taste
     expect(read(note)).toMatchObject({
       title: 'Shakshuka',
       rows: ['4 eggs', '1 tin tomatoes', '1 onion'],
-      steps: ['Fry the onion', 'Add the tomatoes and simmer for 10 minutes', 'Crack in the eggs', 'Good with bread'],
+      // "How to make it" stays text, so it shows as a first step, as on main.
+      steps: ['How to make it', 'Fry the onion', 'Add the tomatoes and simmer for 10 minutes', 'Crack in the eggs', 'Good with bread'],
     })
   })
 })

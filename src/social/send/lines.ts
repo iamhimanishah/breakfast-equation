@@ -15,7 +15,8 @@ export const isHeading = (line: string) => [METHOD_HEADING, INGREDIENTS_HEADING,
 const OTHER_HEADINGS: [RegExp, string][] = [
   [/^ingredients?(?:\s+list|\s+for\s[^:]{1,40})?$/i, 'Ingredients'],
   [
-    /^(?:(?:cooking|preparation)\s+(?:method|directions|instructions|steps)|procedure|here['\u2019]?s\s+how|(?:here['\u2019]?s\s+)?how\s+to(?:\s+(?:make|cook|prepare)(?:\s+(?:it|this|them))?)?)$/i,
+    // Not "Here's how" or "How to make it": captions use them as a lead-in above the list as often as a heading.
+    /^(?:(?:cooking|preparation)\s+(?:method|directions|instructions|steps)|procedure)$/i,
     'Method',
   ],
   [/^(?:macros|nutrition)\s+per\s+serving$/i, 'Notes'],
@@ -106,14 +107,8 @@ export const namesAMethod = (line: string) => METHOD_FOR.test(line.replace(/[^\p
 const bareOf = (line: string) =>
   line.replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s*\([^()]*\)[^\p{L}\p{N}]*$/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
 
-/** Whether the line opens a list of ingredients, in any of its words. */
-const opensAList = (line: string) => {
-  const bare = bareOf(line)
-  return INGREDIENTS_HEADING.test(line) || INGREDIENTS_HEADING.test(bare) || NEEDED.test(bare) || OTHER_HEADINGS.some(([re, word]) => word === 'Ingredients' && re.test(bare))
-}
-
 /** A heading that has something around it, or another word for one, as the plain word. */
-function plainHeading(line: string, above: string[], listBelow: boolean): string | undefined {
+function plainHeading(line: string, above: string[], rowAbove: boolean): string | undefined {
   // Too long for a heading.
   if (line.length > 150) return undefined
   const bare = bareOf(line)
@@ -123,10 +118,8 @@ function plainHeading(line: string, above: string[], listBelow: boolean): string
   const word = NEEDED.test(bare) ? 'Ingredients' : OTHER_HEADINGS.find(([re]) => re.test(bare))?.[1]
   // Another word for Ingredients opens only the first list, above the method. A recipe in two parts is
   // read as before: its second list ("Ingredients for the frosting") stays text, so no step below it is lost.
-  if (word === 'Ingredients' && (above.includes('Ingredients') || above.includes('Method'))) return undefined
-  // "Here's how to make it" above the first list, with or without its heading, introduces the recipe.
-  // As a heading it would end the list before it starts.
-  if (word === 'Method' && !above.includes('Ingredients') && listBelow) return undefined
+  // Below a row it would be a second list too ("Ingredients for the frosting:" after the cake's rows).
+  if (word === 'Ingredients' && (above.includes('Ingredients') || above.includes('Method') || rowAbove)) return undefined
   return word
 }
 
@@ -147,20 +140,16 @@ function withoutPostTalk(line: string): string {
 export function linesOf(text: string): string[] {
   const above: string[] = []
   const plain = text.trim().split('\n').map(unmarked)
-  const lastList = plain.findLastIndex(opensAList)
   // Whether a line opens with an amount, as a row does: "🥣 50g oats", not "1. Mix the oats", "1️⃣ Mix"
   // or "5 minutes to mix".
   const amountLed = (l: string) => {
     const bare = l.replace(/^[^\p{L}\p{N}]+/u, '')
     return /^[\d½¼¾⅓⅔⅛]/.test(bare) && !NUMBERED.test(bare) && !/^\d\uFE0F?\u20E3/.test(bare) && !/\b(?:secs?|seconds?|mins?|minutes?|hrs?|hours?)\b/i.test(bare)
   }
-  // A lead-in ("Here's how to make it") comes before any row, and a list or a row follows it. From the
-  // second line, so a title such as "3-ingredient pancakes" counts as no row.
-  const leadIn = (i: number) => (i < lastList || amountLed(plain.slice(i + 1).find((l) => l.trim()) ?? '')) && !plain.slice(1, i).some(amountLed)
   return plain.map((_, i, all) => {
     const line = plain[i]
     if (LONE_SIGN.test(line)) return '-'
-    const heading = isHeading(line) ? line : plainHeading(line, above, leadIn(i))
+    const heading = isHeading(line) ? line : plainHeading(line, above, plain.slice(1, i).some(amountLed))
     if (heading) {
       above.push(METHOD_HEADING.test(heading) ? 'Method' : INGREDIENTS_HEADING.test(heading) ? 'Ingredients' : 'Notes')
       return heading

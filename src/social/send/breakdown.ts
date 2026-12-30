@@ -350,7 +350,10 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     stepAbove = false
     const isTitle = i === titleAt
     if (isMetadata(line.content) || (isTitle && (named || !line.instruction))) continue
-    if (i < introEnds && !holdsVerb(line.content)) continue
+    // Only until the first row: a line below a row is no intro ("In goes the carrot."). A row is never
+    // kept here, so it can end the intro before the check.
+    if (line.row) pastIntro = true
+    if (i < introEnds && !pastIntro && !holdsVerb(line.content)) continue
     // That block also ends at the first line that can't be a row.
     if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
