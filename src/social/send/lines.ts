@@ -87,7 +87,7 @@ function withoutEndTags(line: string): string {
   const bare = withoutEmojis(rest)
   // A heading keeps its place: "Ingredients #salad", "Method: #easy".
   const heading = isHeading(bareOf(rest)) || OTHER_HEADINGS.some(([re]) => re.test(bareOf(rest)))
-  const afterWords = bare === rest.trim() && !/[.!?:]$/.test(rest.trim()) && !heading
+  const afterWords = bare === rest.trim() && !/[.!?]$/.test(rest.trim()) && !heading
   // A row with only its amount left ("2 🥚 #eggs") keeps the first tag as its food.
   if (afterWords || (/\d/.test(bare) && parseLine(bare).name === '')) return afterWords ? line : `${rest} ${tags[0].trim().split(/\s+/)[0]}`
   return rest

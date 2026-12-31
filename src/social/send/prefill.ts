@@ -1,7 +1,7 @@
 // What stages 1 and 2 fill in from the pasted text: the title, the ingredient rows and the steps.
 
 import { looksEmpty } from '../name.ts'
-import { breakDown, EXAMPLE, ingredientLines, recipeTitleLine, type DraftStep } from './breakdown.ts'
+import { breakDown, EXAMPLE, ingredientLines, recipeTitleLine, recipeTitleWords, type DraftStep } from './breakdown.ts'
 import { MAX_AMOUNT, MAX_INGREDIENT_NAME, MAX_INGREDIENTS } from './limits.ts'
 import { linesOf, sameLine } from './lines.ts'
 import type { IngredientRow } from './useDraft.ts'
@@ -38,7 +38,8 @@ const wordsOf = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).
  * the title, since a filled title is that line cut short, or when it holds every word of a typed one,
  * as "Best Ever Fluffy Pancakes" does of "Pancakes". */
 export function titleLine(text: string, title: string): string {
-  const line = recipeTitleLine(text)
+  // As the rules read it, so it matches its line: "Pancakes #breakfast" is "Pancakes breakfast" there.
+  const line = recipeTitleWords(text)
   const words = wordsOf(title)
   const inLine = wordsOf(line)
   const held = words.length > 0 && words.every((word) => inLine.includes(word))

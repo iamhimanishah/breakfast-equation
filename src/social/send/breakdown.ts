@@ -303,6 +303,12 @@ export function recipeTitleLine(text: string): string {
   return at < 0 ? '' : titleText(text.trim().split('\n')[at])
 }
 
+/** The recipe's title line as the rules read it, with a tag right after a word kept as a word. */
+export function recipeTitleWords(text: string): string {
+  const lines = linesOf(text)
+  return lines[recipeTitleIndex(lines)] ?? ''
+}
+
 /** The method lines in order, with null for a gap. With a method heading, the lines under every
  * method heading. Without one, every line that isn't an ingredient row, and none at all if no
  * line reads as an instruction. Metadata, "Step N" lines, Notes, Tips and Nutrition headings, and

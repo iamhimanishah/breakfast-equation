@@ -375,12 +375,25 @@ describe('left out', () => {
   })
 
   it('but a hashtag that is part of the text only loses its "#"', () => {
+    // After a colon a tag may be the food too.
+    expect(read(paste({ rows: [...ROWS, 'Toppings: #granola #chia'], steps: ['Mash it.', 'Garnish: #coriander #lemon'] }))).toMatchObject({
+      rows: [...ROWS, 'Toppings: granola chia'], steps: ['Mash it', 'Garnish: coriander lemon'],
+    })
     // Right after a word every tag stays, so "#greek" is kept too: better a word too many than a food lost.
     expect(read(paste({ rows: ['200g #paneer', '1 cup #yogurt #greek', '2 🥚 #eggs', '1 cup chopped #spinach', '1 tbsp grated #parmesan'],
       steps: ['Grill the #paneer', 'Add #yogurt', 'Fry #paneer until golden 😋 #easy', 'Garnish with fresh #coriander', 'Mix it all. #easy'] }))).toMatchObject({
       rows: ['200 g paneer', '1 cup yogurt greek', '2 eggs', '1 cup chopped spinach', '1 tbsp grated parmesan'],
       steps: ['Grill the paneer', 'Add yogurt', 'Fry paneer until golden', 'Garnish with fresh coriander', 'Mix it all'],
     })
+  })
+
+  it.each([
+    ['Pancakes #breakfast #easy', '2 eggs', '1 cup flour', '', 'Whisk and fry.'],
+    ['[10:32, 25/12/2026] Mum: Poha #breakfast', '2 cups poha', '1 onion', '', 'Rinse the poha and fry it.'],
+  ])('a title with tags is no step, with no Method heading too: %j', (...paste) => {
+    const { title, steps } = read(lines(...paste))
+    expect(steps).toHaveLength(1)
+    expect(title).not.toContain('breakfast')
   })
 
   it('but an ingredient named after what it gives stays', () => {
