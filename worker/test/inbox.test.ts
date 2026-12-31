@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { handleApi } from '../src/social/api.ts'
 import { acceptRequest, addMedia, removeFriendship, sendRecipe, type User } from '../src/social/db.ts'
 import { mediaObjectKey } from '../src/social/media.ts'
-import { addUser, ask, call, cookieFor, count, db, freshApp, NOW, UNKNOWN_ID, uuid } from './helpers.ts'
+import { addUser, ask, bytes, call, cookieFor, count, db, env, expectNotFound, freshApp, JPEG, media, MP4, NOW, PAGES, request, UNKNOWN_ID, uuid } from './helpers.ts'
 
 beforeEach(freshApp)
 
@@ -226,5 +227,146 @@ describe('POST /api/recipes/:id/open', () => {
     expect(res.status).toBe(401)
     expect(await res.json()).toEqual({ error: 'signed_out' })
     expect(await count('recipes')).toBe(1)
+  })
+})
+
+describe('GET /api/media/:id', () => {
+  /** 200 bytes that differ from each other, so a slice shows where it came from. */
+  const VIDEO = bytes([...MP4], Array.from({ length: 200 - MP4.length }, (_, i) => i + MP4.length))
+
+  /** Sam sends me a video and a photo, and I open them: each file's granted URL. */
+  async function watch() {
+    const { sam, me, cookie } = await pair()
+    const files = [
+      { n: 1, kind: 'video', type: 'video/mp4', data: VIDEO },
+      { n: 2, kind: 'image', type: 'image/jpeg', data: JPEG },
+    ] as const
+    for (const { n, kind, type, data } of files) {
+      const key = mediaObjectKey(sam.id, uuid(n))
+      await addMedia(db, { key, ownerId: sam.id, kind, contentType: type, bytes: data.length }, NOW - MINUTE)
+      await media.put(key, data, { httpMetadata: { contentType: type } })
+    }
+    const id = await deliver(sam, [me], {
+      steps: files.map(({ n, kind }) => ({ ...plain[0]!, media: { key: uuid(n), type: kind } })),
+      mediaKeys: files.map(({ n }) => mediaObjectKey(sam.id, uuid(n))),
+    })
+    const { recipe } = (await (await open(cookie, id)).json()) as Opened
+    const [video, photo] = recipe.steps.map((step) => step.media!.url) as [string, string]
+    return { sam, me, cookie, video, photo }
+  }
+
+  const get = (path: string, cookie?: string, now = NOW) => handleApi(request('GET', path, { cookie, origin: null }), env, now)
+
+  const ranged = (path: string, cookie: string, range: string) => {
+    const req = request('GET', path, { cookie, origin: null })
+    req.headers.set('Range', range)
+    return handleApi(req, env, NOW)
+  }
+
+  const body = async (res: Response) => new Uint8Array(await res.arrayBuffer())
+
+  it('a grant serves the file to its viewer with nosniff, a sandbox CSP and private no-store caching', async () => {
+    const { cookie, video, photo } = await watch()
+    for (const [url, type, data] of [
+      [video, 'video/mp4', VIDEO],
+      [photo, 'image/jpeg', JPEG],
+    ] as const) {
+      const res = await get(url, cookie)
+      expect(res.status).toBe(200)
+      expect(Object.fromEntries(res.headers)).toEqual({
+        'accept-ranges': 'bytes',
+        'cache-control': 'private, no-store',
+        'content-length': String(data.length),
+        'content-security-policy': "default-src 'none'; sandbox",
+        'content-type': type,
+        vary: 'Origin',
+        'x-content-type-options': 'nosniff',
+      })
+      expect(await body(res)).toEqual(data)
+    }
+  })
+
+  it('lets the app origin read the file with credentials', async () => {
+    const { cookie, video } = await watch()
+    const res = await call('GET', video, { cookie })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(PAGES)
+    expect(res.headers.get('Access-Control-Allow-Credentials')).toBe('true')
+  })
+
+  it('the same grant from another session, an expired grant or a wrong key answers 404', async () => {
+    const { cookie, video, photo } = await watch()
+    const other = await cookieFor(await addUser('g-other'))
+    const [path, token] = video.split('?g=') as [string, string]
+
+    await expectNotFound(await get(video, other))
+    await expectNotFound(await get(video))
+    await expectNotFound(await get(video, cookie, NOW + 30 * MINUTE))
+    await expectNotFound(await get(`${photo.split('?')[0]}?g=${token}`, cookie))
+    await expectNotFound(await get(`/api/media/${UNKNOWN_ID}?g=${token}`, cookie))
+    await expectNotFound(await get(`${path}?g=${'A'.repeat(43)}`, cookie))
+    await expectNotFound(await get(`${path}?g=`, cookie))
+    await expectNotFound(await get(path, cookie))
+    // None of that used the grant up, and it works until its last millisecond.
+    expect((await get(video, cookie, NOW + 30 * MINUTE - 1)).status).toBe(200)
+    expect((await get(video, cookie)).status).toBe(200)
+  })
+
+  it('the owner can no longer fetch the file this way without a grant', async () => {
+    const { sam, cookie, video } = await watch()
+    const owner = await cookieFor(sam)
+    expect((await get(video, cookie)).status).toBe(200)
+    await expectNotFound(await get(video.split('?')[0]!, owner))
+    await expectNotFound(await get(video, owner))
+  })
+
+  it('answers the same 404 when the object is gone', async () => {
+    const { cookie, video } = await watch()
+    expect((await get(video, cookie)).status).toBe(200)
+    media.objects.clear()
+    await expectNotFound(await get(video, cookie))
+    await expectNotFound(await ranged(video, cookie, 'bytes=0-1'))
+  })
+
+  it('a Range request answers 206 with Content-Range and Accept-Ranges', async () => {
+    const { cookie, video } = await watch()
+    for (const [range, from, to] of [
+      ['bytes=0-1', 0, 1],
+      ['bytes=100-', 100, 199],
+      ['bytes=-50', 150, 199],
+      ['bytes=199-199', 199, 199],
+      ['bytes=190-5000', 190, 199],
+      ['bytes=-5000', 0, 199],
+    ] as const) {
+      const res = await ranged(video, cookie, range)
+      expect(res.status, range).toBe(206)
+      expect(res.headers.get('Content-Range'), range).toBe(`bytes ${from}-${to}/200`)
+      expect(res.headers.get('Content-Length'), range).toBe(String(to - from + 1))
+      expect(res.headers.get('Accept-Ranges'), range).toBe('bytes')
+      expect(res.headers.get('Content-Type'), range).toBe('video/mp4')
+      expect(res.headers.get('Cache-Control'), range).toBe('private, no-store')
+      expect(await body(res), range).toEqual(VIDEO.slice(from, to + 1))
+    }
+  })
+
+  it('a range past the end answers 416', async () => {
+    const { cookie, video } = await watch()
+    for (const range of ['bytes=200-', 'bytes=500-600', 'bytes=-0']) {
+      const res = await ranged(video, cookie, range)
+      expect(res.status, range).toBe(416)
+      expect(res.headers.get('Content-Range'), range).toBe('bytes */200')
+      expect(await res.text(), range).toBe('')
+    }
+  })
+
+  it('ignores a Range it does not support and sends the whole file', async () => {
+    const { cookie, video } = await watch()
+    for (const range of ['bytes=0-1,5-6', 'bytes=5-1', 'bytes=-', 'bytes=a-b', 'items=0-1']) {
+      const res = await ranged(video, cookie, range)
+      expect(res.status, range).toBe(200)
+      expect(res.headers.get('Content-Range'), range).toBeNull()
+      expect(res.headers.get('Content-Length'), range).toBe('200')
+      expect(await body(res), range).toEqual(VIDEO)
+    }
   })
 })

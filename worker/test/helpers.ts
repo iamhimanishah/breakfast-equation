@@ -102,13 +102,21 @@ export function fakeR2() {
       objects.set(key, { data, contentType: options?.httpMetadata?.contentType })
       return { key }
     },
-    async get(key: string) {
+    async get(key: string, options?: { range?: { offset: number; length: number } | { suffix: number } }) {
       const found = objects.get(key)
       if (!found) return null
+      let data = found.data
+      const range = options?.range
+      if (range) {
+        const [start, end] = 'suffix' in range ? [data.length - range.suffix, data.length] : [range.offset, range.offset + range.length]
+        // Like R2: a range the object cannot satisfy is an error.
+        if (start < 0 || start >= data.length || end > data.length) throw new Error('R2 range not satisfiable')
+        data = data.slice(start, end)
+      }
       return {
         key,
-        body: new Blob([found.data]).stream(),
-        arrayBuffer: async () => found.data.slice().buffer,
+        body: new Blob([data]).stream(),
+        arrayBuffer: async () => data.slice().buffer,
         httpMetadata: { contentType: found.contentType },
       }
     },
