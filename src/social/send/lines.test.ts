@@ -142,7 +142,7 @@ describe('round 3 cases', () => {
     [['🥕 Carrot cake 🥕', '🌾 200g flour', '🥕 2 carrots, grated', '', '👩\u200d🍳 Here\u2019s how:', '1️⃣ Preheat oven to 180C', '2️⃣ In goes the carrot', '3️⃣ Into the oven for 40 minutes', '',
       '🧁 Ingredients for the frosting:', '200g cream cheese', 'How to make the frosting:', 'Beat the butter and cream cheese.'],
       ['Preheat oven to 180C', 'In goes the carrot', 'Into the oven for 40 minutes', 'Beat the butter and cream cheese']],
-  ])('a "how to make it" heading between the rows and the steps stays a heading: %j', (paste, steps) => {
+  ])('a "how to make it" line between the rows and the steps keeps every step: %j', (paste, steps) => {
     const read2 = read(lines(...paste))
     for (const step of steps) expect(read2.steps).toContain(step)
     expect(read2.rows).not.toContain('200 g cream cheese')
@@ -433,16 +433,22 @@ describe('an amount at the end of an ingredient', () => {
   })
 })
 
+// An intro stays a step, as on main: dropping it as an intro lost real lines whenever the list above
+// had no heading (PR #43, tenth extra review). The sender deletes it.
 describe('an intro above an Ingredients heading', () => {
   const INTRO = ['The easiest breakfast this week!', 'Save this for later 💾', 'Ready in 10 minutes.']
 
-  it('is no step when the steps come below without a heading', () => {
-    expect(read(lines('Banana pancakes', '', ...INTRO, '', '*Ingredients*', ...ROWS, '', ...STEPS))).toEqual(PLAIN)
+  it('loses no row or step when the steps come below without a heading', () => {
+    const { rows, steps } = read(lines('Banana pancakes', '', ...INTRO, '', '*Ingredients*', ...ROWS, '', ...STEPS))
+    expect(rows).toEqual(ROWS)
+    expect(steps.slice(-3)).toEqual(PLAIN.steps)
+    // "Save this for later" is about the post, so it goes either way.
+    expect(steps.join(' / ')).not.toContain('Save this')
   })
 
   it('may stand between the list and a dish name that opens with a cooking word', () => {
     expect(read(lines('Roast chicken with lemon 🍋', 'The best Sunday dinner!', 'Ingredients', '1 chicken', '', '1. Heat the oven.', '2. Roast for 1 hour.'))).toEqual({
-      title: 'Roast chicken with lemon 🍋', rows: ['1 chicken'], steps: ['Heat the oven', 'Roast for 1 hour'],
+      title: 'Roast chicken with lemon 🍋', rows: ['1 chicken'], steps: ['The best Sunday dinner', 'Heat the oven', 'Roast for 1 hour'],
     })
     expect(read(lines('Mix flour and milk', 'Then fry it.', 'Ingredients', '2 eggs')).title).toBe('My recipe')
   })
@@ -456,8 +462,24 @@ describe('an intro above an Ingredients heading', () => {
     expect(read(text)).toEqual({ title: 'Pancakes', rows: ['2 eggs'], steps: ['So quick', '12 minutes at 190C'] })
   })
 
+  it.each([
+    [['Salad', 'Lettuce', 'Tomatoes', 'Cucumber', '', 'How to make it:', 'Chop everything.', 'In goes the dressing.', 'Toss well.', '', 'Ingredients for the dressing:', '3 tbsp olive oil', '1 lemon', '', 'Method for the dressing:', 'Whisk.'],
+      ['Lettuce', 'Tomatoes', 'Cucumber', 'Chop everything', 'In goes the dressing', 'Toss well', 'Whisk']],
+    [['Dal', '[10:32, 25/12/2026] Mum: Toor dal', '[10:32, 25/12/2026] Mum: Ghee', '[10:32, 25/12/2026] Mum: How to make it', '[10:33, 25/12/2026] Mum: Boil the dal.',
+      '[10:33, 25/12/2026] Mum: In goes the tadka at the end.', '[10:34, 25/12/2026] Mum: Ingredients for tadka', '1 tsp jeera', 'Fry the jeera.'],
+      ['Toor dal', 'Ghee', 'Boil the dal', 'In goes the tadka at the end', 'Fry the jeera']],
+    [['Upma', 'Rava - 1 cup', 'Onion - 1', 'How to make it:', 'Roast the rava.', 'Then the onion goes in.', 'Ingredients for serving:', 'Coconut chutney', 'Serve hot.'],
+      ['Rava - 1 cup', 'Onion - 1', 'Roast the rava', 'Then the onion goes in', 'Serve hot']],
+    [['Carrot cake', 'Two cups flour', 'A pinch of salt', 'Half a cup sugar', 'How to make it:', 'Mix it all.', 'In goes the batter.', 'Ingredients (frosting)', '200g cream cheese', 'Beat it.'],
+      ['Two cups flour', 'Half a cup sugar', 'Mix it all', 'In goes the batter', 'Beat it']],
+  ])('drops no line of a first list without a heading, nor a step below it: %j', (paste, kept) => {
+    // Short lines may share a step ("Lettuce; Tomatoes"), as on main.
+    const steps = read(lines(...paste)).steps.join(' / ')
+    for (const line of kept) expect(steps).toContain(line)
+  })
+
   it.each(['Preheat the oven.', 'The night before, soak the oats.'])('is a step when it holds a cooking word: %j', (step) => {
-    expect(read(lines('Cookies', step, 'So good!', 'Ingredients', '2 cups flour', '', 'Mix and bake.')).steps).toEqual([step.slice(0, -1), 'Mix and bake'])
+    expect(read(lines('Cookies', step, 'So good!', 'Ingredients', '2 cups flour', '', 'Mix and bake.')).steps).toEqual([step.slice(0, -1), 'So good', 'Mix and bake'])
   })
 })
 

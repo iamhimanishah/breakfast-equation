@@ -313,11 +313,6 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
   // A title line that reads as an instruction is a step too, unless it is the name of the dish.
   const named = titleAt >= 0 && titleAt === ownTitleAt
   const headed = lines.some((l) => METHOD_HEADING.test(l))
-  // Without one, steps below an Ingredients heading make the lines above it an intro, but for those
-  // that hold a cooking verb.
-  const listAt = headed ? -1 : lines.findIndex((l) => INGREDIENTS_HEADING.test(l))
-  const below = lines.slice(listAt + 1).find((l) => NOTES_HEADING.test(l) || readLine(l, false).startsMethod)
-  const introEnds = below === undefined || NOTES_HEADING.test(below) ? -1 : listAt
   // intro: before any heading, left out. ingredients: under an Ingredients heading. free: amount
   // rows are left out. method: every line counts. notes: under a Notes, Tips or Nutrition heading
   // that ended the method, left out until the next method or Ingredients heading.
@@ -350,10 +345,6 @@ function methodLines(lines: string[], title?: string): ((Line & { at: number }) 
     stepAbove = false
     const isTitle = i === titleAt
     if (isMetadata(line.content) || (isTitle && (named || !line.instruction))) continue
-    // Only until the first row: a line below a row is no intro ("In goes the carrot."). A row is never
-    // kept here, so it can end the intro before the check.
-    if (line.row) pastIntro = true
-    if (i < introEnds && !pastIntro && !holdsVerb(line.content)) continue
     // That block also ends at the first line that can't be a row.
     if (!headed && section === 'ingredients' && !line.mayBeRow) section = 'free'
     const kept = section === 'method' || (section === 'free' && !line.row)
