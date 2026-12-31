@@ -670,7 +670,10 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
   if (!attached.every(({ key, type }) => kinds.get(key) === type)) return json(400, MISSING_MEDIA, cors)
 
   const { id, payload, recipientIds } = send
-  if ((await recipientsSentSince(env.DB, user.id, now - DAY_MS)) + recipientIds.length > DAILY_RECIPIENTS) return json(429, SEND_LIMIT, cors)
+  if ((await recipientsSentSince(env.DB, user.id, now - DAY_MS)) + recipientIds.length > DAILY_RECIPIENTS) {
+    // The count may hold this very send, committed since the lookup above by the request this one retries.
+    return (await findFeedSender(env.DB, id)) === user.id ? sent() : json(429, SEND_LIMIT, cors)
+  }
   try {
     await sendRecipe(env.DB, { id, senderId: user.id, title: send.recipe.title, payload, recipientIds, mediaKeys: keys }, now)
   } catch (e) {
