@@ -11,8 +11,17 @@ describe('D1 schema', () => {
   it('applies the migrations and has every table', async () => {
     const { results } = await testD1().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()
     expect(results.map((r) => r.name)).toEqual(
-      expect.arrayContaining(['users', 'sessions', 'invites', 'friendships', 'recipes', 'feed_items', 'media', 'recipe_media']),
+      expect.arrayContaining(['users', 'sessions', 'invites', 'friendships', 'recipes', 'feed_items', 'media', 'recipe_media', 'media_grants']),
     )
+  })
+
+  it('has what the inbox needs: a last opening on media, media grants, and indexes for both and for sessions', async () => {
+    const db = testD1()
+    const columns = async (table: string) => (await db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>()).results.map((r) => r.name)
+    expect(await columns('media')).toContain('last_opened_at')
+    expect(await columns('media_grants')).toEqual(['token_hash', 'media_key', 'viewer_id', 'expires_at'])
+    const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all<{ name: string }>()
+    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['sessions_user', 'media_grants_expiry']))
   })
 
   it('leaves users who signed up before onboarding with onboarded_at NULL', () => {

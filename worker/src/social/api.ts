@@ -1,4 +1,4 @@
-/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed, the AI breakdown, step media and sending recipes. */
+/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed, the AI breakdown, step media, sending recipes, and the inbox and opening them. */
 
 import { MAX_RECIPE_TEXT, MAX_RECIPE_TITLE, MAX_RECIPIENTS } from '../../../src/social/send/limits.ts'
 import type { Env } from '../env.ts'
@@ -30,10 +30,12 @@ import {
   isInviteExpired,
   listFeed,
   listFriends,
+  listInbox,
   listOpenInvites,
   listRequests,
   listSent,
   MAX_OPEN_INVITES,
+  openRecipe,
   removeFriendship,
   removeMedia,
   sendRecipe,
@@ -43,6 +45,7 @@ import {
   takeAiUse,
   type Invite,
   type Person,
+  type Sender,
   type User,
 } from './db.ts'
 import { declaredLength, readCapped, readHead, type Reader } from './body.ts'
@@ -50,7 +53,7 @@ import { faceObjectKey, faceVersion, imageType } from './faces.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
 import { deleteObject, MAX_MEDIA_BYTES, mediaKind, type MediaKind, mediaObjectKey, mediaType, SNIFF_BYTES, storeBody } from './media.ts'
 import { cleanName, HIDDEN_CHARS, looksEmpty, MAX_CHOSEN_NAME } from './names.ts'
-import { readSend } from './recipe.ts'
+import { readSend, type SentRecipe } from './recipe.ts'
 import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
 type GetKeys = () => Promise<JsonWebKey[]>
@@ -82,6 +85,7 @@ const INVITE_CODE = /^[A-Za-z0-9_-]{22}$/
 /** Any code shape, so a malformed one gets the same invite_needed as an unknown one. */
 const USE_INVITE_PATH = /^\/api\/invites\/([^/]+)\/use$/
 const FRIEND_PATH = /^\/api\/friends\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/accept)?$/
+const OPEN_PATH = /^\/api\/recipes\/([^/]+)\/open$/
 const MEDIA_PATH = /^\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 /** Anything after /invites/ may be a code, whether or not it matches a route. */
 const LOGGED_CODE = /(\/invites\/).+/i
@@ -92,6 +96,8 @@ const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite fro
 const INVITE_EXPIRED = { error: 'invite_expired', message: 'This invite has expired. Ask your friend for a new link.' }
 const UNAVAILABLE = { error: 'unavailable', message: 'Sign-in is unavailable right now. Try again in a minute.' }
 const NOT_FOUND = { error: 'not_found' }
+/** Every refused open, so the answer never says whether a recipe exists. */
+const GONE = { error: 'gone', message: "This recipe was already watched or isn't yours." }
 const SIGNED_OUT = { error: 'signed_out' }
 const BAD_NAME = { error: 'bad_name', message: 'A name is 1 to 40 characters.' }
 const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
@@ -169,6 +175,9 @@ async function dispatch(
   const mediaItem = req.method === 'DELETE' ? MEDIA_PATH.exec(url.pathname) : null
   if (mediaItem) return dropMedia(req, env, now, mediaItem[1]!, cors)
   if (route === 'POST /api/recipes') return sendToFriends(req, env, now, cors)
+  if (route === 'GET /api/inbox') return inbox(req, env, now, cors)
+  const opened = req.method === 'POST' ? OPEN_PATH.exec(url.pathname) : null
+  if (opened) return openSent(req, env, now, opened[1]!, cors)
   if (route === 'POST /api/me/name') return changeName(req, env, now, cors, false)
   if (route === 'POST /api/me/onboarded') return changeName(req, env, now, cors, true)
   if (route === 'POST /api/me/face') return uploadFace(req, env, now, cors)
@@ -605,6 +614,31 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
   return sent()
 }
 
+/** GET /api/inbox: a card for each recipe waiting to be watched. No steps: those come only with the one open. */
+async function inbox(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const rows = await listInbox(env.DB, user.id)
+  return json(200, { cards: rows.map(({ id, title, sentAt, ...sender }) => ({ id, title, from: shownSender(sender), sentAt })) }, cors)
+}
+
+/**
+ * POST /api/recipes/:id/open: the recipe, once. It is deleted as it is read, and each step file gets a URL
+ * that carries a grant for this viewer. A step whose file is no longer there is sent without media.
+ */
+async function openSent(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const opened = await openRecipe(env.DB, { id, recipientId: user.id, now })
+  if (!opened) return json(404, GONE, cors)
+  const stored = JSON.parse(opened.payload) as SentRecipe
+  const steps = stored.steps.map(({ media, ...step }) => {
+    const token = media && opened.tokens.get(mediaObjectKey(opened.from.id, media.key))
+    return token ? { ...step, media: { url: `/api/media/${media.key}?g=${token}`, type: media.type } } : step
+  })
+  return json(200, { recipe: { ...stored, title: opened.title, from: shownSender(opened), steps } }, cors)
+}
+
 /** An invite as its owner sees it. Never shown to anyone else. */
 function ownInvite({ code, inviteeName, createdAt, expiresAt }: Invite): { code: string; name: string; createdAt: number; expiresAt: number } {
   return { code, name: inviteeName, createdAt, expiresAt }
@@ -618,6 +652,11 @@ function publicUser(user: Person): { id: string; name: string; faceKey: string |
 /** Someone who is not an accepted friend: faces are served only to friends, so no face version. */
 function notFriend(user: Person): ReturnType<typeof publicUser> {
   return { id: user.id, name: user.name, faceKey: null }
+}
+
+/** A recipe's sender, who may no longer be a friend. */
+function shownSender({ from, friend }: Sender): ReturnType<typeof publicUser> {
+  return friend ? publicUser(from) : notFriend(from)
 }
 
 /** The signed-in user's view of themselves: the public fields plus what the app needs to route them. */
