@@ -58,7 +58,9 @@ const ABOUT_THE_POST = new RegExp(
     'save this(?: (?:post|recipe|reel|video|one))?(?=\\W*$| for later\\W*$| for (?:your next|when you)\\b)',
     'save (?:and|&) share\\b',
     'share (?:this|it) with (?:me|us|someone|anyone|everyone|(?:an?|your|the) (?:\\w+ )?(?:friends?|family|bestie|partner|mom|mum))\\b',
-    'follow (?:(?:me|us|for)\\b|along(?:\\W*$|\\s+(?:for|with)\\b))',
+    'follow (?:me|us)\\b',
+    'follow (?:along )?for (?:more|daily|new|easy|healthy|recipes?)\\b',
+    'follow along(?: with (?:me|us))?\\W*$',
     'tag (?:a (?:friend|buddy|mate)|me|us|someone|your (?:friends?|bestie|partner|mom|mum|family|foodie))\\b',
     'let me know (?:if|how|what|in|below)\\b',
     'comment\\b(?!\\s*:| on\\b)',
@@ -83,7 +85,9 @@ function withoutEndTags(line: string): string {
   // Right after a word a tag may be the food ("1 cup chopped #spinach"), so it stays and only loses its
   // "#" later. After an emoji or the end of a sentence it is the post's ("Golden 😋 #easy").
   const bare = withoutEmojis(rest)
-  const afterWords = bare === rest.trim() && !/[.!?]$/.test(rest.trim())
+  // A heading keeps its place: "Ingredients #salad", "Method: #easy".
+  const heading = isHeading(bareOf(rest)) || OTHER_HEADINGS.some(([re]) => re.test(bareOf(rest)))
+  const afterWords = bare === rest.trim() && !/[.!?:]$/.test(rest.trim()) && !heading
   // A row with only its amount left ("2 🥚 #eggs") keeps the first tag as its food.
   if (afterWords || (/\d/.test(bare) && parseLine(bare).name === '')) return afterWords ? line : `${rest} ${tags[0].trim().split(/\s+/)[0]}`
   return rest
@@ -169,7 +173,8 @@ export function linesOf(text: string): string[] {
 }
 
 /** The line as a title: with its emojis, without other marks. */
-export const titleText = (raw: string) => unmarked(raw).replace(SIGNS_FIRST, '').replace(/\s*[-*_~\u2013\u2014]+$/, '')
+// A title is never the food, so its hashtags go even right after a word.
+export const titleText = (raw: string) => unmarked(raw).replace(END_TAGS, '').replace(SIGNS_FIRST, '').replace(/\s*[-*_~\u2013\u2014]+$/, '')
 
 const barely = (line: string) => linesOf(line)[0].replace(/^[-*•·\u2013\u2014]\s+/, '').toLowerCase()
 /** Whether two lines say the same, whatever the marks around them. */

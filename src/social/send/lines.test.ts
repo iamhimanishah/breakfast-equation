@@ -188,13 +188,14 @@ describe('a heading', () => {
     '✨ Ingredients ✨', '🌿 Ingredients:', 'INGREDIENTS 🛒', '*Ingredients*', '**Ingredients:**', '__Ingredients__', '## Ingredients', '• Ingredients •',
     '\u2014 Ingredients \u2014', '[Ingredients]', '*🛒 Ingredients:*', 'Ingredients 👇🏽', 'Ingredients (serves 2):', 'Ingredients for the batter:', 'Ingredients for 2',
     '𝗜𝗻𝗴𝗿𝗲𝗱𝗶𝗲𝗻𝘁𝘀:', '🛒 𝐈𝐍𝐆𝐑𝐄𝐃𝐈𝐄𝐍𝐓𝐒', 'Ingredients list:', 'What you need:', "What you'll need", 'What you\u2019ll need 🛒', 'You will need:', "You'll need", "Here's what you need:", 'Here\u2019s what you\u2019ll need 👇',
+    'Ingredients #salad', 'Ingredients: #vegan',
   ])('%j opens the ingredients', (ingredients) => {
     expect(read(paste({ ingredients }))).toEqual(PLAIN)
   })
 
   it.each([
     '🥣 Method:', 'DIRECTIONS 👩‍🍳', '*Method*', '**Instructions:**', '~ Steps ~', '# Directions', 'Method (10 min):',
-    '𝘔𝘦𝘵𝘩𝘰𝘥', 'Procedure', 'Cooking instructions:', 'Preparation method',
+    '𝘔𝘦𝘵𝘩𝘰𝘥', 'Procedure', 'Cooking instructions:', 'Preparation method', 'Method #easy',
   ])('%j opens the steps', (method) => {
     expect(read(paste({ method }))).toEqual(PLAIN)
   })
@@ -209,7 +210,7 @@ describe('a heading', () => {
     },
   )
 
-  it.each(['📝 Notes:', '*Tips*', '💪 Nutrition Facts', 'Macros:', 'Macros (per serving)', '**Nutrition per serving:**'])('%j ends the steps', (heading) => {
+  it.each(['Notes #tips', '📝 Notes:', '*Tips*', '💪 Nutrition Facts', 'Macros:', 'Macros (per serving)', '**Nutrition per serving:**'])('%j ends the steps', (heading) => {
     expect(read(paste({ end: ['', heading, 'Best eaten warm.', 'Protein 20 g'] }))).toEqual(PLAIN)
   })
 
@@ -325,6 +326,7 @@ describe('bold, italic and struck text', () => {
     ['• Pancakes', 'Pancakes'],
     ['· Pancakes', 'Pancakes'],
     ['Pancakes 🥞 #breakfast #easy', 'Pancakes 🥞'],
+    ['Pancakes #breakfast #easy', 'Pancakes'],
     ['Low-carb pancakes (2 ways)', 'Low-carb pancakes (2 ways)'],
     ['“Best” pancakes', '“Best” pancakes'],
   ])('%j is titled %j', (line, title) => {
@@ -399,7 +401,8 @@ describe('left out', () => {
     'Save this water for the sauce.', 'Save this stock, you will need it to loosen the risotto.', 'Save this for last: add the butter.', 'Save this for your sauce.',
     'By now the dal should be soft, so stir in @amul butter.', 'From the fridge, take out the @philadelphia cream cheese 30 minutes before.',
     'By hand, spread the @nutella over it.', 'From here, top with granola from @traderjoes.', 'From there add @amul butter and stir.', 'Save this for later in a jar, it keeps 2 weeks.',
-    'By then, the @amul butter should be soft.', 'Tag your jars with the date and keep in the fridge.', 'Follow along the bone with a sharp knife to carve.', 'Follow the @quaker packet instructions for the oats.', 'From the @lidl bag, use half the spinach.',
+    'By then, the @amul butter should be soft.', 'Tag your jars with the date and keep in the fridge.', 'Follow along the bone with a sharp knife to carve.',
+    'Follow for colour changes and take it off at amber.', 'Follow along with the video to fold each dumpling into a half moon.', 'Follow along with my reel for the rolling, then curve the ends.', 'Follow the @quaker packet instructions for the oats.', 'From the @lidl bag, use half the spinach.',
     'From a jar of @nutella, dollop a spoonful on each bun.', 'By now the @amul butter will be soft enough.',
     'Save this recipe water.', 'Let me know when it boils.', 'Would you believe it, stir again.', 'Like and fold gently.', 'Link in the sausages.', 'Recipe in 3 parts: mix, rest, bake.',
     'Share it with a sprinkle of salt.', 'Comment on texture: it is soft.', 'How to make the sauce: whisk it.', 'Instructions for the oven: preheat.',
