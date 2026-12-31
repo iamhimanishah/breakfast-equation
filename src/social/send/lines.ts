@@ -49,8 +49,6 @@ const MARKED = /(?<![\p{L}\p{N}])([*_~]{1,3})(?=\S)([^*_~]+?)(?<=\S)\1(?![\p{L}\
 const MESSAGE_STAMP = /^\[[^\]]*\d[:.]\d\d[^\]]*\]\s*[^:]{1,60}:\s*/
 const MARKDOWN_HEADING = /^#{1,6}\s+/
 const END_TAGS = /(?:\s+#\p{L}[\p{L}\p{M}\p{N}_]*)+$/u
-// What can't end a line: "Grill the", "Add".
-const UNFINISHED = /(?:^|\s)(?:the|an?|some|your|of|with|and|or|in|into|on|to|for)$|^add$/i
 const ONLY_TAGS = /^(?:[#@]\p{L}[\p{L}\p{M}\p{N}_.]*[\s,]*)+$/u
 const NAME_SIGN = /(?<=^|[\s(])[@#](?=\p{L})/gu
 // What the reader should do with the post. Not what to cook. A credit ("Recipe by @maya") stays as a
@@ -60,8 +58,8 @@ const ABOUT_THE_POST = new RegExp(
     'save this(?: (?:post|recipe|reel|video|one))?(?=\\W*$| for later\\W*$| for (?:your next|when you)\\b)',
     'save (?:and|&) share\\b',
     'share (?:this|it) with (?:me|us|someone|anyone|everyone|(?:an?|your|the) (?:\\w+ )?(?:friends?|family|bestie|partner|mom|mum))\\b',
-    'follow (?:me|us|for|along)\\b',
-    'tag (?:a|me|us|your|someone)\\b',
+    'follow (?:(?:me|us|for)\\b|along(?:\\W*$|\\s+(?:for|with)\\b))',
+    'tag (?:a (?:friend|buddy|mate)|me|us|someone|your (?:friends?|bestie|partner|mom|mum|family|foodie))\\b',
     'let me know (?:if|how|what|in|below)\\b',
     'comment\\b(?!\\s*:| on\\b)',
     '(?:would|have) you (?:ever |already )?(?:try|tried|make|made|eat|eaten|cook|cooked)\\b[^,]*$',
@@ -82,9 +80,13 @@ function withoutEndTags(line: string): string {
   const tags = END_TAGS.exec(line)
   if (!tags) return line
   const rest = line.slice(0, tags.index)
+  // Right after a word a tag may be the food ("1 cup chopped #spinach"), so it stays and only loses its
+  // "#" later. After an emoji or the end of a sentence it is the post's ("Golden 😋 #easy").
   const bare = withoutEmojis(rest)
-  const needsMore = UNFINISHED.test(bare) || (/\d/.test(bare) && parseLine(bare).name === '')
-  return needsMore ? `${rest} ${tags[0].trim().split(/\s+/)[0]}` : rest
+  const afterWords = bare === rest.trim() && !/[.!?]$/.test(rest.trim())
+  // A row with only its amount left ("2 🥚 #eggs") keeps the first tag as its food.
+  if (afterWords || (/\d/.test(bare) && parseLine(bare).name === '')) return afterWords ? line : `${rest} ${tags[0].trim().split(/\s+/)[0]}`
+  return rest
 }
 
 /** The line in plain letters, without spacers, message stamps, hashtags and bold marks. */

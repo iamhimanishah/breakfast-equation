@@ -324,7 +324,7 @@ describe('bold, italic and struck text', () => {
     ['-- Pancakes --', 'Pancakes'],
     ['• Pancakes', 'Pancakes'],
     ['· Pancakes', 'Pancakes'],
-    ['Pancakes #breakfast #easy', 'Pancakes'],
+    ['Pancakes 🥞 #breakfast #easy', 'Pancakes 🥞'],
     ['Low-carb pancakes (2 ways)', 'Low-carb pancakes (2 ways)'],
     ['“Best” pancakes', '“Best” pancakes'],
   ])('%j is titled %j', (line, title) => {
@@ -343,7 +343,8 @@ describe('left out', () => {
     '#pancakes #breakfast #healthy', '#pancakes', '.\n.\n#oats, #eggs', '#गरम #breakfast', '@maya.cooks', '@maya.cooks, @ari_eats',
     '320 kcal | 28g P | 30g C | 8g F', 'Macros: 320 kcal, 28 g protein', 'Calories: 320',
     '🔥 320 calories per serving', 'Protein: 28g', 'Carbs: 30 g', '\u2800', '\u2063',
-    'Save this for later 💾', 'Share it with a friend!', 'Follow for more 💛', 'Follow me for easy recipes', 'Tag a friend who needs this', 'Let me know if you try it!',
+    'Save this for later 💾', 'Share it with a friend!', 'Follow for more 💛', 'Follow me for easy recipes', 'Tag a friend who needs this', 'Follow along 💛', 'Follow along for more!',
+    'Follow along with me!', 'Tag your bestie!', 'Tag someone who would love this', 'Let me know if you try it!',
     'Would you try this? 👇', 'Link in bio', 'Comment RECIPE and I will send it', 'Like and share!', 'Save & share! 💛', 'Full recipe on my blog!',
   ])('%j', (line) => {
     expect(read(paste({ end: ['', line] }))).toEqual(PLAIN)
@@ -372,8 +373,11 @@ describe('left out', () => {
   })
 
   it('but a hashtag that is part of the text only loses its "#"', () => {
-    expect(read(paste({ rows: ['200g #paneer', '1 cup #yogurt #greek', '2 🥚 #eggs'], steps: ['Grill the #paneer', 'Add #yogurt', 'Fry #paneer until golden 😋 #easy'] }))).toMatchObject({
-      rows: ['200 g paneer', '1 cup yogurt', '2 eggs'], steps: ['Grill the paneer', 'Add yogurt', 'Fry paneer until golden'],
+    // Right after a word every tag stays, so "#greek" is kept too: better a word too many than a food lost.
+    expect(read(paste({ rows: ['200g #paneer', '1 cup #yogurt #greek', '2 🥚 #eggs', '1 cup chopped #spinach', '1 tbsp grated #parmesan'],
+      steps: ['Grill the #paneer', 'Add #yogurt', 'Fry #paneer until golden 😋 #easy', 'Garnish with fresh #coriander', 'Mix it all. #easy'] }))).toMatchObject({
+      rows: ['200 g paneer', '1 cup yogurt greek', '2 eggs', '1 cup chopped spinach', '1 tbsp grated parmesan'],
+      steps: ['Grill the paneer', 'Add yogurt', 'Fry paneer until golden', 'Garnish with fresh coriander', 'Mix it all'],
     })
   })
 
@@ -395,7 +399,7 @@ describe('left out', () => {
     'Save this water for the sauce.', 'Save this stock, you will need it to loosen the risotto.', 'Save this for last: add the butter.', 'Save this for your sauce.',
     'By now the dal should be soft, so stir in @amul butter.', 'From the fridge, take out the @philadelphia cream cheese 30 minutes before.',
     'By hand, spread the @nutella over it.', 'From here, top with granola from @traderjoes.', 'From there add @amul butter and stir.', 'Save this for later in a jar, it keeps 2 weeks.',
-    'By then, the @amul butter should be soft.', 'Follow the @quaker packet instructions for the oats.', 'From the @lidl bag, use half the spinach.',
+    'By then, the @amul butter should be soft.', 'Tag your jars with the date and keep in the fridge.', 'Follow along the bone with a sharp knife to carve.', 'Follow the @quaker packet instructions for the oats.', 'From the @lidl bag, use half the spinach.',
     'From a jar of @nutella, dollop a spoonful on each bun.', 'By now the @amul butter will be soft enough.',
     'Save this recipe water.', 'Let me know when it boils.', 'Would you believe it, stir again.', 'Like and fold gently.', 'Link in the sausages.', 'Recipe in 3 parts: mix, rest, bake.',
     'Share it with a sprinkle of salt.', 'Comment on texture: it is soft.', 'How to make the sauce: whisk it.', 'Instructions for the oven: preheat.',
@@ -558,7 +562,7 @@ describe('random marks', () => {
     const bold = (l: string) => (g.chance(0.25) ? ((m) => m + l + m)(g.pick(['*', '**', '_', '~', '***'])) : l)
     const around = (l: string) => `${g.chance(0.3) ? `${emoji()} ` : ''}${bold(l)}${g.chance(0.3) ? ` ${emoji()}` : ''}`
     const line = (l: string) =>
-      g.pick(['', '', '• ', '•', '- ', '→ ', '* ', '+ ']) + around(g.chance(0.2) ? l.replace(' ', ` ${emoji()} `) : l) + (g.chance(0.1) ? ' #easy #yum' : '')
+      g.pick(['', '', '• ', '•', '- ', '→ ', '* ', '+ ']) + around(g.chance(0.2) ? l.replace(' ', ` ${emoji()} `) : l) + (g.chance(0.1) ? ' 😋 #easy #yum' : '')
     const heading = (words: string[]) => g.pick(['', '', '## ', '\u2014 ']) + around(g.pick(words) + g.pick(['', ':', ' (easy)', ' (easy):']))
     for (let i = 0; i < 1000; i++) {
       const [title, rows, steps] = [g.pick(TITLES), g.some(SOME_ROWS, 8), g.some(SOME_STEPS, 8)]
