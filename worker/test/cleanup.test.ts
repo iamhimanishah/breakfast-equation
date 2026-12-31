@@ -1,0 +1,253 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import worker from '../src/index.ts'
+import { cleanUp } from '../src/social/cleanup.ts'
+import { addMedia, type User } from '../src/social/db.ts'
+import { mediaObjectKey } from '../src/social/media.ts'
+import { addUser, count, db, env, freshApp, media, NOW, uuid } from './helpers.ts'
+
+beforeEach(freshApp)
+
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+const NOTHING = { recipes: 0, media: 0, grants: 0, sessions: 0, aiUses: 0, orphans: 0, failed: [] }
+
+const people = async () => ({ sam: await addUser('g-sam', 'Sam'), me: await addUser('g-me', 'Me') })
+
+async function recipe(id: string, from: User, to: User, createdAt: number) {
+  await db
+    .prepare('INSERT INTO recipes (id, sender_id, recipient_id, title, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, from.id, to.id, 'Secret title', '{}', createdAt)
+    .run()
+}
+
+/** An upload of `owner`'s, row and object, and its key. */
+async function file(owner: User, n: number, createdAt: number, openedAt?: number) {
+  const key = mediaObjectKey(owner.id, uuid(n))
+  await addMedia(db, { key, ownerId: owner.id, kind: 'image', contentType: 'image/jpeg', bytes: 1 }, createdAt)
+  if (openedAt !== undefined) await db.prepare('UPDATE media SET last_opened_at = ? WHERE key = ?').bind(openedAt, key).run()
+  await media.put(key, new Uint8Array([1]))
+  return key
+}
+
+const link = (recipeId: string, key: string) => db.prepare('INSERT INTO recipe_media (recipe_id, media_key) VALUES (?, ?)').bind(recipeId, key).run()
+
+const session = (hash: string, user: User, expiresAt: number) =>
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').bind(hash, user.id, expiresAt).run()
+
+const grant = (hash: string, key: string, viewer: User, expiresAt: number) =>
+  db.prepare('INSERT INTO media_grants (token_hash, media_key, viewer_id, expires_at) VALUES (?, ?, ?, ?)').bind(hash, key, viewer.id, expiresAt).run()
+
+const aiUse = (user: User, day: string) => db.prepare('INSERT INTO ai_uses (user_id, day, count) VALUES (?, ?, 1)').bind(user.id, day).run()
+
+/** One column of every row, sorted. */
+const column = async (table: string, name: string) =>
+  (await db.prepare(`SELECT ${name} AS v FROM ${table} ORDER BY ${name}`).all<{ v: string | number }>()).results.map((r) => r.v)
+
+const stored = () => [...media.objects.keys()].sort()
+
+describe('cleanUp', () => {
+  it('removes unopened recipes older than 30 days, with their media links', async () => {
+    const { sam, me } = await people()
+    await recipe('old', sam, me, NOW - 30 * DAY - 1)
+    await recipe('edge', sam, me, NOW - 30 * DAY)
+    await link('old', await file(sam, 1, NOW))
+    await link('edge', await file(sam, 2, NOW))
+
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, recipes: 1 })
+    expect(await column('recipes', 'id')).toEqual(['edge'])
+    expect(await column('recipe_media', 'recipe_id')).toEqual(['edge'])
+  })
+
+  it('removes a file with no recipe a day after its last opening, or its upload if never opened, with its object', async () => {
+    const { sam } = await people()
+    await file(sam, 1, NOW - DAY - 1)
+    const freshUpload = await file(sam, 2, NOW - DAY)
+    await file(sam, 3, NOW - 40 * DAY, NOW - DAY - 1)
+    const openedADayAgo = await file(sam, 4, NOW - 40 * DAY, NOW - DAY)
+    // Opened a moment ago: its recipe row is gone, but its viewer is still watching.
+    const watching = await file(sam, 5, NOW - 40 * DAY, NOW - 20 * MINUTE)
+
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, media: 2 })
+    expect(await column('media', 'key')).toEqual([freshUpload, openedADayAgo, watching])
+    expect(stored()).toEqual([freshUpload, openedADayAgo, watching])
+  })
+
+  it('keeps a file that an unopened recipe still uses, however old', async () => {
+    const { sam, me } = await people()
+    await recipe('waiting', sam, me, NOW - 29 * DAY)
+    const key = await file(sam, 1, NOW - 90 * DAY, NOW - 60 * DAY)
+    await link('waiting', key)
+
+    expect(await cleanUp(env, NOW)).toEqual(NOTHING)
+    expect(stored()).toEqual([key])
+  })
+
+  it("removes an expired recipe's files in the same run, but not one another recipe shares", async () => {
+    const { sam, me } = await people()
+    const other = await addUser('g-other')
+    await recipe('old', sam, me, NOW - 31 * DAY)
+    await recipe('new', sam, other, NOW - DAY)
+    const own = await file(sam, 1, NOW - 31 * DAY)
+    const shared = await file(sam, 2, NOW - 31 * DAY)
+    await link('old', own)
+    await link('old', shared)
+    await link('new', shared)
+
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, recipes: 1, media: 1 })
+    expect(stored()).toEqual([shared])
+  })
+
+  it('removes expired grants and sessions', async () => {
+    const { sam, me } = await people()
+    const key = await file(sam, 1, NOW)
+    await grant('spent', key, me, NOW)
+    await grant('live', key, me, NOW + 1)
+    await session('spent', me, NOW)
+    await session('live', me, NOW + 1)
+
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, grants: 1, sessions: 1 })
+    expect(await column('media_grants', 'token_hash')).toEqual(['live'])
+    expect(await column('sessions', 'token_hash')).toEqual(['live'])
+  })
+
+  it("removes AI-use rows from before today's UTC day", async () => {
+    const { me } = await people()
+    await aiUse(me, '2027-01-14')
+    await aiUse(me, '2027-01-15')
+
+    expect(await cleanUp(env, Date.UTC(2027, 0, 15))).toEqual({ ...NOTHING, aiUses: 1 })
+    expect(await column('ai_uses', 'day')).toEqual(['2027-01-15'])
+    expect(await cleanUp(env, Date.UTC(2027, 0, 15, 23, 59, 59, 999))).toEqual(NOTHING)
+  })
+
+  it('removes an object with no row once it is over a day old, and never lists faces', async () => {
+    const { sam } = await people()
+    const orphan = `media/${sam.id}/${uuid(1)}`
+    const face = `faces/${sam.id}/${uuid(2)}`
+    await media.put(orphan, new Uint8Array([1]))
+    await media.put(face, new Uint8Array([1]))
+    // R2 stamps `uploaded` from the real clock, so these ages are measured from it.
+    const uploaded = media.uploaded.get(orphan)!.getTime()
+    const kept = await file(sam, 3, uploaded + DAY)
+    const list = vi.spyOn(media, 'list')
+
+    expect(await cleanUp(env, uploaded + DAY)).toEqual(NOTHING)
+    expect(stored()).toEqual([face, orphan, kept])
+    expect(await cleanUp(env, uploaded + DAY + 1)).toEqual({ ...NOTHING, orphans: 1 })
+    expect(stored()).toEqual([face, kept])
+    expect(list.mock.calls.map(([options]) => options?.prefix)).toEqual(['media/', 'media/'])
+  })
+
+  it('finds orphans on every page of the listing', async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    // 250 objects, in key order: every tenth has a row.
+    const kept: string[] = []
+    for (let n = 0; n < 250; n++) {
+      if (n % 10 === 0) kept.push(await file(sam, n, later))
+      else await media.put(mediaObjectKey(sam.id, uuid(n)), new Uint8Array([1]))
+    }
+    const list = vi.spyOn(media, 'list')
+
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, orphans: 225 })
+    expect(stored()).toEqual(kept)
+    expect(list.mock.calls.map(([options]) => options?.limit)).toEqual([100, 100, 100])
+  })
+
+  it('keeps listing while R2 says the listing is truncated, even after a short page', async () => {
+    const { sam } = await people()
+    for (let n = 0; n < 3; n++) await media.put(mediaObjectKey(sam.id, uuid(n)), new Uint8Array([1]))
+    const list = media.list
+    vi.spyOn(media, 'list').mockImplementation((options) => list({ ...options, limit: 1 }))
+
+    expect(await cleanUp(env, Date.now() + 2 * DAY)).toEqual({ ...NOTHING, orphans: 3 })
+    expect(stored()).toEqual([])
+  })
+
+  it('works in passes of 100, at most 50 a step', async () => {
+    const { me } = await people()
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5001)
+         INSERT INTO sessions (token_hash, user_id, expires_at) SELECT 'h' || i, ?, ? FROM n`,
+      )
+      .bind(me.id, NOW)
+      .run()
+
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, sessions: 5000 })
+    expect(await count('sessions')).toBe(1)
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, sessions: 1 })
+  })
+
+  it('removes more than one pass of recipes, files, grants and AI-use rows in one run', async () => {
+    const { sam, me } = await people()
+    const live = await file(sam, 999, NOW)
+    for (let n = 0; n < 101; n++) {
+      await recipe(`r${n}`, sam, me, NOW - 31 * DAY)
+      await file(sam, n, NOW - 2 * DAY)
+      await grant(`g${n}`, live, me, NOW)
+      await aiUse(me, `2026-${n}`)
+    }
+
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, recipes: 101, media: 101, grants: 101, aiUses: 101 })
+    expect(stored()).toEqual([live])
+  })
+
+  it('goes on after a step fails, names the step, and logs no error message', async () => {
+    const { me } = await people()
+    await session('spent', me, NOW)
+    await aiUse(me, '2020-01-01')
+    await db.prepare("CREATE TRIGGER no_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'secret-key'); END").run()
+    const log = vi.spyOn(console, 'log')
+    const error = vi.spyOn(console, 'error')
+    log.mockClear()
+
+    expect(await cleanUp(env, NOW)).toEqual({ ...NOTHING, aiUses: 1, failed: ['sessions'] })
+    expect(log.mock.calls).toHaveLength(1)
+    expect(JSON.parse(log.mock.calls[0]![0] as string)).toMatchObject({ aiUses: 1, sessions: 0, failed: ['sessions'] })
+    expect(JSON.stringify([log.mock.calls, error.mock.calls])).not.toContain('secret-key')
+  })
+
+  it('counts the rows it removed when R2 delete fails, and a later run removes the objects', async () => {
+    const { sam, me } = await people()
+    await file(sam, 1, Date.now() - 2 * DAY)
+    await session('spent', me, NOW)
+    const later = Date.now() + 2 * DAY
+    media.failDelete = true
+
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, media: 1, sessions: 1, failed: ['media', 'orphans'] })
+    expect(await count('media')).toBe(0)
+    expect(stored()).toHaveLength(1)
+
+    media.failDelete = false
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, orphans: 1 })
+    expect(stored()).toEqual([])
+  })
+
+  it('logs one line of counts, with no keys, ids, names or titles', async () => {
+    const { sam, me } = await people()
+    await recipe('old', sam, me, NOW - 31 * DAY)
+    await file(sam, 1, NOW - 2 * DAY)
+    const log = vi.spyOn(console, 'log')
+    log.mockClear()
+
+    await cleanUp(env, NOW)
+    expect(log.mock.calls).toHaveLength(1)
+    const line = JSON.parse(log.mock.calls[0]![0] as string) as { ms: number }
+    expect(line).toEqual({ cron: 'cleanup', recipes: 1, media: 1, grants: 0, sessions: 0, aiUses: 0, orphans: 0, ms: expect.any(Number) })
+  })
+})
+
+describe('scheduled', () => {
+  it('runs the cleanup and lets the runtime wait for it', async () => {
+    const { me } = await people()
+    await session('spent', me, Date.now() - 1)
+    const waiting: Promise<unknown>[] = []
+    const ctx = { waitUntil: (p: Promise<unknown>) => void waiting.push(p) } as unknown as ExecutionContext
+
+    worker.scheduled({} as ScheduledController, env, ctx)
+    expect(waiting).toHaveLength(1)
+    await waiting[0]
+    expect(await count('sessions')).toBe(0)
+  })
+})
