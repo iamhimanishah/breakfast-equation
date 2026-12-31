@@ -4,7 +4,7 @@
 import { parseLine, parseRecipe, readUnit, type ParsedLine } from '../../engine/parse'
 import { ACTIONS, type Action } from '../figure/actions'
 import { MAX_STEP_TEXT, MAX_STEPS } from './limits.ts'
-import { amountFirst, INGREDIENTS_HEADING, isHeading, linesOf, METHOD_HEADING, namesAMethod, NOTES_HEADING, sameLine, titleText, withoutEmojis } from './lines.ts'
+import { amountFirst, COOKING_VERBS, INGREDIENTS_HEADING, isHeading, linesOf, METHOD_HEADING, namesAMethod, NOTES_HEADING, sameLine, titleText, withoutEmojis } from './lines.ts'
 
 export type StepAction = Exclude<Action, 'wave'>
 export const STEP_ACTIONS: readonly StepAction[] = ACTIONS.filter((a): a is StepAction => a !== 'wave')
@@ -76,16 +76,6 @@ export const EXAMPLE = {
   ] satisfies DraftStep[] as DraftStep[],
 }
 
-// A line opening with one of these is an instruction. Separate from the action keywords, which
-// include food words. "meanwhile" is no verb, but it opens a method line all the same.
-const COOKING_VERBS = new Set(
-  ('add assemble bake beat blend boil brush chill chop combine cook cool cover crack cut dice drain drizzle flip ' +
-    'fold fry garnish grate grill halve heat knead layer leave let mash melt microwave mix peel place poach pour ' +
-    'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
-    'sprinkle squeeze steam stir toast top toss transfer wash warm whisk ' +
-    'bring discard divide dust fill finish grease line marinate meanwhile press reduce refrigerate return sear ' +
-    'shake sift spray strain sweeten thicken turn wrap cream').split(' '),
-)
 // List markers: "1." "2)" "3:" (also right before a letter, "1.Boil"), "4 - " (but "1 - 2 cups" is
 // a range), "Step 5" alone or with any of those, or a bullet: - * • · or an en or em dash.
 // "1.5 cups" is not a marker.

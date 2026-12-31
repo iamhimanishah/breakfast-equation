@@ -148,7 +148,7 @@ describe('round 3 cases', () => {
     expect(read2.rows).not.toContain('200 g cream cheese')
   })
 
-  it('a line with no cooking verb below the rows is no intro, above a bare second Ingredients heading too', () => {
+  it('keeps a line with no cooking verb below the rows, above a bare second Ingredients heading too', () => {
     const { steps } = read(lines('Carrot cake', '200g flour', '2 carrots, grated', '', 'How to make it:', 'Preheat oven to 180C.', 'In goes the carrot.', '', 'Ingredients', '200g cream cheese', 'Beat it.'))
     expect(steps).toContain('In goes the carrot')
   })
@@ -341,7 +341,7 @@ describe('bold, italic and struck text', () => {
 describe('left out', () => {
   it.each([
     '#pancakes #breakfast #healthy', '#pancakes', '.\n.\n#oats, #eggs', '#गरम #breakfast', '@maya.cooks', '@maya.cooks, @ari_eats', 'Follow @maya.cooks for more!',
-    'Recipe by @maya_cooks 💛', '📸 Inspired by @maya.cooks', '320 kcal | 28g P | 30g C | 8g F', 'Macros: 320 kcal, 28 g protein', 'Calories: 320',
+    'Recipe by @maya_cooks 💛', '📸 Inspired by @maya.cooks', 'Inspired by the amazing @maya.cooks', "Adapted from @maya.cooks's book", 'Photo: @maya.cooks', '320 kcal | 28g P | 30g C | 8g F', 'Macros: 320 kcal, 28 g protein', 'Calories: 320',
     '🔥 320 calories per serving', 'Protein: 28g', 'Carbs: 30 g', '\u2800', '\u2063',
     'Save this for later 💾', 'Share it with a friend!', 'Follow for more 💛', 'Follow me for easy recipes', 'Tag a friend who needs this', 'Let me know if you try it!',
     'Would you try this? 👇', 'Link in bio', 'Comment RECIPE and I will send it', 'Like and share!', 'Save & share! 💛', 'Full recipe on my blog!',
@@ -378,11 +378,15 @@ describe('left out', () => {
   it.each([
     'Set the oven to #2.', 'Email me@example.com about it.', 'Save the egg whites for later.', 'Save it for the sauce.', 'Save this for the topping.', 'Save and reuse the oil.',
     'Save this water for the sauce.', 'Save this stock, you will need it to loosen the risotto.', 'Save this for last: add the butter.', 'Save this for your sauce.',
+    'By now the dal should be soft, so stir in @amul butter.', 'From the fridge, take out the @philadelphia cream cheese 30 minutes before.',
+    'By hand, spread the @nutella over it.', 'From here, top with granola from @traderjoes.', 'From there add @amul butter and stir.', 'Save this for later in a jar, it keeps 2 weeks.',
+    'By then, the @amul butter should be soft.',
     'Save this recipe water.', 'Let me know when it boils.', 'Would you believe it, stir again.', 'Like and fold gently.', 'Link in the sausages.', 'Recipe in 3 parts: mix, rest, bake.',
     'Share it with a sprinkle of salt.', 'Comment on texture: it is soft.', 'How to make the sauce: whisk it.', 'Instructions for the oven: preheat.',
     'Follow the packet instructions.', 'Share between two plates.', 'Share it between two bowls.', 'Like a crepe, it should be thin.', 'Like this, fold it over.',
   ])('but not %j', (step) => {
-    expect(read(paste({ steps: ['Mash the banana.', step] })).steps).toEqual(['Mash the banana', step.replace(/\.$/, '')])
+    // A brand keeps its name and loses its "@", as in "200 g @fage yogurt".
+    expect(read(paste({ steps: ['Mash the banana.', step] })).steps).toEqual(['Mash the banana', step.replace(/\.$/, '').replace(/(?<=^|\s)@(?=\p{L})/gu, '')])
   })
 })
 

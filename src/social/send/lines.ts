@@ -54,10 +54,24 @@ const UNFINISHED = /(?:^|\s)(?:the|an?|some|your|of|with|and|or|in|into|on|to|fo
 const ONLY_TAGS = /^(?:[#@]\p{L}[\p{L}\p{M}\p{N}_.]*[\s,]*)+$/u
 const NAME_SIGN = /(?<=^|[\s(])[@#](?=\p{L})/gu
 // Whose recipe it is, and what the reader should do with the post. Not what to cook.
-const CREDIT = /^(?:follow|tag|recipe|credits?|by|via|from|inspired|adapted|photo|video)\b.*@\p{L}/iu
+// A line opening with one of these is an instruction. Separate from the action keywords, which
+// include food words. "meanwhile" is no verb, but it opens a method line all the same.
+export const COOKING_VERBS = new Set(
+  ('add assemble bake beat blend boil brush chill chop combine cook cool cover crack cut dice drain drizzle flip ' +
+    'fold fry garnish grate grill halve heat knead layer leave let mash melt microwave mix peel place poach pour ' +
+    'preheat put remove rest rinse roast roll scoop scramble season serve set simmer slice soak spoon spread ' +
+    'sprinkle squeeze steam stir toast top toss transfer wash warm whisk ' +
+    'bring discard divide dust fill finish grease line marinate meanwhile press reduce refrigerate return sear ' +
+    'shake sift spray strain sweeten thicken turn wrap cream').split(' '),
+)
+// A sentence with a cooking verb is a step, whatever names it holds: "By now, stir in @amul butter."
+const holdsVerb = (text: string) => (text.match(/[a-z]+/gi) ?? []).some((word) => COOKING_VERBS.has(word.toLowerCase()))
+
+// The account comes soon after the word, with no comma or full stop between.
+const CREDIT = /^(?:follow|tag|recipe|credits?|by|via|from|inspired|adapted|photo|video)\b[^@,.!?]{0,30}@\p{L}/iu
 const ABOUT_THE_POST = new RegExp(
   [
-    'save this(?: (?:post|recipe|reel|video|one))?(?=\\W*$| for later\\b(?!:)| for (?:your next|when you)\\b)',
+    'save this(?: (?:post|recipe|reel|video|one))?(?=\\W*$| for later\\W*$| for (?:your next|when you)\\b)',
     'save (?:and|&) share\\b',
     'share (?:this|it) with (?:me|us|someone|anyone|everyone|(?:an?|your|the) (?:\\w+ )?(?:friends?|family|bestie|partner|mom|mum))\\b',
     'follow (?:me|us|for|along)\\b',
@@ -129,7 +143,7 @@ function withoutPostTalk(line: string): string {
   const sentences = line.split(/(?<=[.!?])\s+/)
   const kept = sentences.filter((sentence) => {
     const plain = sentence.replace(/^[^\p{L}\p{N}@]+/u, '')
-    return !CREDIT.test(plain) && !ABOUT_THE_POST.test(plain)
+    return !(CREDIT.test(plain) && !holdsVerb(plain)) && !ABOUT_THE_POST.test(plain)
   })
   if (kept.length === sentences.length) return line.replace(NAME_SIGN, '')
   // "3. Save this!" leaves only its number.
