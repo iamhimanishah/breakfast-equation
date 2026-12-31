@@ -13,6 +13,7 @@ import {
   addMedia,
   areFriends,
   befriendWithInvite,
+  bytesUploadedSince,
   cancelInvite,
   countAiUses,
   countFriends,
@@ -37,6 +38,7 @@ import {
   listSent,
   MAX_OPEN_INVITES,
   openRecipe,
+  recipientsSentSince,
   removeFriendship,
   removeMedia,
   sendRecipe,
@@ -78,6 +80,10 @@ const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
 const DAILY_AI_PER_USER = 10
+/** Per person, in any 24 hours. Soft caps: two requests at the same moment may both pass. */
+const DAILY_UPLOAD_BYTES = 200 * 1024 * 1024
+const DAILY_RECIPIENTS = 100
+const DAY_MS = 24 * 60 * 60 * 1000
 /** `<createdAt>.<id>`. 15 digits keeps the time a safe integer. */
 const FEED_CURSOR = /^(\d{1,15})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 const FACE_PATH = /^\/api\/faces\/([0-9a-f-]{36})$/
@@ -107,6 +113,8 @@ const LENGTH_REQUIRED = { error: 'length_required', message: 'The upload needs a
 const AI_FAILED = { error: 'ai_failed', message: 'The AI breakdown is not available right now. Your steps are still here to edit.' }
 const AI_UNREADABLE = { error: 'ai_unreadable', message: 'The AI reply could not be used. Your steps are still here to edit.' }
 const AI_OFF = { error: 'ai_limit', message: 'AI breakdowns are turned off right now. Your steps are still here to edit.' }
+const UPLOAD_LIMIT = { error: 'upload_limit', message: "You've uploaded 200 MB today. Try again tomorrow." }
+const SEND_LIMIT = { error: 'send_limit', message: "You've sent 100 recipes today. Try again tomorrow." }
 const BAD_MEDIA = { error: 'bad_media', message: 'Send a JPEG, PNG or WebP photo, or an MP4, MOV or WebM video.' }
 const MEDIA_TOO_LARGE: Record<MediaKind, { error: string; message: string }> = {
   image: { error: 'too_large', message: `The photo is over ${MAX_MEDIA_BYTES.image / 1_048_576} MB.` },
@@ -587,9 +595,9 @@ function dailyAiPerUser(env: Env): number {
 
 /**
  * POST /api/media with a step's raw photo or video as the body. Nothing reaches R2 until the declared
- * type, the Content-Length (required, and within the cap for its kind) and the magic bytes pass. The row
- * is written after the object, which is deleted again if the row cannot be saved. The app only ever sees
- * the uuid at the end of the R2 key.
+ * type, the Content-Length (required, within the cap for its kind and within what is left of the day's
+ * uploads) and the magic bytes pass. The row is written after the object, which is deleted again if the
+ * row cannot be saved. The app only ever sees the uuid at the end of the R2 key.
  */
 async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -600,6 +608,7 @@ async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Pro
   const length = declaredLength(req)
   if (length === null) return json(411, LENGTH_REQUIRED, cors)
   if (length > MAX_MEDIA_BYTES[kind]) return json(413, MEDIA_TOO_LARGE[kind], cors)
+  if ((await bytesUploadedSince(env.DB, user.id, now - DAY_MS)) + length > DAILY_UPLOAD_BYTES) return json(429, UPLOAD_LIMIT, cors)
   if (!req.body) return json(415, BAD_MEDIA, cors)
 
   const reader: Reader = req.body.getReader()
@@ -637,9 +646,9 @@ async function dropMedia(req: Request, env: Env, now: number, id: string, cors: 
  * POST /api/recipes `{id, title, ingredients, steps, servings?, recipientIds}`. `id` is the app's own for
  * this send: the same id from the same sender is a retry, answered as sent without writing. Otherwise every
  * check runs before any write: the limits (bad_recipe), then that each recipient is an accepted friend
- * (bad_recipients), then that each step's file is the sender's upload of the stated kind (bad_media). One
- * batch then writes a recipe row per recipient, the feed item and the media links, so a refused or failed
- * send leaves nothing.
+ * (bad_recipients), then that each step's file is the sender's upload of the stated kind (bad_media), then
+ * that the send fits in the day's recipients (send_limit). One batch then writes a recipe row per
+ * recipient, the feed item and the media links, so a refused or failed send leaves nothing.
  */
 async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -661,6 +670,7 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
   if (!attached.every(({ key, type }) => kinds.get(key) === type)) return json(400, MISSING_MEDIA, cors)
 
   const { id, payload, recipientIds } = send
+  if ((await recipientsSentSince(env.DB, user.id, now - DAY_MS)) + recipientIds.length > DAILY_RECIPIENTS) return json(429, SEND_LIMIT, cors)
   try {
     await sendRecipe(env.DB, { id, senderId: user.id, title: send.recipe.title, payload, recipientIds, mediaKeys: keys }, now)
   } catch (e) {

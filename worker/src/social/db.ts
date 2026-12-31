@@ -295,6 +295,15 @@ export async function sendRecipe(
   ])
 }
 
+/** How many recipients the sender's sends after `since` went to. From feed_items, since an opened recipe's row is gone. */
+export async function recipientsSentSince(db: D1Database, senderId: string, since: number): Promise<number> {
+  const row = await db
+    .prepare('SELECT COALESCE(SUM(recipient_count), 0) AS n FROM feed_items WHERE sender_id = ? AND created_at > ?')
+    .bind(senderId, since)
+    .first<{ n: number }>()
+  return row!.n
+}
+
 /** Who sent the feed item `id`, or null when there is none. */
 export async function findFeedSender(db: D1Database, id: string): Promise<string | null> {
   const row = await db.prepare('SELECT sender_id AS senderId FROM feed_items WHERE id = ?').bind(id).first<{ senderId: string }>()
@@ -309,6 +318,12 @@ export async function addMedia(db: D1Database, media: Media, now: number): Promi
     .prepare('INSERT INTO media (key, owner_id, kind, content_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(media.key, media.ownerId, media.kind, media.contentType, media.bytes, now)
     .run()
+}
+
+/** The bytes of the owner's uploads made after `since`. */
+export async function bytesUploadedSince(db: D1Database, ownerId: string, since: number): Promise<number> {
+  const row = await db.prepare('SELECT COALESCE(SUM(bytes), 0) AS n FROM media WHERE owner_id = ? AND created_at > ?').bind(ownerId, since).first<{ n: number }>()
+  return row!.n
 }
 
 /** The owner's media among `keys`, with their kinds. Keys that are not theirs are left out. */
