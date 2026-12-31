@@ -211,8 +211,8 @@ describe('cleanUp', () => {
   it('counts the rows it removed when R2 delete fails, and a later run removes the objects', async () => {
     const { sam, me } = await people()
     await file(sam, 1, Date.now() - 2 * DAY)
-    await session('spent', me, NOW)
     const later = Date.now() + 2 * DAY
+    await session('spent', me, later)
     media.failDelete = true
 
     expect(await cleanUp(env, later)).toEqual({ ...NOTHING, media: 1, sessions: 1, failed: ['media', 'orphans'] })
