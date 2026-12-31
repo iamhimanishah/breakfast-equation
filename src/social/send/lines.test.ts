@@ -340,14 +340,28 @@ describe('bold, italic and struck text', () => {
 
 describe('left out', () => {
   it.each([
-    '#pancakes #breakfast #healthy', '#pancakes', '.\n.\n#oats, #eggs', '#गरम #breakfast', '@maya.cooks', '@maya.cooks, @ari_eats', 'Follow @maya.cooks for more!',
-    'Recipe by @maya_cooks 💛', '📸 Inspired by @maya.cooks', 'Inspired by the amazing @maya.cooks', "Adapted from @maya.cooks's book", 'Photo: @maya.cooks', '320 kcal | 28g P | 30g C | 8g F', 'Macros: 320 kcal, 28 g protein', 'Calories: 320',
+    '#pancakes #breakfast #healthy', '#pancakes', '.\n.\n#oats, #eggs', '#गरम #breakfast', '@maya.cooks', '@maya.cooks, @ari_eats',
+    '320 kcal | 28g P | 30g C | 8g F', 'Macros: 320 kcal, 28 g protein', 'Calories: 320',
     '🔥 320 calories per serving', 'Protein: 28g', 'Carbs: 30 g', '\u2800', '\u2063',
     'Save this for later 💾', 'Share it with a friend!', 'Follow for more 💛', 'Follow me for easy recipes', 'Tag a friend who needs this', 'Let me know if you try it!',
     'Would you try this? 👇', 'Link in bio', 'Comment RECIPE and I will send it', 'Like and share!', 'Save & share! 💛', 'Full recipe on my blog!',
   ])('%j', (line) => {
     expect(read(paste({ end: ['', line] }))).toEqual(PLAIN)
   })
+
+  // Every rule for credits also deleted real steps ("From the @lidl bag, use half the spinach."), so a
+  // credit stays as a step the sender deletes, as on main. Its "@" comes off.
+  it.each(['Follow @maya.cooks for more!', 'Recipe by @maya_cooks 💛', '📸 Inspired by @maya.cooks', 'Inspired by the amazing @maya.cooks', "Adapted from @maya.cooks's book", 'Photo: @maya.cooks'])(
+    'but a credit %j stays as a step, without its "@"',
+    (line) => {
+      const { rows, steps } = read(paste({ end: ['', line] }))
+      expect(rows).toEqual(ROWS)
+      expect(steps.slice(0, 3)).toEqual(PLAIN.steps)
+      expect(steps).toHaveLength(4)
+      expect(steps[3]).toContain('maya')
+      expect(steps[3]).not.toContain('@')
+    },
+  )
 
   it('a numbered line about the post, with its number', () => {
     expect(read(paste({ steps: ['1. Whisk it.', '2. Fry it.', '3. Save this for later!'] })).steps).toEqual(['Whisk it', 'Fry it'])
@@ -371,7 +385,8 @@ describe('left out', () => {
 
   it('but not a brand among the ingredients or the steps', () => {
     expect(read(paste({ rows: ['200 g @fage yogurt', '1 scoop (@myprotein) whey'], steps: ['Mash it.', 'Top with @gfree granola. Tag @maya.cooks if you try it!'] }))).toMatchObject({
-      rows: ['200 g fage yogurt', '1 scoop whey'], steps: ['Mash it', 'Top with gfree granola'],
+      // The credit stays as a step the sender deletes, as on main.
+      rows: ['200 g fage yogurt', '1 scoop whey'], steps: ['Mash it', 'Top with gfree granola', 'Tag maya.cooks if you try it'],
     })
   })
 
@@ -380,7 +395,8 @@ describe('left out', () => {
     'Save this water for the sauce.', 'Save this stock, you will need it to loosen the risotto.', 'Save this for last: add the butter.', 'Save this for your sauce.',
     'By now the dal should be soft, so stir in @amul butter.', 'From the fridge, take out the @philadelphia cream cheese 30 minutes before.',
     'By hand, spread the @nutella over it.', 'From here, top with granola from @traderjoes.', 'From there add @amul butter and stir.', 'Save this for later in a jar, it keeps 2 weeks.',
-    'By then, the @amul butter should be soft.',
+    'By then, the @amul butter should be soft.', 'Follow the @quaker packet instructions for the oats.', 'From the @lidl bag, use half the spinach.',
+    'From a jar of @nutella, dollop a spoonful on each bun.', 'By now the @amul butter will be soft enough.',
     'Save this recipe water.', 'Let me know when it boils.', 'Would you believe it, stir again.', 'Like and fold gently.', 'Link in the sausages.', 'Recipe in 3 parts: mix, rest, bake.',
     'Share it with a sprinkle of salt.', 'Comment on texture: it is soft.', 'How to make the sauce: whisk it.', 'Instructions for the oven: preheat.',
     'Follow the packet instructions.', 'Share between two plates.', 'Share it between two bowls.', 'Like a crepe, it should be thin.', 'Like this, fold it over.',
@@ -554,7 +570,7 @@ describe('random marks', () => {
         ...(listed ? [heading(['Ingredients', 'INGREDIENTS', 'What you need', 'You will need'])] : []), ...rows.map(line), '',
         ...(headed ? [heading(['Method', 'Directions', 'Cooking steps'])] : []),
         ...steps.map((s, n) => (numbered ? `${n + 1}\uFE0F\u20E3 ${around(s)}` : line(s))),
-        ...(g.chance(0.4) ? ['.', '#breakfast #easy'] : []), ...(g.chance(0.2) ? ['Follow @maya.cooks 💛'] : []),
+        ...(g.chance(0.4) ? ['.', '#breakfast #easy'] : [])
       )
       const [wanted, got] = [read(plain), read(marked)]
       const words = (s: string) => s.replace(/[^\p{L}\p{N} -]+/gu, '').trim()
