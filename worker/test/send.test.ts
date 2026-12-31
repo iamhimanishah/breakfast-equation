@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
-import { acceptRequest, type User } from '../src/social/db.ts'
+import { acceptRequest, sendRecipe, type User } from '../src/social/db.ts'
 import {
   addUser,
   ask,
@@ -877,6 +877,50 @@ describe('daily send limit', () => {
     }
     expect(await count('recipes')).toBe(0)
     await expectRefused(await send(cookie, recipe([fay.id])))
+  })
+
+  /** A database where `meanwhile` runs after a send has looked up its id and before it counts the day's recipients. */
+  const beforeCount = (meanwhile: () => Promise<unknown>) =>
+    new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'prepare') return Reflect.get(target, prop)
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          if (!sql.includes('SUM(recipient_count)')) return statement
+          return {
+            bind: (...values: unknown[]) => ({
+              first: async () => {
+                await meanwhile()
+                return statement.bind(...values).first()
+              },
+            }),
+          }
+        }
+      },
+    })
+
+  const sendTo = (database: D1Database, cookie: string, body: unknown) =>
+    call('POST', '/api/recipes', { cookie, body }, testEnv({ DB: database, MEDIA: media as unknown as Env['MEDIA'] }))
+
+  it('answers a retry as sent when its own send fills the limit while it is being checked', async () => {
+    const { me, fay, gus, cookie } = await ready()
+    await earlier(me.id, 98)
+    const body = recipe([fay.id, gus.id])
+    const original = () =>
+      sendRecipe(db, { id: body.id, senderId: me.id, title: body.title, payload: '{}', recipientIds: body.recipientIds, mediaKeys: [] }, NOW)
+    const res = await sendTo(beforeCount(original), cookie, body)
+    expect(res.status).toBe(201)
+    expect(((await res.json()) as { sentTo: { name: string }[] }).sentTo.map(({ name }) => name).sort()).toEqual(['Fay', 'Gus'])
+    expect((await db.prepare('SELECT id FROM feed_items WHERE id = ?').bind(body.id).all()).results).toHaveLength(1)
+    expect(await count('recipes')).toBe(2)
+  })
+
+  it('still answers 429 send_limit when a different send fills the limit while it is being checked', async () => {
+    const { me, fay, cookie } = await ready()
+    await earlier(me.id, 99)
+    await expectRefused(await sendTo(beforeCount(() => earlier(me.id, 1)), cookie, recipe([fay.id])))
+    expect(await count('feed_items')).toBe(2)
+    expect(await count('recipes')).toBe(0)
   })
 
   it('names what is wrong with a send before the limit', async () => {
