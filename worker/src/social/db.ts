@@ -432,6 +432,22 @@ export async function openRecipe(
   return deleted ? { ...sender(first), ...deleted, tokens } : null
 }
 
+/** The file `token` lets `viewerId` load, while the grant lasts. A grant is not used up: a video asks for many ranges. */
+export async function findGrant(
+  db: D1Database,
+  token: string,
+  viewerId: string,
+  now: number,
+): Promise<{ mediaKey: string; contentType: string; bytes: number } | null> {
+  return db
+    .prepare(
+      `SELECT m.key AS mediaKey, m.content_type AS contentType, m.bytes FROM media_grants g JOIN media m ON m.key = g.media_key
+       WHERE g.token_hash = ? AND g.viewer_id = ? AND g.expires_at > ?`,
+    )
+    .bind(await sha256(token), viewerId, now)
+    .first<{ mediaKey: string; contentType: string; bytes: number }>()
+}
+
 export async function countAiUses(db: D1Database, userId: string, day: string): Promise<number> {
   const row = await db.prepare('SELECT count FROM ai_uses WHERE user_id = ? AND day = ?').bind(userId, day).first<{ count: number }>()
   return row?.count ?? 0

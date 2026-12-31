@@ -22,6 +22,7 @@ import {
   findUserByGoogleSub,
   findUserById,
   findFeedSender,
+  findGrant,
   findInvite,
   findOwnMedia,
   finishOnboarding,
@@ -172,8 +173,9 @@ async function dispatch(
   if (route === 'GET /api/feed') return feed(req, url, env, now, cors)
   if (route === 'POST /api/breakdown') return breakdown(req, env, now, cors, note)
   if (route === 'POST /api/media') return uploadMedia(req, env, now, cors)
-  const mediaItem = req.method === 'DELETE' ? MEDIA_PATH.exec(url.pathname) : null
-  if (mediaItem) return dropMedia(req, env, now, mediaItem[1]!, cors)
+  const mediaItem = MEDIA_PATH.exec(url.pathname)
+  if (mediaItem && req.method === 'GET') return serveMedia(req, env, now, mediaItem[1]!, cors)
+  if (mediaItem && req.method === 'DELETE') return dropMedia(req, env, now, mediaItem[1]!, cors)
   if (route === 'POST /api/recipes') return sendToFriends(req, env, now, cors)
   if (route === 'GET /api/inbox') return inbox(req, env, now, cors)
   const opened = req.method === 'POST' ? OPEN_PATH.exec(url.pathname) : null
@@ -364,6 +366,60 @@ async function serveFace(req: Request, env: Env, now: number, userId: string, co
       'Cache-Control': 'private, max-age=31536000, immutable',
     },
   })
+}
+
+/**
+ * GET /api/media/:id?g=<token>: a step file, for the viewer the grant was made for. Every refusal is the same
+ * 404, so the answer never says whether a file exists. A Range request gets that part of the file.
+ */
+async function serveMedia(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
+  const viewer = await readSession(env.DB, req.headers.get('Cookie'), now)
+  const token = new URL(req.url).searchParams.get('g')
+  const grant = viewer && token ? await findGrant(env.DB, token, viewer.id, now) : null
+  if (!grant?.mediaKey.endsWith(`/${id}`)) return json(404, NOT_FOUND, cors)
+
+  const size = grant.bytes
+  const range = byteRange(req.headers.get('Range'), size)
+  const headers = {
+    ...cors,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cache-Control': 'private, no-store',
+    'Accept-Ranges': 'bytes',
+  }
+  if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+
+  const object = await env.MEDIA.get(grant.mediaKey, range ? { range: range.r2 } : undefined)
+  if (!object) return json(404, NOT_FOUND, cors)
+  return new Response(object.body, {
+    status: range ? 206 : 200,
+    headers: {
+      ...headers,
+      'Content-Type': grant.contentType,
+      'Content-Length': String(range ? range.end - range.start + 1 : size),
+      ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}),
+    },
+  })
+}
+
+/**
+ * The one range a Range header asks of a file of `size` bytes: `bytes=a-b`, `bytes=a-` or `bytes=-n`. Null means
+ * send the whole file, which RFC 9110 allows for a header that is malformed or asks for several ranges.
+ */
+function byteRange(header: string | null, size: number): { start: number; end: number; r2: R2Range } | 'unsatisfiable' | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? '')
+  if (!match) return null
+  const [, first, last] = match
+  if (!first) {
+    if (!last) return null
+    const suffix = Math.min(Number(last), size)
+    return suffix ? { start: size - suffix, end: size - 1, r2: { suffix } } : 'unsatisfiable'
+  }
+  const start = Number(first)
+  if (last && Number(last) < start) return null
+  if (start >= size) return 'unsatisfiable'
+  const end = last ? Math.min(Number(last), size - 1) : size - 1
+  return { start, end, r2: { offset: start, length: end - start + 1 } }
 }
 
 async function friendsPage(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
