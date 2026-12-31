@@ -555,6 +555,17 @@ describe('uploadMedia', () => {
     expect(FakeXhr.last.aborted).toBe(true)
   })
 
+  it('gives up after 30 seconds on an upload that never starts', async () => {
+    vi.useFakeTimers()
+    let failure: unknown
+    void uploadMedia(BLOB).catch((e: unknown) => (failure = e))
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(failure).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(failure).toMatchObject({ code: 'network' })
+    expect(FakeXhr.last.aborted).toBe(true)
+  })
+
   it('leaves no timer behind once it is answered', async () => {
     vi.useFakeTimers()
     const result = uploadMedia(BLOB)

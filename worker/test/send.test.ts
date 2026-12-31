@@ -260,6 +260,18 @@ describe('POST /api/media', () => {
     expect(await count('media')).toBe(0)
   })
 
+  it('answers 500 and keeps no row when R2 reads the whole body and then fails', async () => {
+    const me = await addUser('g-1')
+    media.put = async (_key, value) => {
+      await new Response(value as ReadableStream).arrayBuffer()
+      throw new Error('R2 put failed')
+    }
+    const res = await postMedia(await cookieFor(me), fileOf(MP4, 1000), 'video/mp4', 1000)
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'server' })
+    expect(await count('media')).toBe(0)
+  })
+
   it.each([
     ['holds more than its Content-Length', false],
     ['breaks off', true],
@@ -474,6 +486,15 @@ describe('POST /api/recipes', () => {
     expect((await send(await cookieFor(me), recipe([fay.id], over))).status).toBe(201)
     const row = await db.prepare('SELECT payload FROM recipes').first<{ payload: string }>()
     expect(JSON.parse(row!.payload)).not.toHaveProperty('servings')
+  })
+
+  it('keeps servings of 1', async () => {
+    const me = await addUser('g-me')
+    const fay = await addUser('g-fay')
+    await befriendAll(me, fay)
+    expect((await send(await cookieFor(me), recipe([fay.id], { servings: 1 }))).status).toBe(201)
+    const row = await db.prepare('SELECT payload FROM recipes').first<{ payload: string }>()
+    expect(JSON.parse(row!.payload)).toMatchObject({ servings: 1 })
   })
 
   it('accepts every limit at its edge', async () => {

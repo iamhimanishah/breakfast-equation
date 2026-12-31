@@ -239,6 +239,13 @@ describe('editing a step', () => {
   })
 })
 
+test('a first step over 200 characters blocks Next too', () => {
+  open([step('s1', 'a'.repeat(201)), WHISK, FRY])
+  expect(card(1).getByText('This step is 201 characters. Shorten it to 200 or less.')).toBeTruthy()
+  expect(screen.getByText('Shorten step 1 to 200 characters first.')).toBeTruthy()
+  expect(blocked(next())).toBe(true)
+})
+
 describe('adding and deleting steps', () => {
   test('Add a step opens a card to write in, and its action comes from the text', async () => {
     open()
