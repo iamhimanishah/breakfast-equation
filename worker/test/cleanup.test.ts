@@ -243,6 +243,56 @@ describe('cleanUp', () => {
     expect(logged).not.toContain('media/')
   })
 
+  it('keeps the place of the last page it finished when a deletion throws, and carries on from there', async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    const bad = await filesThenKey(sam, 10, later)
+    await media.put(bad, new Uint8Array([1]))
+    const list = oneKeyPages()
+    const remove = media.delete
+    const failing = vi.spyOn(media, 'delete').mockImplementation(async (keys) => {
+      if ([keys].flat().includes(bad)) throw new Error('R2 delete failed')
+      return remove(keys)
+    })
+
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, failed: ['orphans'] })
+    const saved = mediaObjectKey(sam.id, uuid(9))
+    expect(await column('cleanup_state', 'value')).toEqual([saved])
+
+    failing.mockRestore()
+    list.mockClear()
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, orphans: 1 })
+    expect(list.mock.calls[0]![0]).toMatchObject({ startAfter: saved })
+    expect(stored()).not.toContain(bad)
+  })
+
+  it('gets past the pages it handled when a run is cut off before it ends', async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    const orphan = await filesThenKey(sam, 40, later)
+    await media.put(orphan, new Uint8Array([1]))
+    // Every run gets 30 pages, then never hears back: nothing after that point runs, as at a CPU limit.
+    const list = media.list
+    let pages = 0
+    let cutOff = () => {}
+    vi.spyOn(media, 'list').mockImplementation((options) => {
+      if (++pages <= 30) return list({ ...options, limit: 1 })
+      cutOff()
+      return new Promise<never>(() => {})
+    })
+    /** Runs the cleanup until it ends or is cut off. */
+    const night = () => {
+      pages = 0
+      const stopped = new Promise<void>((resolve) => (cutOff = resolve))
+      return Promise.race([cleanUp(env, later), stopped])
+    }
+
+    await night()
+    expect(stored()).toContain(orphan)
+    await night()
+    expect(stored()).not.toContain(orphan)
+  })
+
   it('works in passes of 100, at most 50 a step', async () => {
     const { me } = await people()
     await db
