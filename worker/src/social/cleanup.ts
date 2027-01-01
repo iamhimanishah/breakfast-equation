@@ -1,4 +1,7 @@
-/** The daily cleanup: expired recipes, and files, grants, sessions and AI-use rows that are spent. */
+/**
+ * The daily cleanup: expired recipes, and files, grants, sessions and AI-use rows that are spent. Then
+ * objects with no row, a stretch of the bucket at a time, going on from where the last run stopped.
+ */
 
 import type { Env } from '../env.ts'
 
@@ -20,6 +23,8 @@ const RECIPE_MS = 30 * DAY_MS
 /** Each step works in passes of at most this many rows or objects, and at most MAX_PASSES of them. */
 const PASS = 100
 const MAX_PASSES = 50
+/** The cleanup_state row that holds the last key the orphan scan listed. */
+const ORPHANS_AFTER = 'orphans_after'
 
 /** Runs `pass` until it says nothing is left, or MAX_PASSES times. */
 async function passes(pass: () => Promise<boolean>): Promise<void> {
@@ -41,12 +46,18 @@ async function deleteRows<T>(env: Env, table: string, where: string, value: numb
   })
 }
 
-/** Deletes objects under media/ that are over a day old and have no row: what a failed upload or delete left. */
+/**
+ * Deletes objects under media/ that are over a day old and have no row: what a failed upload or delete left.
+ * A run that stops before the end of the listing saves its place, and one that reaches the end forgets it.
+ */
 async function deleteOrphans(env: Env, now: number, removed: (n: number) => void) {
+  const saved = await env.DB.prepare('SELECT value FROM cleanup_state WHERE name = ?').bind(ORPHANS_AFTER).first<{ value: string }>()
   let cursor: string | undefined
+  let last: string | undefined
   await passes(async () => {
-    // Only media/: faces share the bucket and have no media rows.
-    const page = await env.MEDIA.list({ prefix: 'media/', limit: PASS, cursor })
+    // Only media/: faces share the bucket and have no media rows. The cursor takes over after the first page.
+    const page = await env.MEDIA.list({ prefix: 'media/', limit: PASS, ...(cursor ? { cursor } : { startAfter: saved?.value }) })
+    last = page.objects.at(-1)?.key ?? last
     const old = page.objects.filter((o) => o.uploaded.getTime() < now - DAY_MS).map((o) => o.key)
     if (old.length) {
       const { results } = await env.DB.prepare('SELECT key FROM media WHERE key IN (SELECT value FROM json_each(?))')
@@ -63,6 +74,14 @@ async function deleteOrphans(env: Env, now: number, removed: (n: number) => void
     cursor = page.truncated ? page.cursor : undefined
     return page.truncated
   })
+  // A cursor left over means the run stopped at its cap with more to list.
+  if (cursor === undefined) {
+    await env.DB.prepare('DELETE FROM cleanup_state WHERE name = ?').bind(ORPHANS_AFTER).run()
+  } else if (last !== undefined) {
+    await env.DB.prepare('INSERT INTO cleanup_state (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value')
+      .bind(ORPHANS_AFTER, last)
+      .run()
+  }
 }
 
 /**

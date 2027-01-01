@@ -18,3 +18,9 @@ CREATE INDEX media_grants_expiry ON media_grants (expires_at);
 -- For the cascades: without these, each media or user delete scans the table.
 CREATE INDEX media_grants_key ON media_grants (media_key);
 CREATE INDEX media_grants_viewer ON media_grants (viewer_id);
+
+-- What the daily cleanup keeps between runs: where its orphan scan of R2 stopped.
+CREATE TABLE cleanup_state (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
