@@ -128,9 +128,10 @@ export function fakeR2() {
       if (bucket.failDelete) throw new Error('R2 delete failed')
       for (const key of [keys].flat()) objects.delete(key)
     },
-    /** Like R2: keys in order, `limit` to a page, and a cursor while the listing is truncated. */
-    async list({ prefix = '', limit = 1000, cursor }: { prefix?: string; limit?: number; cursor?: string } = {}) {
-      const keys = [...objects.keys()].filter((k) => k.startsWith(prefix) && (cursor === undefined || k > cursor)).sort()
+    /** Like R2: keys in order, after `startAfter` or the cursor, `limit` to a page, and a cursor while the listing is truncated. */
+    async list({ prefix = '', limit = 1000, cursor, startAfter }: { prefix?: string; limit?: number; cursor?: string; startAfter?: string } = {}) {
+      const after = cursor ?? startAfter
+      const keys = [...objects.keys()].filter((k) => k.startsWith(prefix) && (after === undefined || k > after)).sort()
       const page = keys.slice(0, limit)
       return {
         objects: page.map((key) => ({ key, uploaded: uploaded.get(key)! })),

@@ -11,7 +11,7 @@ describe('D1 schema', () => {
   it('applies the migrations and has every table', async () => {
     const { results } = await testD1().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()
     expect(results.map((r) => r.name)).toEqual(
-      expect.arrayContaining(['users', 'sessions', 'invites', 'friendships', 'recipes', 'feed_items', 'media', 'recipe_media', 'media_grants']),
+      expect.arrayContaining(['users', 'sessions', 'invites', 'friendships', 'recipes', 'feed_items', 'media', 'recipe_media', 'media_grants', 'cleanup_state']),
     )
   })
 
@@ -22,6 +22,14 @@ describe('D1 schema', () => {
     expect(await columns('media_grants')).toEqual(['token_hash', 'media_key', 'viewer_id', 'expires_at'])
     const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all<{ name: string }>()
     expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['sessions_user', 'media_grants_expiry', 'media_grants_key', 'media_grants_viewer']))
+  })
+
+  it('has one row per name for what the cleanup keeps between runs', async () => {
+    const db = testD1()
+    const insert = db.prepare("INSERT INTO cleanup_state (name, value) VALUES ('n', ?)")
+    await insert.bind('a').run()
+    await expect(insert.bind('b').run()).rejects.toThrow(/UNIQUE constraint/)
+    await expect(db.prepare("INSERT INTO cleanup_state (name) VALUES ('m')").run()).rejects.toThrow(/NOT NULL constraint/)
   })
 
   it('leaves users who signed up before onboarding with onboarded_at NULL', () => {

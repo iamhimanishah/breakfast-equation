@@ -164,6 +164,85 @@ describe('cleanUp', () => {
     expect(stored()).toEqual([])
   })
 
+  /** Makes each listing page hold one key, so a run's 50 passes reach 50 keys. */
+  function oneKeyPages() {
+    const list = media.list
+    return vi.spyOn(media, 'list').mockImplementation((options) => list({ ...options, limit: 1 }))
+  }
+
+  /** `n` files with rows, first in key order, and the key that comes after them all. */
+  async function filesThenKey(owner: User, n: number, createdAt: number) {
+    for (let i = 0; i < n; i++) await file(owner, i, createdAt)
+    return mediaObjectKey(owner.id, uuid(n))
+  }
+
+  it('goes on the next run from where the last one stopped', async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    const orphan = await filesThenKey(sam, 50, later)
+    await media.put(orphan, new Uint8Array([1]))
+    const list = oneKeyPages()
+
+    expect(await cleanUp(env, later)).toEqual(NOTHING)
+    const saved = mediaObjectKey(sam.id, uuid(49))
+    expect(await column('cleanup_state', 'value')).toEqual([saved])
+    list.mockClear()
+
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, orphans: 1 })
+    expect(stored()).not.toContain(orphan)
+    expect(list.mock.calls[0]![0]).toMatchObject({ prefix: 'media/', startAfter: saved })
+  })
+
+  it('forgets its place at the end of the listing, so the next run starts from the first key', async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    await filesThenKey(sam, 60, later)
+    const list = oneKeyPages()
+
+    await cleanUp(env, later)
+    expect(await count('cleanup_state')).toBe(1)
+    await cleanUp(env, later)
+    expect(await count('cleanup_state')).toBe(0)
+    list.mockClear()
+
+    await cleanUp(env, later)
+    expect(list.mock.calls[0]![0]?.startAfter).toBeUndefined()
+    expect(list.mock.calls).toHaveLength(50)
+  })
+
+  it('finds an orphan behind its place once the listing wraps around', async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    await filesThenKey(sam, 60, later)
+    oneKeyPages()
+    expect(await cleanUp(env, later)).toEqual(NOTHING)
+
+    // Sorts before every key the first run listed.
+    const orphan = `media/${sam.id}/!`
+    await media.put(orphan, new Uint8Array([1]))
+
+    expect(await cleanUp(env, later)).toEqual(NOTHING)
+    expect(stored()).toContain(orphan)
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, orphans: 1 })
+    expect(stored()).not.toContain(orphan)
+  })
+
+  it('names the orphan step as failed when its place cannot be saved, and logs no key', async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    await filesThenKey(sam, 60, later)
+    await db.prepare("CREATE TRIGGER no_place BEFORE INSERT ON cleanup_state BEGIN SELECT RAISE(ABORT, 'secret-key'); END").run()
+    oneKeyPages()
+    const log = vi.spyOn(console, 'log')
+    const error = vi.spyOn(console, 'error')
+    log.mockClear()
+
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, failed: ['orphans'] })
+    const logged = JSON.stringify([log.mock.calls, error.mock.calls])
+    expect(logged).not.toContain('secret-key')
+    expect(logged).not.toContain('media/')
+  })
+
   it('works in passes of 100, at most 50 a step', async () => {
     const { me } = await people()
     await db
