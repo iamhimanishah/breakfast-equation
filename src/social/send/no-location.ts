@@ -1,5 +1,6 @@
 // Takes the filming location out of an MP4 or QuickTime video without re-encoding it. The value is
-// overwritten with spaces, so no size or chunk offset changes. Only atoms inside moov are looked at.
+// overwritten in place (text with spaces, a 3GPP loci with zeros), so no size or chunk offset changes.
+// Only atoms inside moov are looked at.
 
 import { videoType } from './video-type.ts'
 
@@ -32,7 +33,9 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
   if (type !== 'video/mp4' && type !== 'video/quicktime') return bytes
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const found: [number, number][] = []
+  /** What to overwrite: from, to, and the byte to write there. */
+  const found: [number, number, number][] = []
+  const SPACE = 0x20
 
   /** The atoms that fill `from` to `to`, which is the whole file at the top level. */
   function atoms(from: number, to: number, parent?: string): Atom[] {
@@ -66,7 +69,7 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
   /** An item's `data` atoms each hold a type, a locale and then the value. */
   function blankData(item: Atom) {
     for (const data of atoms(item.from, item.to)) {
-      if (data.type === 'data') found.push([data.from + 8, data.to])
+      if (data.type === 'data') found.push([data.from + 8, data.to, SPACE])
     }
   }
 
@@ -74,9 +77,18 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
   function blankText({ from, to }: Atom) {
     for (let at = from; at + 4 <= to; ) {
       const end = Math.min(at + 4 + view.getUint16(at), to)
-      found.push([at + 4, end])
+      found.push([at + 4, end, SPACE])
       at = end
     }
+  }
+
+  /**
+   * A 3GPP `loci`: version and flags, which stay, then the name, coordinates and notes. Zeros there
+   * read as empty strings and as 0 degrees.
+   */
+  function blankLoci({ from, to }: Atom) {
+    if (to - from < 4) throw new Unreadable()
+    found.push([from + 4, to, 0])
   }
 
   /** The `ilst` indexes of the location keys. After version, flags and count: size, namespace, name. */
@@ -101,6 +113,8 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
     if (atom.type === '©xyz') {
       if (parent === 'ilst') blankData(atom)
       else blankText(atom)
+    } else if (atom.type === 'loci') {
+      blankLoci(atom)
     } else if (parent === 'ilst') {
       if (located.has(atom.id)) blankData(atom)
     } else if (atom.type === 'meta') {
@@ -119,8 +133,8 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
     throw error
   }
 
-  if (!found.some(([from, to]) => bytes.subarray(from, to).some((b) => b !== 0x20))) return bytes
+  if (!found.some(([from, to, fill]) => bytes.subarray(from, to).some((b) => b !== fill))) return bytes
   const clean = new Uint8Array(bytes)
-  for (const [from, to] of found) clean.fill(0x20, from, to)
+  for (const [from, to, fill] of found) clean.fill(fill, from, to)
   return clean
 }
