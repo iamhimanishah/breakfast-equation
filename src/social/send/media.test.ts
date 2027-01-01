@@ -184,6 +184,23 @@ describe('prepareMedia', () => {
     expect(blob.type).toBe('video/quicktime')
   })
 
+  it('takes the location out of a video, keeping its type and first bytes', async () => {
+    const box = (name: string, ...body: number[]) => [0, 0, 0, 8 + body.length, ...ascii(name), ...body]
+    const head = box('ftyp', ...ascii('qt  '))
+    const clip = (place: string) =>
+      new Uint8Array([...head, ...box('moov', ...box('udta', ...box('\xa9xyz', 0, place.length, 0, 0, ...ascii(place))))])
+    const file = new File([clip('+37.3-122.0/')], 'IMG_2.mov', { type: '', lastModified: 7 })
+    const { blob, type } = await prepareMedia(file)
+    expect(type).toBe('video')
+    expect(blob).toMatchObject({ type: 'video/quicktime', name: 'IMG_2.mov', lastModified: 7 })
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(clip(' '.repeat(12)))
+  })
+
+  it('hands back the very file when a video has no location', async () => {
+    const file = new File([MP4], 'clip.mp4', { type: 'video/mp4' })
+    expect((await prepareMedia(file)).blob).toBe(file)
+  })
+
   it('checks a file typed as a video as one', async () => {
     await expect(prepareMedia(new File([JPEG], 'clip.avi', { type: 'video/x-msvideo' }))).rejects.toThrow(NOT_MEDIA)
   })
