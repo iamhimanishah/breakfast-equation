@@ -683,6 +683,9 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
   return sent()
 }
 
+/** A step as the open answers it. */
+type OpenedStep = Omit<SentRecipe['steps'][number], 'media'> & { media?: { type: MediaKind; url: string | null } }
+
 /** GET /api/inbox: a card for each recipe waiting to be watched. No steps: those come only with the one open. */
 async function inbox(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -693,7 +696,8 @@ async function inbox(req: Request, env: Env, now: number, cors: Cors): Promise<R
 
 /**
  * POST /api/recipes/:id/open: the recipe, once. It is deleted as it is read, and each step file gets a URL
- * that carries a grant for this viewer. A step whose file is no longer there is sent without media.
+ * that carries a grant for this viewer. A step whose file has no grant keeps its media with url null, so the
+ * app can say the file can't be shown.
  */
 async function openSent(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -701,9 +705,10 @@ async function openSent(req: Request, env: Env, now: number, id: string, cors: C
   const opened = await openRecipe(env.DB, { id, recipientId: user.id, now })
   if (!opened) return json(404, GONE, cors)
   const stored = JSON.parse(opened.payload) as SentRecipe
-  const steps = stored.steps.map(({ media, ...step }) => {
-    const token = media && opened.tokens.get(mediaObjectKey(opened.from.id, media.key))
-    return token ? { ...step, media: { url: `/api/media/${media.key}?g=${token}`, type: media.type } } : step
+  const steps = stored.steps.map(({ media, ...step }): OpenedStep => {
+    if (!media) return step
+    const token = opened.tokens.get(mediaObjectKey(opened.from.id, media.key))
+    return { ...step, media: { type: media.type, url: token ? `/api/media/${media.key}?g=${token}` : null } }
   })
   return json(200, { recipe: { ...stored, title: opened.title, from: shownSender(opened), steps } }, cors)
 }

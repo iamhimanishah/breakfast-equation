@@ -15,7 +15,7 @@ type Opened = {
   recipe: {
     title: string
     from: From
-    steps: { text: string; action: string; media?: { url: string; type: string } }[]
+    steps: { text: string; action: string; media?: { url: string | null; type: string } }[]
     ingredients: unknown[]
     servings?: number
   }
@@ -165,6 +165,26 @@ describe('POST /api/recipes/:id/open', () => {
     expect(await db.prepare('SELECT last_opened_at AS at FROM media').first()).toEqual({ at: null })
   })
 
+  it('keeps the media of a step whose file has no grant, with url null', async () => {
+    const { sam, me, cookie } = await pair()
+    await upload(sam, 1, 'image')
+    await upload(sam, 2, 'video')
+    const id = await deliver(sam, [me], {
+      steps: [
+        { ...plain[0]!, media: { key: uuid(1), type: 'image' } },
+        { ...plain[0]!, media: { key: uuid(2), type: 'video' } },
+        plain[0]!,
+      ],
+      mediaKeys: [mediaObjectKey(sam.id, uuid(1)), mediaObjectKey(sam.id, uuid(2))],
+    })
+    await db.prepare('DELETE FROM recipe_media WHERE media_key = ?').bind(mediaObjectKey(sam.id, uuid(1))).run()
+
+    const { recipe } = (await (await open(cookie, id)).json()) as Opened
+    expect(recipe.steps[0]).toEqual({ ...plain[0]!, media: { type: 'image', url: null } })
+    expect(recipe.steps[1]!.media).toEqual({ type: 'video', url: expect.stringContaining(`/api/media/${uuid(2)}?g=`) })
+    expect(recipe.steps[2]).toEqual(plain[0])
+  })
+
   it("answers 404 gone for someone else's recipe, the same as one that never existed, and writes nothing", async () => {
     const { sam, me } = await pair()
     const other = await addUser('g-other')
@@ -197,7 +217,7 @@ describe('POST /api/recipes/:id/open', () => {
     })
 
     const { recipe } = (await (await open(cookie, id)).json()) as Opened
-    const urls = recipe.steps.map((step) => step.media?.url)
+    const urls = recipe.steps.map((step) => step.media?.url ?? undefined)
     const grant = (n: number) => new RegExp(`^/api/media/${uuid(n)}\\?g=[A-Za-z0-9_-]{43}$`)
     expect(urls[0]).toMatch(grant(1))
     expect(urls[1]).toMatch(grant(2))
@@ -282,7 +302,7 @@ describe('GET /api/media/:id', () => {
       mediaKeys: files.map(({ n }) => mediaObjectKey(sam.id, uuid(n))),
     })
     const { recipe } = (await (await open(cookie, id)).json()) as Opened
-    const [video, photo] = recipe.steps.map((step) => step.media!.url) as [string, string]
+    const [video, photo] = recipe.steps.map((step) => step.media!.url!) as [string, string]
     return { sam, me, cookie, video, photo }
   }
 
