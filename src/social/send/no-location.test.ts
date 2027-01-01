@@ -93,6 +93,34 @@ describe('withoutLocation', () => {
     )
   })
 
+  /** A 3GPP location: version and flags, then language, name, role, three 16.16 numbers, body and notes. */
+  const VERSION_FLAGS = [1, 0, 0, 2]
+  const PLACED = join(
+    u16(0x15c7),
+    'Home\0',
+    [1],
+    u32(0xff85ff4a), // longitude -122.0028
+    u32(0x00255604), // latitude 37.3360
+    u32(0x001e0000), // altitude 30
+    'earth\0',
+    'by the door\0',
+  )
+  const ZEROS = new Uint8Array(PLACED.length)
+
+  it.each([
+    ['moov/udta', (loci: Uint8Array) => atom('udta', loci)],
+    ['moov/trak/udta', (loci: Uint8Array) => atom('trak', atom('udta', loci))],
+  ])('zeroes %s/loci after its version and flags', (_path, wrap) => {
+    const build = (body: Uint8Array) =>
+      join(ftyp('isom'), atom('moov', trak(8), wrap(atom('loci', VERSION_FLAGS, body))), atom('mdat', MEDIA))
+    const input = build(PLACED)
+    const copy = input.slice()
+    const output = withoutLocation(input)
+    expect(output).toEqual(build(ZEROS))
+    expect(output).toHaveLength(input.length)
+    expect(input).toEqual(copy)
+  })
+
   it('reads 64-bit sizes', () => {
     expectBlanked((place) => join(ftyp('isom'), atom64('mdat', MEDIA), atom64('moov', atom64('udta', xyz(place)))))
   })
@@ -109,6 +137,7 @@ describe('withoutLocation', () => {
     expectBlanked((place) => join(ftyp('qt  '), atom('moov', atom('udta', xyz(place), u32(0)))))
   })
 
+  const VERSION_FLAGS_ONLY = [0, 0, 0, 0]
   const located = atom('moov', atom('udta', xyz(PLACE)))
   /** `bytes` with its first four replaced by a size. */
   const sized = (bytes: Uint8Array, size: number) => join(u32(size), bytes.subarray(4))
@@ -118,6 +147,11 @@ describe('withoutLocation', () => {
     [
       'has only other keys',
       join(ftyp('qt  '), atom('moov', atom('meta', hdlr, keys('com.apple.quicktime.make'), atom('ilst', item(1, 'Apple'))))),
+    ],
+    ['has its loci already zeroed', join(ftyp('isom'), atom('moov', atom('udta', atom('loci', VERSION_FLAGS_ONLY, [0, 0, 0]))))],
+    [
+      'has a loci too short for its version and flags',
+      join(ftyp('isom'), atom('moov', atom('udta', xyz(PLACE), atom('loci', [0, 0, 0])))),
     ],
     ['has its location already blank', join(ftyp('isom'), atom('moov', atom('udta', xyz(blank(PLACE)))))],
     ['has ©xyz outside moov only', join(ftyp('isom'), atom('udta', xyz(PLACE)))],
