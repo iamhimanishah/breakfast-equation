@@ -48,16 +48,15 @@ async function deleteRows<T>(env: Env, table: string, where: string, value: numb
 
 /**
  * Deletes objects under media/ that are over a day old and have no row: what a failed upload or delete left.
- * A run that stops before the end of the listing saves its place, and one that reaches the end forgets it.
+ * The place in the listing is saved after each page, once its deletions are done, so a run that stops partway
+ * is not repeated from the same start. The page that ends the listing clears it.
  */
 async function deleteOrphans(env: Env, now: number, removed: (n: number) => void) {
   const saved = await env.DB.prepare('SELECT value FROM cleanup_state WHERE name = ?').bind(ORPHANS_AFTER).first<{ value: string }>()
   let cursor: string | undefined
-  let last: string | undefined
   await passes(async () => {
     // Only media/: faces share the bucket and have no media rows. The cursor takes over after the first page.
     const page = await env.MEDIA.list({ prefix: 'media/', limit: PASS, ...(cursor ? { cursor } : { startAfter: saved?.value }) })
-    last = page.objects.at(-1)?.key ?? last
     const old = page.objects.filter((o) => o.uploaded.getTime() < now - DAY_MS).map((o) => o.key)
     if (old.length) {
       const { results } = await env.DB.prepare('SELECT key FROM media WHERE key IN (SELECT value FROM json_each(?))')
@@ -72,16 +71,16 @@ async function deleteOrphans(env: Env, now: number, removed: (n: number) => void
     }
     // R2 may return a short page with more to come, so only `truncated` says when to stop.
     cursor = page.truncated ? page.cursor : undefined
+    const last = page.objects.at(-1)?.key
+    if (!page.truncated) {
+      await env.DB.prepare('DELETE FROM cleanup_state WHERE name = ?').bind(ORPHANS_AFTER).run()
+    } else if (last !== undefined) {
+      await env.DB.prepare('INSERT INTO cleanup_state (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value')
+        .bind(ORPHANS_AFTER, last)
+        .run()
+    }
     return page.truncated
   })
-  // A cursor left over means the run stopped at its cap with more to list.
-  if (cursor === undefined) {
-    await env.DB.prepare('DELETE FROM cleanup_state WHERE name = ?').bind(ORPHANS_AFTER).run()
-  } else if (last !== undefined) {
-    await env.DB.prepare('INSERT INTO cleanup_state (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value')
-      .bind(ORPHANS_AFTER, last)
-      .run()
-  }
 }
 
 /**
