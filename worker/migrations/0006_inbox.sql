@@ -15,3 +15,6 @@ CREATE TABLE media_grants (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX media_grants_expiry ON media_grants (expires_at);
+-- For the cascades: without these, each media or user delete scans the table.
+CREATE INDEX media_grants_key ON media_grants (media_key);
+CREATE INDEX media_grants_viewer ON media_grants (viewer_id);

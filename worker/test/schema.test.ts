@@ -21,7 +21,7 @@ describe('D1 schema', () => {
     expect(await columns('media')).toContain('last_opened_at')
     expect(await columns('media_grants')).toEqual(['token_hash', 'media_key', 'viewer_id', 'expires_at'])
     const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all<{ name: string }>()
-    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['sessions_user', 'media_grants_expiry']))
+    expect(results.map((r) => r.name)).toEqual(expect.arrayContaining(['sessions_user', 'media_grants_expiry', 'media_grants_key', 'media_grants_viewer']))
   })
 
   it('leaves users who signed up before onboarding with onboarded_at NULL', () => {
