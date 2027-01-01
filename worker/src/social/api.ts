@@ -80,7 +80,10 @@ const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
 const DAILY_AI_PER_USER = 10
-/** Per person, in any 24 hours. Soft caps: two requests at the same moment may both pass. */
+/**
+ * Per person, in any 24 hours. Soft caps: uploads and sends already in flight are not counted, so a burst of
+ * parallel requests can go past 200 MB or 100 recipients.
+ */
 const DAILY_UPLOAD_BYTES = 200 * 1024 * 1024
 const DAILY_RECIPIENTS = 100
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -377,8 +380,9 @@ async function serveFace(req: Request, env: Env, now: number, userId: string, co
 }
 
 /**
- * GET /api/media/:id?g=<token>: a step file, for the viewer the grant was made for. Every refusal is the same
- * 404, so the answer never says whether a file exists. A Range request gets that part of the file.
+ * GET /api/media/:id?g=<token>: a step file, for the viewer the grant was made for. Without a live grant of
+ * the viewer's for this file, every request gets the same 404, so the answer never says whether a file exists.
+ * A Range request gets that part of the file; one past the end answers 416 from the stored size, before R2 is read.
  */
 async function serveMedia(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
   const viewer = await readSession(env.DB, req.headers.get('Cookie'), now)
