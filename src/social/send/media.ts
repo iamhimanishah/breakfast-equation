@@ -3,6 +3,7 @@
 import { PlainError } from '../api.ts'
 import { decodePhoto, toBlob } from '../face/encode.ts'
 import { MAX_VIDEO_BYTES } from './limits.ts'
+import { withoutLocation } from './no-location.ts'
 import { videoType, type VideoType } from './video-type.ts'
 
 const MAX_EDGE = 1600
@@ -64,8 +65,16 @@ export async function checkVideo(file: File): Promise<File> {
   return file.type === type ? file : new File([file], file.name, { type, lastModified: file.lastModified })
 }
 
+/** The video without the place it was filmed. The very same file when there is none to take out. */
+async function withoutPlace(file: File): Promise<File> {
+  if (file.type === 'video/webm') return file
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const clean = withoutLocation(bytes) as Uint8Array<ArrayBuffer>
+  return clean === bytes ? file : new File([clean], file.name, { type: file.type, lastModified: file.lastModified })
+}
+
 /** Readies a chosen file, whichever it is. */
 export async function prepareMedia(file: File): Promise<{ blob: Blob; type: 'image' | 'video' }> {
-  if (file.type.startsWith('video/') || (await sniff(file))) return { blob: await checkVideo(file), type: 'video' }
+  if (file.type.startsWith('video/') || (await sniff(file))) return { blob: await withoutPlace(await checkVideo(file)), type: 'video' }
   return { blob: await prepareImage(file), type: 'image' }
 }

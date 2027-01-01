@@ -1,4 +1,126 @@
-/** Stub: the tests come first. */
+// Takes the filming location out of an MP4 or QuickTime video without re-encoding it. The value is
+// overwritten with spaces, so no size or chunk offset changes. Only atoms inside moov are looked at.
+
+import { videoType } from './video-type.ts'
+
+/** iPhone videos name their values in `keys`; every location one starts like this. */
+const LOCATION_KEY = 'com.apple.quicktime.location.'
+/** Atoms that only hold other atoms. `meta` does too, but is read on its own. */
+const CONTAINERS = ['moov', 'trak', 'mdia', 'minf', 'udta', 'ilst']
+
+interface Atom {
+  /** Four bytes as Latin-1 text, so '©' is the byte A9. */
+  type: string
+  /** The type bytes as a number: in an iPhone's `ilst` it is the 1-based index of a key. */
+  id: number
+  /** Where the payload starts and ends. */
+  from: number
+  to: number
+}
+
+/** The atoms don't add up, so nothing in the file can be trusted to be where it seems. */
+class Unreadable extends Error {}
+
+const latin1 = (bytes: Uint8Array) => Array.from(bytes, (b) => String.fromCharCode(b)).join('')
+
+/**
+ * The video with its location blanked, as a copy of the same length. The very same array comes back
+ * when there is nothing to blank, or when the file isn't an MP4 or QuickTime one that can be read.
+ */
 export function withoutLocation(bytes: Uint8Array): Uint8Array {
-  return bytes
+  const type = videoType(bytes)
+  if (type !== 'video/mp4' && type !== 'video/quicktime') return bytes
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const found: [number, number][] = []
+
+  /** The atoms that fill `from` to `to`, which is the whole file at the top level. */
+  function atoms(from: number, to: number, parent?: string): Atom[] {
+    const list: Atom[] = []
+    let at = from
+    while (at < to) {
+      // QuickTime may end a udta with four zero bytes.
+      if (parent === 'udta' && to - at === 4 && view.getUint32(at) === 0) break
+      if (to - at < 8) throw new Unreadable()
+      let size = view.getUint32(at)
+      let header = 8
+      if (size === 1) {
+        header = 16
+        if (to - at < header) throw new Unreadable()
+        size = view.getUint32(at + 8) * 2 ** 32 + view.getUint32(at + 12)
+      } else if (size === 0 && parent === undefined) {
+        size = to - at
+      }
+      if (size < header || size > to - at) throw new Unreadable()
+      list.push({
+        type: latin1(bytes.subarray(at + 4, at + 8)),
+        id: view.getUint32(at + 4),
+        from: at + header,
+        to: at + size,
+      })
+      at += size
+    }
+    return list
+  }
+
+  /** An item's `data` atoms each hold a type, a locale and then the value. */
+  function blankData(item: Atom) {
+    for (const data of atoms(item.from, item.to)) {
+      if (data.type === 'data') found.push([data.from + 8, data.to])
+    }
+  }
+
+  /** In `udta` the value is one or more of: text length, language, text. */
+  function blankText({ from, to }: Atom) {
+    for (let at = from; at + 4 <= to; ) {
+      const end = Math.min(at + 4 + view.getUint16(at), to)
+      found.push([at + 4, end])
+      at = end
+    }
+  }
+
+  /** The `ilst` indexes of the location keys. After version, flags and count: size, namespace, name. */
+  function locationKeys({ from, to }: Atom): Set<number> {
+    const indexes = new Set<number>()
+    atoms(from + 8, to).forEach((key, i) => {
+      if (latin1(bytes.subarray(key.from, key.to)).startsWith(LOCATION_KEY)) indexes.add(i + 1)
+    })
+    return indexes
+  }
+
+  function walkMeta({ from, to }: Atom) {
+    // An ISO meta has 4 bytes of version and flags before its first child, hdlr. QuickTime's has none.
+    const iso = to - from >= 12 && latin1(bytes.subarray(from + 8, from + 12)) === 'hdlr'
+    const children = atoms(iso ? from + 4 : from, to)
+    const keys = children.find((child) => child.type === 'keys')
+    const located = keys ? locationKeys(keys) : new Set<number>()
+    for (const child of children) walk(child, 'meta', located)
+  }
+
+  function walk(atom: Atom, parent: string | undefined, located: Set<number>) {
+    if (atom.type === '©xyz') {
+      if (parent === 'ilst') blankData(atom)
+      else blankText(atom)
+    } else if (parent === 'ilst') {
+      if (located.has(atom.id)) blankData(atom)
+    } else if (atom.type === 'meta') {
+      walkMeta(atom)
+    } else if (CONTAINERS.includes(atom.type)) {
+      for (const child of atoms(atom.from, atom.to, atom.type)) walk(child, atom.type, located)
+    }
+  }
+
+  try {
+    for (const atom of atoms(0, bytes.length)) {
+      if (atom.type === 'moov') walk(atom, undefined, new Set())
+    }
+  } catch (error) {
+    if (error instanceof Unreadable) return bytes
+    throw error
+  }
+
+  if (!found.some(([from, to]) => bytes.subarray(from, to).some((b) => b !== 0x20))) return bytes
+  const clean = new Uint8Array(bytes)
+  for (const [from, to] of found) clean.fill(0x20, from, to)
+  return clean
 }
