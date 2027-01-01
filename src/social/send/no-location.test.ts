@@ -121,6 +121,15 @@ describe('withoutLocation', () => {
     expect(input).toEqual(copy)
   })
 
+  it('reads an ISO meta whose first child is not hdlr', () => {
+    expectBlanked((place) =>
+      join(
+        ftyp('mp42'),
+        atom('moov', atom('udta', atom('meta', u32(0), atom('free'), hdlr, atom('ilst', atom('©xyz', data(place)))))),
+      ),
+    )
+  })
+
   it('reads 64-bit sizes', () => {
     expectBlanked((place) => join(ftyp('isom'), atom64('mdat', MEDIA), atom64('moov', atom64('udta', xyz(place)))))
   })
@@ -138,11 +147,24 @@ describe('withoutLocation', () => {
   })
 
   const VERSION_FLAGS_ONLY = [0, 0, 0, 0]
-  const located = atom('moov', atom('udta', xyz(PLACE)))
   /** `bytes` with its first four replaced by a size. */
   const sized = (bytes: Uint8Array, size: number) => join(u32(size), bytes.subarray(4))
+  const located = atom('moov', atom('udta', xyz(PLACE)))
+  /** `count` trak atoms, each inside the one before. */
+  const nested = (count: number) =>
+    join(...Array.from({ length: count }, (_, i) => join(u32(8 * (count - i)), 'trak')))
+  const key = 'com.apple.quicktime.location.ISO6709'
+  /** A QuickTime file with a location in a meta, given that meta's keys and ilst. */
+  const inMeta = (...children: Uint8Array[]) => join(ftyp('qt  '), atom('moov', atom('meta', hdlr, ...children)))
 
   it.each([
+    ['has a size of 0 inside meta', inMeta(keys(key), sized(atom('ilst', item(1, PLACE)), 0))],
+    [
+      'has a size of 0 inside keys',
+      inMeta(atom('keys', u32(0), u32(1), sized(atom('mdta', key), 0)), atom('ilst', item(1, PLACE))),
+    ],
+    ['has a size of 0 inside an ilst item', inMeta(keys(key), atom('ilst', atom(u32(1), sized(data(PLACE), 0))))],
+    ['has atoms nested far too deep', join(ftyp('isom'), atom('moov', atom('udta', xyz(PLACE)), nested(20_000)))],
     ['has no location', join(ftyp('isom'), atom('moov', trak(0), atom('udta', atom('©nam', text('Eggs')))))],
     [
       'has only other keys',

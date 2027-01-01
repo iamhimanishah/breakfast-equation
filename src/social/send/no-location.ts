@@ -8,6 +8,8 @@ import { videoType } from './video-type.ts'
 const LOCATION_KEY = 'com.apple.quicktime.location.'
 /** Atoms that only hold other atoms. `meta` does too, but is read on its own. */
 const CONTAINERS = ['moov', 'trak', 'mdia', 'minf', 'udta', 'ilst']
+/** Real files nest about 8 deep. Anything past this is crafted, and would overflow the stack. */
+const MAX_DEPTH = 16
 
 interface Atom {
   /** Four bytes as Latin-1 text, so '©' is the byte A9. */
@@ -37,8 +39,8 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
   const found: [number, number, number][] = []
   const SPACE = 0x20
 
-  /** The atoms that fill `from` to `to`, which is the whole file at the top level. */
-  function atoms(from: number, to: number, parent?: string): Atom[] {
+  /** The atoms that fill `from` to `to`. `topLevel` is the whole file, where alone a size may be 0. */
+  function atoms(from: number, to: number, { parent, topLevel }: { parent?: string; topLevel?: boolean } = {}): Atom[] {
     const list: Atom[] = []
     let at = from
     while (at < to) {
@@ -51,7 +53,7 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
         header = 16
         if (to - at < header) throw new Unreadable()
         size = view.getUint32(at + 8) * 2 ** 32 + view.getUint32(at + 12)
-      } else if (size === 0 && parent === undefined) {
+      } else if (size === 0 && topLevel) {
         size = to - at
       }
       if (size < header || size > to - at) throw new Unreadable()
@@ -100,16 +102,30 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
     return indexes
   }
 
-  function walkMeta({ from, to }: Atom) {
-    // An ISO meta has 4 bytes of version and flags before its first child, hdlr. QuickTime's has none.
-    const iso = to - from >= 12 && latin1(bytes.subarray(from + 8, from + 12)) === 'hdlr'
-    const children = atoms(iso ? from + 4 : from, to)
-    const keys = children.find((child) => child.type === 'keys')
-    const located = keys ? locationKeys(keys) : new Set<number>()
-    for (const child of children) walk(child, 'meta', located)
+  /**
+   * An ISO `meta` has 4 zero bytes of version and flags before its first child. QuickTime's has none,
+   * and starts with a child's size. Whichever way the atoms add up is the one it is.
+   */
+  function metaChildren({ from, to }: Atom): Atom[] {
+    if (to - from >= 4 && view.getUint32(from) === 0) {
+      try {
+        return atoms(from + 4, to)
+      } catch (error) {
+        if (!(error instanceof Unreadable)) throw error
+      }
+    }
+    return atoms(from, to)
   }
 
-  function walk(atom: Atom, parent: string | undefined, located: Set<number>) {
+  function walkMeta(meta: Atom, depth: number) {
+    const children = metaChildren(meta)
+    const keys = children.find((child) => child.type === 'keys')
+    const located = keys ? locationKeys(keys) : new Set<number>()
+    for (const child of children) walk(child, 'meta', located, depth + 1)
+  }
+
+  function walk(atom: Atom, parent: string | undefined, located: Set<number>, depth: number) {
+    if (depth > MAX_DEPTH) throw new Unreadable()
     if (atom.type === '©xyz') {
       if (parent === 'ilst') blankData(atom)
       else blankText(atom)
@@ -118,15 +134,15 @@ export function withoutLocation(bytes: Uint8Array): Uint8Array {
     } else if (parent === 'ilst') {
       if (located.has(atom.id)) blankData(atom)
     } else if (atom.type === 'meta') {
-      walkMeta(atom)
+      walkMeta(atom, depth)
     } else if (CONTAINERS.includes(atom.type)) {
-      for (const child of atoms(atom.from, atom.to, atom.type)) walk(child, atom.type, located)
+      for (const child of atoms(atom.from, atom.to, { parent: atom.type })) walk(child, atom.type, located, depth + 1)
     }
   }
 
   try {
-    for (const atom of atoms(0, bytes.length)) {
-      if (atom.type === 'moov') walk(atom, undefined, new Set())
+    for (const atom of atoms(0, bytes.length, { topLevel: true })) {
+      if (atom.type === 'moov') walk(atom, undefined, new Set(), 1)
     }
   } catch (error) {
     if (error instanceof Unreadable) return bytes
