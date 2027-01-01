@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { handleApi } from '../src/social/api.ts'
 import { acceptRequest, addMedia, removeFriendship, sendRecipe, type User } from '../src/social/db.ts'
 import { mediaObjectKey } from '../src/social/media.ts'
-import { addUser, ask, bytes, call, cookieFor, count, db, env, expectNotFound, freshApp, JPEG, media, MP4, NOW, PAGES, request, UNKNOWN_ID, uuid } from './helpers.ts'
+import type { Env } from '../src/env.ts'
+import { addUser, ask, bytes, call, cookieFor, count, db, env, expectNotFound, freshApp, JPEG, media, MP4, NOW, PAGES, request, testEnv, UNKNOWN_ID, uuid } from './helpers.ts'
 
 beforeEach(freshApp)
 
@@ -132,6 +133,36 @@ describe('POST /api/recipes/:id/open', () => {
     expect(answers.map((r) => r.status).sort()).toEqual([200, 404])
     await expectGone(answers.find((r) => r.status === 404)!)
     expect(await count('media_grants')).toBe(1)
+  })
+
+  it('answers 404 gone and writes nothing when another open commits between its read and its batch', async () => {
+    const { sam, me, cookie } = await pair()
+    await upload(sam, 1, 'image')
+    const id = await deliver(sam, [me], {
+      steps: [{ ...plain[0]!, media: { key: uuid(1), type: 'image' } }],
+      mediaKeys: [mediaObjectKey(sam.id, uuid(1))],
+    })
+    let raced = false
+    const racing = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'batch') return Reflect.get(target, prop)
+        return async (statements: D1PreparedStatement[]) => {
+          if (!raced) {
+            raced = true
+            await target.prepare('DELETE FROM recipes WHERE id = ?').bind(id).run()
+          }
+          return target.batch(statements)
+        }
+      },
+    })
+
+    const res = await call('POST', `/api/recipes/${id}/open`, { cookie }, testEnv({ DB: racing, MEDIA: media as unknown as Env['MEDIA'] }))
+    expect(raced).toBe(true)
+    await expectGone(res)
+    // The other open is stood in for by its delete alone, which writes no grant and no last_opened_at.
+    // So either one found here would be this losing open's.
+    expect(await count('media_grants')).toBe(0)
+    expect(await db.prepare('SELECT last_opened_at AS at FROM media').first()).toEqual({ at: null })
   })
 
   it("answers 404 gone for someone else's recipe, the same as one that never existed, and writes nothing", async () => {

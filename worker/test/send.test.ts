@@ -906,9 +906,13 @@ describe('daily send limit', () => {
     const { me, fay, gus, cookie } = await ready()
     await earlier(me.id, 98)
     const body = recipe([fay.id, gus.id])
-    const original = () =>
-      sendRecipe(db, { id: body.id, senderId: me.id, title: body.title, payload: '{}', recipientIds: body.recipientIds, mediaKeys: [] }, NOW)
+    let raced = false
+    const original = () => {
+      raced = true
+      return sendRecipe(db, { id: body.id, senderId: me.id, title: body.title, payload: '{}', recipientIds: body.recipientIds, mediaKeys: [] }, NOW)
+    }
     const res = await sendTo(beforeCount(original), cookie, body)
+    expect(raced).toBe(true)
     expect(res.status).toBe(201)
     expect(((await res.json()) as { sentTo: { name: string }[] }).sentTo.map(({ name }) => name).sort()).toEqual(['Fay', 'Gus'])
     expect((await db.prepare('SELECT id FROM feed_items WHERE id = ?').bind(body.id).all()).results).toHaveLength(1)
@@ -918,7 +922,13 @@ describe('daily send limit', () => {
   it('still answers 429 send_limit when a different send fills the limit while it is being checked', async () => {
     const { me, fay, cookie } = await ready()
     await earlier(me.id, 99)
-    await expectRefused(await sendTo(beforeCount(() => earlier(me.id, 1)), cookie, recipe([fay.id])))
+    let raced = false
+    const other = () => {
+      raced = true
+      return earlier(me.id, 1)
+    }
+    await expectRefused(await sendTo(beforeCount(other), cookie, recipe([fay.id])))
+    expect(raced).toBe(true)
     expect(await count('feed_items')).toBe(2)
     expect(await count('recipes')).toBe(0)
   })
