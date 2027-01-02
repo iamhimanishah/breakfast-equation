@@ -141,11 +141,13 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
           <div className="story-who">
             <Head src={head} size={44} />
             <div className="story-names">
-              <div className="story-from" dir="auto">
-                {from.name}
+              {/* The direction goes on the words only: on these wide blocks, right-to-left ones would
+                  leave the head for the far end of the header. */}
+              <div className="story-from">
+                <bdi dir="auto">{from.name}</bdi>
               </div>
-              <div id={titleId} className="story-title" dir="auto">
-                {title}
+              <div id={titleId} className="story-title">
+                <bdi dir="auto">{title}</bdi>
               </div>
             </div>
             {preview && <span className="pill story-pill">Preview. Doesn't use their watch.</span>}
