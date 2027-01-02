@@ -1,4 +1,4 @@
-/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed, the AI breakdown, step media and sending recipes. */
+/** The social app's /api routes: Google sign-in, invite-only sign-up, sessions, the local dev sign-in, names, onboarding, faces, invites, friends, the feed, the AI breakdown, step media, sending recipes, and the inbox and opening them. */
 
 import { MAX_RECIPE_TEXT, MAX_RECIPE_TITLE, MAX_RECIPIENTS } from '../../../src/social/send/limits.ts'
 import type { Env } from '../env.ts'
@@ -13,6 +13,7 @@ import {
   addMedia,
   areFriends,
   befriendWithInvite,
+  bytesUploadedSince,
   cancelInvite,
   countAiUses,
   countFriends,
@@ -22,6 +23,7 @@ import {
   findUserByGoogleSub,
   findUserById,
   findFeedSender,
+  findGrant,
   findInvite,
   findOwnMedia,
   finishOnboarding,
@@ -30,10 +32,13 @@ import {
   isInviteExpired,
   listFeed,
   listFriends,
+  listInbox,
   listOpenInvites,
   listRequests,
   listSent,
   MAX_OPEN_INVITES,
+  openRecipe,
+  recipientsSentSince,
   removeFriendship,
   removeMedia,
   sendRecipe,
@@ -43,6 +48,7 @@ import {
   takeAiUse,
   type Invite,
   type Person,
+  type Sender,
   type User,
 } from './db.ts'
 import { declaredLength, readCapped, readHead, type Reader } from './body.ts'
@@ -50,7 +56,7 @@ import { faceObjectKey, faceVersion, imageType } from './faces.ts'
 import { googleKeys, verifyGoogleIdToken } from './google.ts'
 import { deleteObject, MAX_MEDIA_BYTES, mediaKind, type MediaKind, mediaObjectKey, mediaType, SNIFF_BYTES, storeBody } from './media.ts'
 import { cleanName, HIDDEN_CHARS, looksEmpty, MAX_CHOSEN_NAME } from './names.ts'
-import { readSend } from './recipe.ts'
+import { readSend, type SentRecipe } from './recipe.ts'
 import { clearCookie, endSession, pruneExpiredSessions, readSession, readSessionToken, sessionCookie, startSession } from './session.ts'
 
 type GetKeys = () => Promise<JsonWebKey[]>
@@ -74,6 +80,13 @@ const FEED_PAGE = 30
 const MAX_FEED_PAGE = 50
 const MAX_TITLE = 100
 const DAILY_AI_PER_USER = 10
+/**
+ * Per person, in any 24 hours. Soft caps: uploads and sends already in flight are not counted, so a burst of
+ * parallel requests can go past 200 MB or 100 recipients.
+ */
+const DAILY_UPLOAD_BYTES = 200 * 1024 * 1024
+const DAILY_RECIPIENTS = 100
+const DAY_MS = 24 * 60 * 60 * 1000
 /** `<createdAt>.<id>`. 15 digits keeps the time a safe integer. */
 const FEED_CURSOR = /^(\d{1,15})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 const FACE_PATH = /^\/api\/faces\/([0-9a-f-]{36})$/
@@ -82,6 +95,7 @@ const INVITE_CODE = /^[A-Za-z0-9_-]{22}$/
 /** Any code shape, so a malformed one gets the same invite_needed as an unknown one. */
 const USE_INVITE_PATH = /^\/api\/invites\/([^/]+)\/use$/
 const FRIEND_PATH = /^\/api\/friends\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/accept)?$/
+const OPEN_PATH = /^\/api\/recipes\/([^/]+)\/open$/
 const MEDIA_PATH = /^\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 /** Anything after /invites/ may be a code, whether or not it matches a route. */
 const LOGGED_CODE = /(\/invites\/).+/i
@@ -92,6 +106,8 @@ const INVITE_NEEDED = { error: 'invite_needed', message: 'You need an invite fro
 const INVITE_EXPIRED = { error: 'invite_expired', message: 'This invite has expired. Ask your friend for a new link.' }
 const UNAVAILABLE = { error: 'unavailable', message: 'Sign-in is unavailable right now. Try again in a minute.' }
 const NOT_FOUND = { error: 'not_found' }
+/** Every refused open, so the answer never says whether a recipe exists. */
+const GONE = { error: 'gone', message: "This recipe was already watched or isn't yours." }
 const SIGNED_OUT = { error: 'signed_out' }
 const BAD_NAME = { error: 'bad_name', message: 'A name is 1 to 40 characters.' }
 const BAD_IMAGE = { error: 'bad_image', message: 'Send a PNG or WebP image.' }
@@ -100,6 +116,8 @@ const LENGTH_REQUIRED = { error: 'length_required', message: 'The upload needs a
 const AI_FAILED = { error: 'ai_failed', message: 'The AI breakdown is not available right now. Your steps are still here to edit.' }
 const AI_UNREADABLE = { error: 'ai_unreadable', message: 'The AI reply could not be used. Your steps are still here to edit.' }
 const AI_OFF = { error: 'ai_limit', message: 'AI breakdowns are turned off right now. Your steps are still here to edit.' }
+const UPLOAD_LIMIT = { error: 'upload_limit', message: "You've uploaded 200 MB today. Try again tomorrow." }
+const SEND_LIMIT = { error: 'send_limit', message: "You've sent 100 recipes today. Try again tomorrow." }
 const BAD_MEDIA = { error: 'bad_media', message: 'Send a JPEG, PNG or WebP photo, or an MP4, MOV or WebM video.' }
 const MEDIA_TOO_LARGE: Record<MediaKind, { error: string; message: string }> = {
   image: { error: 'too_large', message: `The photo is over ${MAX_MEDIA_BYTES.image / 1_048_576} MB.` },
@@ -166,9 +184,13 @@ async function dispatch(
   if (route === 'GET /api/feed') return feed(req, url, env, now, cors)
   if (route === 'POST /api/breakdown') return breakdown(req, env, now, cors, note)
   if (route === 'POST /api/media') return uploadMedia(req, env, now, cors)
-  const mediaItem = req.method === 'DELETE' ? MEDIA_PATH.exec(url.pathname) : null
-  if (mediaItem) return dropMedia(req, env, now, mediaItem[1]!, cors)
+  const mediaItem = MEDIA_PATH.exec(url.pathname)
+  if (mediaItem && req.method === 'GET') return serveMedia(req, env, now, mediaItem[1]!, cors)
+  if (mediaItem && req.method === 'DELETE') return dropMedia(req, env, now, mediaItem[1]!, cors)
   if (route === 'POST /api/recipes') return sendToFriends(req, env, now, cors)
+  if (route === 'GET /api/inbox') return inbox(req, env, now, cors)
+  const opened = req.method === 'POST' ? OPEN_PATH.exec(url.pathname) : null
+  if (opened) return openSent(req, env, now, opened[1]!, cors)
   if (route === 'POST /api/me/name') return changeName(req, env, now, cors, false)
   if (route === 'POST /api/me/onboarded') return changeName(req, env, now, cors, true)
   if (route === 'POST /api/me/face') return uploadFace(req, env, now, cors)
@@ -357,6 +379,61 @@ async function serveFace(req: Request, env: Env, now: number, userId: string, co
   })
 }
 
+/**
+ * GET /api/media/:id?g=<token>: a step file, for the viewer the grant was made for. Without a live grant of
+ * the viewer's for this file, every request gets the same 404, so the answer never says whether a file exists.
+ * A Range request gets that part of the file; one past the end answers 416 from the stored size, before R2 is read.
+ */
+async function serveMedia(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
+  const viewer = await readSession(env.DB, req.headers.get('Cookie'), now)
+  const token = new URL(req.url).searchParams.get('g')
+  const grant = viewer && token ? await findGrant(env.DB, token, viewer.id, now) : null
+  if (!grant?.mediaKey.endsWith(`/${id}`)) return json(404, NOT_FOUND, cors)
+
+  const size = grant.bytes
+  const range = byteRange(req.headers.get('Range'), size)
+  const headers = {
+    ...cors,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cache-Control': 'private, no-store',
+    'Accept-Ranges': 'bytes',
+  }
+  if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+
+  const object = await env.MEDIA.get(grant.mediaKey, range ? { range: range.r2 } : undefined)
+  if (!object) return json(404, NOT_FOUND, cors)
+  return new Response(object.body, {
+    status: range ? 206 : 200,
+    headers: {
+      ...headers,
+      'Content-Type': grant.contentType,
+      'Content-Length': String(range ? range.end - range.start + 1 : size),
+      ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}),
+    },
+  })
+}
+
+/**
+ * The one range a Range header asks of a file of `size` bytes: `bytes=a-b`, `bytes=a-` or `bytes=-n`. Null means
+ * send the whole file, which RFC 9110 allows for a header that is malformed or asks for several ranges.
+ */
+function byteRange(header: string | null, size: number): { start: number; end: number; r2: R2Range } | 'unsatisfiable' | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? '')
+  if (!match) return null
+  const [, first, last] = match
+  if (!first) {
+    if (!last) return null
+    const suffix = Math.min(Number(last), size)
+    return suffix ? { start: size - suffix, end: size - 1, r2: { suffix } } : 'unsatisfiable'
+  }
+  const start = Number(first)
+  if (last && Number(last) < start) return null
+  if (start >= size) return 'unsatisfiable'
+  const end = last ? Math.min(Number(last), size - 1) : size - 1
+  return { start, end, r2: { offset: start, length: end - start + 1 } }
+}
+
 async function friendsPage(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
   if (!user) return json(401, SIGNED_OUT, cors)
@@ -522,9 +599,9 @@ function dailyAiPerUser(env: Env): number {
 
 /**
  * POST /api/media with a step's raw photo or video as the body. Nothing reaches R2 until the declared
- * type, the Content-Length (required, and within the cap for its kind) and the magic bytes pass. The row
- * is written after the object, which is deleted again if the row cannot be saved. The app only ever sees
- * the uuid at the end of the R2 key.
+ * type, the Content-Length (required, within the cap for its kind and within what is left of the day's
+ * uploads) and the magic bytes pass. The row is written after the object, which is deleted again if the
+ * row cannot be saved. The app only ever sees the uuid at the end of the R2 key.
  */
 async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -535,6 +612,7 @@ async function uploadMedia(req: Request, env: Env, now: number, cors: Cors): Pro
   const length = declaredLength(req)
   if (length === null) return json(411, LENGTH_REQUIRED, cors)
   if (length > MAX_MEDIA_BYTES[kind]) return json(413, MEDIA_TOO_LARGE[kind], cors)
+  if ((await bytesUploadedSince(env.DB, user.id, now - DAY_MS)) + length > DAILY_UPLOAD_BYTES) return json(429, UPLOAD_LIMIT, cors)
   if (!req.body) return json(415, BAD_MEDIA, cors)
 
   const reader: Reader = req.body.getReader()
@@ -572,9 +650,9 @@ async function dropMedia(req: Request, env: Env, now: number, id: string, cors: 
  * POST /api/recipes `{id, title, ingredients, steps, servings?, recipientIds}`. `id` is the app's own for
  * this send: the same id from the same sender is a retry, answered as sent without writing. Otherwise every
  * check runs before any write: the limits (bad_recipe), then that each recipient is an accepted friend
- * (bad_recipients), then that each step's file is the sender's upload of the stated kind (bad_media). One
- * batch then writes a recipe row per recipient, the feed item and the media links, so a refused or failed
- * send leaves nothing.
+ * (bad_recipients), then that each step's file is the sender's upload of the stated kind (bad_media), then
+ * that the send fits in the day's recipients (send_limit). One batch then writes a recipe row per
+ * recipient, the feed item and the media links, so a refused or failed send leaves nothing.
  */
 async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
   const user = await readSession(env.DB, req.headers.get('Cookie'), now)
@@ -596,6 +674,10 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
   if (!attached.every(({ key, type }) => kinds.get(key) === type)) return json(400, MISSING_MEDIA, cors)
 
   const { id, payload, recipientIds } = send
+  if ((await recipientsSentSince(env.DB, user.id, now - DAY_MS)) + recipientIds.length > DAILY_RECIPIENTS) {
+    // The count may hold this very send, committed since the lookup above by the request this one retries.
+    return (await findFeedSender(env.DB, id)) === user.id ? sent() : json(429, SEND_LIMIT, cors)
+  }
   try {
     await sendRecipe(env.DB, { id, senderId: user.id, title: send.recipe.title, payload, recipientIds, mediaKeys: keys }, now)
   } catch (e) {
@@ -603,6 +685,36 @@ async function sendToFriends(req: Request, env: Env, now: number, cors: Cors): P
     if ((await findFeedSender(env.DB, id)) !== user.id) throw e
   }
   return sent()
+}
+
+/** A step as the open answers it. */
+type OpenedStep = Omit<SentRecipe['steps'][number], 'media'> & { media?: { type: MediaKind; url: string | null } }
+
+/** GET /api/inbox: a card for each recipe waiting to be watched. No steps: those come only with the one open. */
+async function inbox(req: Request, env: Env, now: number, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const rows = await listInbox(env.DB, user.id)
+  return json(200, { cards: rows.map(({ id, title, sentAt, ...sender }) => ({ id, title, from: shownSender(sender), sentAt })) }, cors)
+}
+
+/**
+ * POST /api/recipes/:id/open: the recipe, once. It is deleted as it is read, and each step file gets a URL
+ * that carries a grant for this viewer. A step whose file has no grant keeps its media with url null, so the
+ * app can say the file can't be shown.
+ */
+async function openSent(req: Request, env: Env, now: number, id: string, cors: Cors): Promise<Response> {
+  const user = await readSession(env.DB, req.headers.get('Cookie'), now)
+  if (!user) return json(401, SIGNED_OUT, cors)
+  const opened = await openRecipe(env.DB, { id, recipientId: user.id, now })
+  if (!opened) return json(404, GONE, cors)
+  const stored = JSON.parse(opened.payload) as SentRecipe
+  const steps = stored.steps.map(({ media, ...step }): OpenedStep => {
+    if (!media) return step
+    const token = opened.tokens.get(mediaObjectKey(opened.from.id, media.key))
+    return { ...step, media: { type: media.type, url: token ? `/api/media/${media.key}?g=${token}` : null } }
+  })
+  return json(200, { recipe: { ...stored, title: opened.title, from: shownSender(opened), steps } }, cors)
 }
 
 /** An invite as its owner sees it. Never shown to anyone else. */
@@ -618,6 +730,11 @@ function publicUser(user: Person): { id: string; name: string; faceKey: string |
 /** Someone who is not an accepted friend: faces are served only to friends, so no face version. */
 function notFriend(user: Person): ReturnType<typeof publicUser> {
   return { id: user.id, name: user.name, faceKey: null }
+}
+
+/** A recipe's sender, who may no longer be a friend. */
+function shownSender({ from, friend }: Sender): ReturnType<typeof publicUser> {
+  return friend ? publicUser(from) : notFriend(from)
 }
 
 /** The signed-in user's view of themselves: the public fields plus what the app needs to route them. */

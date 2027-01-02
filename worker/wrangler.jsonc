@@ -3,6 +3,8 @@
   "name": "breakfast-equation",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // The daily cleanup, at 11:17 UTC: 03:17 Pacific in winter, 04:17 in summer.
+  "triggers": { "crons": ["17 11 * * *"] },
   // No invocation logs: they keep each request's full URL, with invite codes and media keys. Our own log line hides those.
   "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "invocation_logs": false } },
   "vars": {

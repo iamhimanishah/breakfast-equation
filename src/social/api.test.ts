@@ -428,6 +428,11 @@ describe('sendRecipe', () => {
     reply(400, { error: code })
     await expect(sendRecipe(INPUT)).rejects.toMatchObject({ code, message })
   })
+
+  it('gives a 429 send_limit its own sentence', async () => {
+    reply(429, { error: 'send_limit' })
+    await expect(sendRecipe(INPUT)).rejects.toMatchObject({ code: 'send_limit', message: "You've sent 100 recipes today. Try again tomorrow." })
+  })
 })
 
 describe('removeMedia', () => {
@@ -516,6 +521,7 @@ describe('uploadMedia', () => {
   it.each([
     [413, { error: 'too_large' }, 'too_large', 'That file is too big. Try another one.'],
     [415, { error: 'bad_media' }, 'bad_media', BAD_MEDIA],
+    [429, { error: 'upload_limit' }, 'upload_limit', "You've uploaded 200 MB today. Try again tomorrow."],
     [401, { error: 'signed_out' }, 'signed_out', SERVER],
     [500, '<html>oops</html>', 'server', SERVER],
     [201, '<html></html>', 'server', SERVER],

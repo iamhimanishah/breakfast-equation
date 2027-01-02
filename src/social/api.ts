@@ -65,6 +65,8 @@ type ErrorCode =
   | 'bad_media'
   | 'bad_recipients'
   | 'bad_recipe'
+  | 'upload_limit'
+  | 'send_limit'
   | 'network'
   | 'server'
 
@@ -93,6 +95,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   bad_media: "That file isn't a photo or video we can use.",
   bad_recipients: "Someone you picked isn't a friend anymore. Check the list and try again.",
   bad_recipe: "Something in the recipe isn't right. Check it and try again.",
+  upload_limit: "You've uploaded 200 MB today. Try again tomorrow.",
+  send_limit: "You've sent 100 recipes today. Try again tomorrow.",
   network: "Can't reach Breakfast Equation. Check your connection and try again.",
   server: SERVER,
 }

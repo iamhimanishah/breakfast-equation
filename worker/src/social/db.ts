@@ -1,6 +1,7 @@
 /** D1 reads and writes for the social app (tables in migrations/). */
 
 import type { MediaKind } from './media.ts'
+import { randomToken, sha256 } from './token.ts'
 
 export type User = {
   id: string
@@ -294,6 +295,15 @@ export async function sendRecipe(
   ])
 }
 
+/** How many recipients the sender's sends after `since` went to. From feed_items, since an opened recipe's row is gone. */
+export async function recipientsSentSince(db: D1Database, senderId: string, since: number): Promise<number> {
+  const row = await db
+    .prepare('SELECT COALESCE(SUM(recipient_count), 0) AS n FROM feed_items WHERE sender_id = ? AND created_at > ?')
+    .bind(senderId, since)
+    .first<{ n: number }>()
+  return row!.n
+}
+
 /** Who sent the feed item `id`, or null when there is none. */
 export async function findFeedSender(db: D1Database, id: string): Promise<string | null> {
   const row = await db.prepare('SELECT sender_id AS senderId FROM feed_items WHERE id = ?').bind(id).first<{ senderId: string }>()
@@ -308,6 +318,12 @@ export async function addMedia(db: D1Database, media: Media, now: number): Promi
     .prepare('INSERT INTO media (key, owner_id, kind, content_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(media.key, media.ownerId, media.kind, media.contentType, media.bytes, now)
     .run()
+}
+
+/** The bytes of the owner's uploads made after `since`. */
+export async function bytesUploadedSince(db: D1Database, ownerId: string, since: number): Promise<number> {
+  const row = await db.prepare('SELECT COALESCE(SUM(bytes), 0) AS n FROM media WHERE owner_id = ? AND created_at > ?').bind(ownerId, since).first<{ n: number }>()
+  return row!.n
 }
 
 /** The owner's media among `keys`, with their kinds. Keys that are not theirs are left out. */
@@ -360,6 +376,91 @@ export async function listFeed(
     .bind(viewerId, viewerId, viewerId, viewerId, ...cursor, limit)
     .all<Omit<FeedRow, 'sender'> & { senderId: string; name: string; faceKey: string | null }>()
   return results.map(({ senderId, name, faceKey, ...item }) => ({ ...item, sender: { id: senderId, name, faceKey } }))
+}
+
+/** A recipe's sender `u`, and `friend`, 1 when the recipient and they are accepted friends now. */
+const SENDER = `r.sender_id AS senderId, u.name, u.face_key AS faceKey,
+  EXISTS (SELECT 1 FROM friendships WHERE user_a = min(r.sender_id, r.recipient_id)
+    AND user_b = max(r.sender_id, r.recipient_id) AND status = 'accepted') AS friend`
+const WITH_SENDER = 'FROM recipes r JOIN users u ON u.id = r.sender_id'
+
+type SenderRow = { senderId: string; name: string; faceKey: string | null; friend: number }
+export type Sender = { from: Person; friend: boolean }
+
+const sender = ({ senderId, name, faceKey, friend }: SenderRow): Sender => ({ from: { id: senderId, name, faceKey }, friend: friend === 1 })
+
+/** The most cards the inbox lists. */
+const MAX_INBOX = 100
+
+export type InboxRow = Sender & { id: string; title: string; sentAt: number }
+
+/** The recipes sent to `userId` and not yet opened (opening deletes the row), newest first. */
+export async function listInbox(db: D1Database, userId: string): Promise<InboxRow[]> {
+  const { results } = await db
+    .prepare(`SELECT r.id, r.title, r.created_at AS sentAt, ${SENDER} ${WITH_SENDER} WHERE r.recipient_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?`)
+    .bind(userId, MAX_INBOX)
+    .all<SenderRow & { id: string; title: string; sentAt: number }>()
+  return results.map(({ id, title, sentAt, ...row }) => ({ id, title, sentAt, ...sender(row) }))
+}
+
+/** How long a media grant works. */
+const GRANT_MS = 30 * 60_000
+
+/** `tokens` holds a grant token for each of the recipe's files, by R2 key. */
+export type OpenedRecipe = Sender & { title: string; payload: string; tokens: Map<string, string> }
+
+/**
+ * Opens `recipientId`'s recipe `id`, once: it is deleted and each of its files gets a grant. Null when
+ * there is no such recipe for them. The reads come first, since a sent recipe never changes. The writes
+ * are one batch (one transaction), so a failure keeps the recipe, and each acts only while the row is
+ * still there, so of two opens at the same moment one gets it. The delete is last: the others need the row.
+ */
+export async function openRecipe(
+  db: D1Database,
+  { id, recipientId, now }: { id: string; recipientId: string; now: number },
+): Promise<OpenedRecipe | null> {
+  const { results } = await db
+    .prepare(`SELECT rm.media_key AS mediaKey, ${SENDER} ${WITH_SENDER} LEFT JOIN recipe_media rm ON rm.recipe_id = r.id WHERE r.id = ? AND r.recipient_id = ?`)
+    .bind(id, recipientId)
+    .all<SenderRow & { mediaKey: string | null }>()
+  const [first] = results
+  if (!first) return null
+
+  const tokens = new Map(results.flatMap(({ mediaKey }) => (mediaKey ? [[mediaKey, randomToken()] as const] : [])))
+  const grant = db.prepare(
+    `INSERT INTO media_grants (token_hash, media_key, viewer_id, expires_at)
+     SELECT ?, rm.media_key, r.recipient_id, ? FROM recipe_media rm JOIN recipes r ON r.id = rm.recipe_id
+     WHERE r.id = ? AND r.recipient_id = ? AND rm.media_key = ?`,
+  )
+  const grants = await Promise.all([...tokens].map(async ([key, token]) => grant.bind(await sha256(token), now + GRANT_MS, id, recipientId, key)))
+  const written = await db.batch<{ title: string; payload: string }>([
+    db
+      .prepare(
+        `UPDATE media SET last_opened_at = ? WHERE key IN
+         (SELECT rm.media_key FROM recipe_media rm JOIN recipes r ON r.id = rm.recipe_id WHERE r.id = ? AND r.recipient_id = ?)`,
+      )
+      .bind(now, id, recipientId),
+    ...grants,
+    db.prepare('DELETE FROM recipes WHERE id = ? AND recipient_id = ? RETURNING title, payload').bind(id, recipientId),
+  ])
+  const deleted = written.at(-1)?.results[0]
+  return deleted ? { ...sender(first), ...deleted, tokens } : null
+}
+
+/** The file `token` lets `viewerId` load, while the grant lasts. A grant is not used up: a video asks for many ranges. */
+export async function findGrant(
+  db: D1Database,
+  token: string,
+  viewerId: string,
+  now: number,
+): Promise<{ mediaKey: string; contentType: string; bytes: number } | null> {
+  return db
+    .prepare(
+      `SELECT m.key AS mediaKey, m.content_type AS contentType, m.bytes FROM media_grants g JOIN media m ON m.key = g.media_key
+       WHERE g.token_hash = ? AND g.viewer_id = ? AND g.expires_at > ?`,
+    )
+    .bind(await sha256(token), viewerId, now)
+    .first<{ mediaKey: string; contentType: string; bytes: number }>()
 }
 
 export async function countAiUses(db: D1Database, userId: string, day: string): Promise<number> {

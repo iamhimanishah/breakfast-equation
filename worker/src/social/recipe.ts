@@ -21,7 +21,9 @@ const SEND_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type SentStep = { text: string; action: (typeof STEP_ACTIONS)[number]; media?: { key: string; type: MediaKind } }
 type Ingredient = { name: string; qty: string; unit: string }
-type Send = { id: string; recipe: { title: string; steps: SentStep[]; ingredients: Ingredient[]; servings?: number }; payload: string; recipientIds: string[] }
+/** What a recipes row's payload holds. */
+export type SentRecipe = { title: string; steps: SentStep[]; ingredients: Ingredient[]; servings?: number }
+type Send = { id: string; recipe: SentRecipe; payload: string; recipientIds: string[] }
 
 /**
  * The recipe as it will be stored, holding only the checked fields, trimmed, with its payload JSON and who

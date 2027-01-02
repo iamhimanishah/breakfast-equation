@@ -8,6 +8,7 @@ import { NOT_AVAILABLE, UNREADABLE } from './messages.ts'
 import { handleParse, keepInCache } from './parse.ts'
 import { searchBranded } from './usda.ts'
 import { handleApi } from './social/api.ts'
+import { cleanUp } from './social/cleanup.ts'
 import { estimateFood } from './estimate.ts'
 
 export { Caps } from './caps.ts'
@@ -56,6 +57,11 @@ function failure(e: unknown, kind: 'ai' | 'usda', cors: Record<string, string>):
 }
 
 export default {
+  /** The daily cron (see wrangler.jsonc). */
+  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(cleanUp(env, Date.now()))
+  },
+
   async fetch(req: Request, env: Env): Promise<Response> {
     // The social app's routes have their own origin rules and credentialed CORS.
     if (new URL(req.url).pathname.startsWith('/api/')) return handleApi(req, env)

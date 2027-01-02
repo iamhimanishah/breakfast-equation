@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/env.ts'
 import { handleApi } from '../src/social/api.ts'
-import { acceptRequest, type User } from '../src/social/db.ts'
+import { acceptRequest, sendRecipe, type User } from '../src/social/db.ts'
 import {
   addUser,
   ask,
@@ -761,6 +761,185 @@ describe('POST /api/recipes, sent again', () => {
     const res = await call('POST', '/api/recipes', { cookie, body }, testEnv({ DB: failing, MEDIA: media as unknown as Env['MEDIA'] }))
     expect(res.status).toBe(500)
     await expectNothingSent()
+  })
+})
+
+const DAY = 24 * 60 * 60 * 1000
+const UPLOAD_CAP = 200 * MB
+
+describe('daily upload limit', () => {
+  const LIMIT = { error: 'upload_limit', message: "You've uploaded 200 MB today. Try again tomorrow." }
+
+  /** A media row for an upload already made, so a test need not send 200 MB. */
+  const earlier = (ownerId: string, size: number, createdAt = NOW) =>
+    db
+      .prepare("INSERT INTO media (key, owner_id, kind, content_type, bytes, created_at) VALUES (?, ?, 'video', 'video/mp4', ?, ?)")
+      .bind(`media/${ownerId}/${crypto.randomUUID()}`, ownerId, size, createdAt)
+      .run()
+
+  const upload = (cookie: string) => postMedia(cookie, fileOf(JPEG, 1000), 'image/jpeg', 1000)
+
+  it('takes an upload that brings the last 24 hours to exactly 200 MB', async () => {
+    const me = await addUser('g-1')
+    await earlier(me.id, UPLOAD_CAP - 1000)
+    expect((await upload(await cookieFor(me))).status).toBe(201)
+  })
+
+  it('answers 429 upload_limit to an upload that would pass 200 MB in 24 hours, before reading the body', async () => {
+    const me = await addUser('g-1')
+    await earlier(me.id, UPLOAD_CAP - 1999)
+    await earlier(me.id, 1000, NOW - DAY + 1)
+    const { body, wasRead } = unreadBody()
+    const res = await postMedia(await cookieFor(me), body, 'image/jpeg', 1000)
+    expect(res.status).toBe(429)
+    expect(await res.json()).toEqual(LIMIT)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(PAGES)
+    expect(wasRead()).toBe(false)
+    expect(media.objects.size).toBe(0)
+    expect(await count('media')).toBe(2)
+  })
+
+  it('does not count uploads 24 hours old or older, or anyone else\'s', async () => {
+    const me = await addUser('g-1')
+    const other = await addUser('g-2')
+    await earlier(me.id, UPLOAD_CAP, NOW - DAY)
+    await earlier(other.id, UPLOAD_CAP)
+    expect((await upload(await cookieFor(me))).status).toBe(201)
+  })
+})
+
+describe('daily send limit', () => {
+  const LIMIT = { error: 'send_limit', message: "You've sent 100 recipes today. Try again tomorrow." }
+
+  /** A feed item for a send already made to `recipients` friends. */
+  const earlier = (senderId: string, recipients: number, createdAt = NOW) =>
+    db
+      .prepare('INSERT INTO feed_items (id, sender_id, title, recipient_count, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), senderId, 'Toast', recipients, createdAt)
+      .run()
+
+  const recipientsCounted = async (senderId: string) =>
+    (await db.prepare('SELECT SUM(recipient_count) AS n FROM feed_items WHERE sender_id = ?').bind(senderId).first<{ n: number }>())!.n
+
+  async function ready() {
+    const me = await addUser('g-me')
+    const fay = await addUser('g-fay', 'Fay')
+    const gus = await addUser('g-gus', 'Gus')
+    await befriendAll(me, fay, gus)
+    return { me, fay, gus, cookie: await cookieFor(me) }
+  }
+
+  async function expectRefused(res: Response) {
+    expect(res.status).toBe(429)
+    expect(await res.json()).toEqual(LIMIT)
+  }
+
+  it('takes a send that brings the last 24 hours to exactly 100 recipients', async () => {
+    const { me, fay, gus, cookie } = await ready()
+    await earlier(me.id, 98)
+    expect((await send(cookie, recipe([fay.id, gus.id]))).status).toBe(201)
+    expect(await recipientsCounted(me.id)).toBe(100)
+  })
+
+  it('answers 429 send_limit to a send that would pass 100 recipients, and writes nothing', async () => {
+    const { me, fay, gus, cookie } = await ready()
+    await earlier(me.id, 50)
+    await earlier(me.id, 49, NOW - DAY + 1)
+    await expectRefused(await send(cookie, recipe([fay.id, gus.id])))
+    expect(await count('feed_items')).toBe(2)
+    expect(await count('recipes')).toBe(0)
+    expect(await count('recipe_media')).toBe(0)
+  })
+
+  it('does not count sends 24 hours old or older, or anyone else\'s', async () => {
+    const { me, fay, cookie } = await ready()
+    await earlier(me.id, 100, NOW - DAY)
+    await earlier(fay.id, 100)
+    expect((await send(cookie, recipe([fay.id]))).status).toBe(201)
+  })
+
+  it('answers a retried send (same id) as sent, even at the limit, and counts it once', async () => {
+    const { me, fay, gus, cookie } = await ready()
+    await earlier(me.id, 98)
+    const body = recipe([fay.id, gus.id])
+    expect((await send(cookie, body)).status).toBe(201)
+    expect((await send(cookie, body)).status).toBe(201)
+    expect(await recipientsCounted(me.id)).toBe(100)
+  })
+
+  it('still counts recipients who already opened', async () => {
+    const { me, fay, gus, cookie } = await ready()
+    await earlier(me.id, 98)
+    expect((await send(cookie, recipe([fay.id, gus.id]))).status).toBe(201)
+    for (const friend of [fay, gus]) {
+      const { id } = (await db.prepare('SELECT id FROM recipes WHERE recipient_id = ?').bind(friend.id).first<{ id: string }>())!
+      expect((await call('POST', `/api/recipes/${id}/open`, { cookie: await cookieFor(friend) })).status).toBe(200)
+    }
+    expect(await count('recipes')).toBe(0)
+    await expectRefused(await send(cookie, recipe([fay.id])))
+  })
+
+  /** A database where `meanwhile` runs after a send has looked up its id and before it counts the day's recipients. */
+  const beforeCount = (meanwhile: () => Promise<unknown>) =>
+    new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'prepare') return Reflect.get(target, prop)
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          if (!sql.includes('SUM(recipient_count)')) return statement
+          return {
+            bind: (...values: unknown[]) => ({
+              first: async () => {
+                await meanwhile()
+                return statement.bind(...values).first()
+              },
+            }),
+          }
+        }
+      },
+    })
+
+  const sendTo = (database: D1Database, cookie: string, body: unknown) =>
+    call('POST', '/api/recipes', { cookie, body }, testEnv({ DB: database, MEDIA: media as unknown as Env['MEDIA'] }))
+
+  it('answers a retry as sent when its own send fills the limit while it is being checked', async () => {
+    const { me, fay, gus, cookie } = await ready()
+    await earlier(me.id, 98)
+    const body = recipe([fay.id, gus.id])
+    let raced = false
+    const original = () => {
+      raced = true
+      return sendRecipe(db, { id: body.id, senderId: me.id, title: body.title, payload: '{}', recipientIds: body.recipientIds, mediaKeys: [] }, NOW)
+    }
+    const res = await sendTo(beforeCount(original), cookie, body)
+    expect(raced).toBe(true)
+    expect(res.status).toBe(201)
+    expect(((await res.json()) as { sentTo: { name: string }[] }).sentTo.map(({ name }) => name).sort()).toEqual(['Fay', 'Gus'])
+    expect((await db.prepare('SELECT id FROM feed_items WHERE id = ?').bind(body.id).all()).results).toHaveLength(1)
+    expect(await count('recipes')).toBe(2)
+  })
+
+  it('still answers 429 send_limit when a different send fills the limit while it is being checked', async () => {
+    const { me, fay, cookie } = await ready()
+    await earlier(me.id, 99)
+    let raced = false
+    const other = () => {
+      raced = true
+      return earlier(me.id, 1)
+    }
+    await expectRefused(await sendTo(beforeCount(other), cookie, recipe([fay.id])))
+    expect(raced).toBe(true)
+    expect(await count('feed_items')).toBe(2)
+    expect(await count('recipes')).toBe(0)
+  })
+
+  it('names what is wrong with a send before the limit', async () => {
+    const { me, fay, cookie } = await ready()
+    await earlier(me.id, 100)
+    const steps = [{ text: 'Toast the bread.', action: 'toast', media: { key: UNKNOWN_ID, type: 'image' } }]
+    const res = await send(cookie, recipe([fay.id], { steps }))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_media' })
   })
 })
 

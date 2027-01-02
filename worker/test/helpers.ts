@@ -85,8 +85,11 @@ export class TestFixedLengthStream extends TransformStream<Uint8Array, Uint8Arra
 /** An in-memory R2 bucket with the calls the Worker uses. Set failPut or failDelete to make those throw. */
 export function fakeR2() {
   const objects = new Map<string, { data: Uint8Array; contentType: string | undefined }>()
+  // Apart from `objects`, so tests can compare a stored object whole.
+  const uploaded = new Map<string, Date>()
   const bucket = {
     objects,
+    uploaded,
     failPut: false,
     failDelete: false,
     async put(key: string, value: Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>, options?: { httpMetadata?: { contentType?: string } }) {
@@ -100,21 +103,41 @@ export function fakeR2() {
         data = new Uint8Array(value)
       }
       objects.set(key, { data, contentType: options?.httpMetadata?.contentType })
+      uploaded.set(key, new Date())
       return { key }
     },
-    async get(key: string) {
+    async get(key: string, options?: { range?: { offset: number; length: number } | { suffix: number } }) {
       const found = objects.get(key)
       if (!found) return null
+      let data = found.data
+      const range = options?.range
+      if (range) {
+        const [start, end] = 'suffix' in range ? [data.length - range.suffix, data.length] : [range.offset, range.offset + range.length]
+        // Like R2: a range the object cannot satisfy is an error.
+        if (start < 0 || start >= data.length || end > data.length) throw new Error('R2 range not satisfiable')
+        data = data.slice(start, end)
+      }
       return {
         key,
-        body: new Blob([found.data]).stream(),
-        arrayBuffer: async () => found.data.slice().buffer,
+        body: new Blob([data]).stream(),
+        arrayBuffer: async () => data.slice().buffer,
         httpMetadata: { contentType: found.contentType },
       }
     },
-    async delete(key: string) {
+    async delete(keys: string | string[]) {
       if (bucket.failDelete) throw new Error('R2 delete failed')
-      objects.delete(key)
+      for (const key of [keys].flat()) objects.delete(key)
+    },
+    /** Like R2: keys in order, after `startAfter` or the cursor, `limit` to a page, and a cursor while the listing is truncated. */
+    async list({ prefix = '', limit = 1000, cursor, startAfter }: { prefix?: string; limit?: number; cursor?: string; startAfter?: string } = {}) {
+      const after = cursor ?? startAfter
+      const keys = [...objects.keys()].filter((k) => k.startsWith(prefix) && (after === undefined || k > after)).sort()
+      const page = keys.slice(0, limit)
+      return {
+        objects: page.map((key) => ({ key, uploaded: uploaded.get(key)! })),
+        truncated: keys.length > page.length,
+        cursor: keys.length > page.length ? page.at(-1) : undefined,
+      }
     },
   }
   return bucket
