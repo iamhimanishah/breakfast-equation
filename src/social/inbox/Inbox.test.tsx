@@ -309,3 +309,20 @@ test('an open still on its way at sign-out is not kept', async () => {
   await act(async () => {})
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+test('a return while the open is on its way shows it busy, guards other cards, then plays it with no toast', async () => {
+  let answer!: (r: api.OpenedRecipe) => void
+  open.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  const first = mount([OATS, EGGS])
+  fireEvent.click(card(OATS))
+  first.unmount()
+  mount([OATS, EGGS])
+  expect(card(OATS).getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(card(EGGS))
+  expect(open).toHaveBeenCalledTimes(1)
+  await act(async () => answer(recipe(OATS)))
+  await viewer('Overnight oats')
+  expect(toast).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
+  await waitFor(() => expect(document.activeElement).toBe(card(EGGS)))
+})
