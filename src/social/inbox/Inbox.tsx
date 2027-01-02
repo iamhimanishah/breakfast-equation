@@ -6,14 +6,14 @@ import { Page } from '../pages.tsx'
 import { usePrefersReducedMotion } from '../reduced-motion.ts'
 import { pushToast } from '../toasts.ts'
 import StoryViewer from '../viewer/StoryViewer.tsx'
-import { openingNow, startOpen, watchKept, type Kept } from './kept.ts'
+import { openingCard, openingNow, startOpen, watchKept, type Kept } from './kept.ts'
 import { useInbox } from './useInbox.ts'
 import './inbox.css'
 
 /** As long as the card's CSS transition. */
 const FADE_MS = 450
 
-/** A card the shared poll no longer has, kept by the page where it stood: while it plays, then while it fades. */
+/** A card the shared poll no longer has, kept by the page where it stood: while it opens, plays, then fades. */
 type Held = { card: InboxCard; at: number }
 
 /** The recipes waiting for this person, each a sealed card that plays once in the viewer. */
@@ -63,17 +63,21 @@ export default function Inbox() {
     target?.focus()
   }, [focusAt])
 
-  const held = [watching, fading].filter((h): h is Held => h !== null).sort((a, b) => a.at - b.at)
+  // The server takes a recipe as soon as it is asked for, so a refresh can drop its card before the answer.
+  const onItsWay = opening === null ? null : openingCard()
+  const awaited = onItsWay && !cards.some((c) => c.id === onItsWay.card.id) ? onItsWay : null
+  const held = [awaited, watching, fading].filter((h): h is Held => h !== null).sort((a, b) => a.at - b.at)
   const shown = cards.filter((c) => !held.some((h) => h.card.id === c.id))
   for (const h of held) shown.splice(Math.min(h.at, shown.length), 0, h.card)
 
   async function watch(card: InboxCard) {
     // One open at a time, even across leaving the page and coming back.
     if (openingNow() !== null) return
-    tapped.current = { id: card.id, at: shown.findIndex((c) => c.id === card.id) }
+    const at = shown.findIndex((c) => c.id === card.id)
+    tapped.current = { id: card.id, at }
     setOpening(card.id)
     setSaid('')
-    const settle = startOpen(card, ownerId)
+    const settle = startOpen(card, ownerId, at)
     let result: { recipe: OpenedRecipe } | { error: unknown }
     try {
       result = { recipe: await openRecipe(card.id) }

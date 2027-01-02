@@ -11,17 +11,19 @@ let kept: Kept | null = null
 let listener: { ownerId: string; take(k: Kept): void } | null = null
 /** Bumped at sign-out, so an open still on its way then is not kept for later. */
 let generation = 0
-/** The card being opened, across the page leaving and coming back: one open at a time. */
-let inFlight: string | null = null
+/** The card being opened and where it stood, across the page leaving and coming back: one open at a time. */
+let inFlight: { card: InboxCard; at: number } | null = null
 
-export const openingNow = () => inFlight
+export const openingNow = () => inFlight?.card.id ?? null
+/** That card itself, for the page to keep showing when the server's list no longer has it. */
+export const openingCard = () => inFlight
 
 /** Marks an open as started. The returned function hands its result on once it has settled. */
-export function startOpen(card: InboxCard, ownerId: string): (result: { recipe: OpenedRecipe } | { error: unknown }) => 'taken' | 'kept' | 'dropped' {
-  inFlight = card.id
+export function startOpen(card: InboxCard, ownerId: string, at = 0): (result: { recipe: OpenedRecipe } | { error: unknown }) => 'taken' | 'kept' | 'dropped' {
+  inFlight = { card, at }
   const started = generation
   return (result) => {
-    if (inFlight === card.id) inFlight = null
+    if (inFlight?.card.id === card.id) inFlight = null
     if (started !== generation) return 'dropped'
     const k: Kept = { ownerId, card, ...result }
     if (listener?.ownerId === ownerId) {

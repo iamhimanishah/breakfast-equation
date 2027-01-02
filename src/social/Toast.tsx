@@ -1,11 +1,24 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router'
 import Head from './Head.tsx'
 import { usePrefersReducedMotion } from './reduced-motion.ts'
 import { closeToast, onEvict, useToasts, type Toast as Item } from './toasts.ts'
 
-/** How long a toast shows, not counting the time it is hovered or focused. */
+/** How long a toast shows, not counting the time it is hovered, focused or out of sight. */
 const SHOW_MS = 8_000
+
+/** A modal dialog, such as the viewer, covers the toasts, and a hidden page shows nothing. */
+const outOfSight = () => document.hidden || document.querySelector('dialog[open]') !== null
+
+function watchSight(changed: () => void) {
+  const dialogs = new MutationObserver(changed)
+  dialogs.observe(document, { subtree: true, childList: true, attributeFilter: ['open'] })
+  document.addEventListener('visibilitychange', changed)
+  return () => {
+    dialogs.disconnect()
+    document.removeEventListener('visibilitychange', changed)
+  }
+}
 
 function Message({ toast }: { toast: Item }) {
   if (toast.kind === 'recipe') {
@@ -46,12 +59,14 @@ function Message({ toast }: { toast: Item }) {
 /** `to`: the page a link goes to, when it was a link that closed it. */
 type Close = (id: number, toast: HTMLElement | null, to?: string) => void
 
-function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onClose: Close }) {
+type OneToastProps = { toast: Item; still: boolean; unseen: boolean; onClose: Close }
+
+function OneToast({ toast, still, unseen, onClose }: OneToastProps) {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   // What is left of its time. It waits while the toast is held, and goes on from there.
   const left = useRef(SHOW_MS)
-  const held = hovered || focused
+  const held = hovered || focused || unseen
 
   useEffect(() => {
     if (held) return
@@ -106,6 +121,7 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
 export default function Toasts() {
   const toasts = useToasts()
   const still = usePrefersReducedMotion()
+  const unseen = useSyncExternalStore(watchSight, outOfSight)
   // What had focus before it came into the toasts, to go back to.
   const cameFrom = useRef<Element | null>(null)
   const { pathname } = useLocation()
@@ -151,7 +167,7 @@ export default function Toasts() {
     >
       <ul className="toast-list">
         {toasts.map((toast) => (
-          <OneToast key={toast.id} toast={toast} still={still} onClose={closeByHand} />
+          <OneToast key={toast.id} toast={toast} still={still} unseen={unseen} onClose={closeByHand} />
         ))}
       </ul>
     </div>
