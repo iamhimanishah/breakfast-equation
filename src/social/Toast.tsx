@@ -26,7 +26,9 @@ function Message({ toast }: { toast: Item }) {
   )
 }
 
-function OneToast({ toast, still }: { toast: Item; still: boolean }) {
+type Close = (id: number, toast: HTMLElement | null) => void
+
+function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onClose: Close }) {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   // What is left of its time. It waits while the toast is held, and goes on from there.
@@ -43,7 +45,7 @@ function OneToast({ toast, still }: { toast: Item; still: boolean }) {
     }
   }, [held, toast.id])
 
-  const close = () => closeToast(toast.id)
+  const close = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'))
   // "View" alone says nothing out of context, so its name says where it goes.
   const link = toast.kind === 'recipe' ? { to: '/inbox', label: 'View', name: 'View in Inbox' } : { to: '/send', label: 'Try again' }
 
@@ -80,11 +82,38 @@ function OneToast({ toast, still }: { toast: Item; still: boolean }) {
 export default function Toasts() {
   const toasts = useToasts()
   const still = usePrefersReducedMotion()
+  // What had focus before it came into the toasts, to go back to.
+  const cameFrom = useRef<Element | null>(null)
+
+  /**
+   * Closed by hand. When focus was in that toast, it goes to another toast's close button, else back to where it
+   * came from, else to the page's heading. After the close and any page change have been drawn, so neither leaves
+   * it on the body. The 8 s timer closes a toast only while focus is not in it, so it never moves focus.
+   */
+  const closeByHand: Close = (id, toast) => {
+    const hadFocus = toast?.contains(document.activeElement) ?? false
+    closeToast(id)
+    if (!hadFocus) return
+    setTimeout(() => {
+      const next = document.querySelector<HTMLElement>('.toasts .toast-close')
+      const back = cameFrom.current instanceof HTMLElement && cameFrom.current.isConnected ? cameFrom.current : null
+      const heading = document.querySelector<HTMLElement>('main h1')
+      const target = next ?? back ?? heading
+      target?.focus()
+    })
+  }
+
   return (
-    <div className="toasts" aria-live="polite">
+    <div
+      className="toasts"
+      aria-live="polite"
+      onFocus={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) cameFrom.current = e.relatedTarget
+      }}
+    >
       <ul className="toast-list">
         {toasts.map((toast) => (
-          <OneToast key={toast.id} toast={toast} still={still} />
+          <OneToast key={toast.id} toast={toast} still={still} onClose={closeByHand} />
         ))}
       </ul>
     </div>

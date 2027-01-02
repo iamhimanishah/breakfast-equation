@@ -38,9 +38,18 @@ export function useInboxPoll(): Inbox {
   const busy = useRef(false)
   const stopped = useRef(false)
   const live = useRef(false)
+  // The page came back into view while a poll was on its way, so one more is owed when that settles.
+  const owed = useRef(false)
+  // Polls now and restarts the 30 s rhythm. Set by the effect while the shell is mounted.
+  const restart = useRef<() => void>(() => {})
 
-  const refresh = useCallback(async () => {
-    if (busy.current || stopped.current) return
+  // `owe`: on the page's return, a poll that finds one on its way is run once that settles.
+  const poll = useCallback(async (owe = false) => {
+    if (stopped.current) return
+    if (busy.current) {
+      if (owe) owed.current = true
+      return
+    }
     busy.current = true
     try {
       const list = (await getInbox()).filter((c) => !removed.current.has(c.id))
@@ -55,8 +64,13 @@ export function useInboxPoll(): Inbox {
       if (e instanceof ApiError && e.code === 'signed_out') stopped.current = true
     } finally {
       busy.current = false
+      if (owed.current) {
+        owed.current = false
+        if (live.current) restart.current()
+      }
     }
   }, [])
+  const refresh = useCallback(() => poll(), [poll])
 
   const remove = useCallback((id: string) => {
     removed.current.add(id)
@@ -66,21 +80,23 @@ export function useInboxPoll(): Inbox {
   useEffect(() => {
     live.current = true
     let timer: ReturnType<typeof setInterval> | undefined
-    const start = () => {
+    const start = (owe = false) => {
       clearInterval(timer)
       timer = undefined
       if (!visible()) return
-      void refresh()
-      timer = setInterval(() => void refresh(), POLL_MS)
+      void poll(owe)
+      timer = setInterval(() => void poll(), POLL_MS)
     }
+    const onVisibility = () => start(true)
+    restart.current = start
     start()
-    document.addEventListener('visibilitychange', start)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       live.current = false
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', start)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [refresh])
+  }, [poll])
 
   return useMemo(() => ({ cards, unread: cards.length, refresh, remove }), [cards, refresh, remove])
 }
