@@ -8,9 +8,11 @@ import {
   finishOnboarding,
   getFeed,
   getFriends,
+  getInbox,
   getMe,
   messageOf,
   openInvite,
+  openRecipe,
   PlainError,
   removeFace,
   removeMedia,
@@ -433,6 +435,78 @@ describe('sendRecipe', () => {
     reply(429, { error: 'send_limit' })
     await expect(sendRecipe(INPUT)).rejects.toMatchObject({ code: 'send_limit', message: "You've sent 100 recipes today. Try again tomorrow." })
   })
+})
+
+describe('getInbox', () => {
+  const CARD = { id: 'r1', title: 'Toast', from: { id: 'u2', name: 'Ava', faceKey: null }, sentAt: 1_700_000_000_000 }
+
+  it('asks /api/inbox with the session cookie and returns the cards', async () => {
+    reply(200, { cards: [CARD] })
+    expect(await getInbox()).toEqual([CARD])
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/inbox')
+    expect(init.method).toBe('GET')
+    expect(init.credentials).toBe('include')
+  })
+
+  it.each([[null], [{}], [{ cards: 'r1' }], [{ cards: [{ id: 'r1', title: 'Toast' }] }], [{ cards: [{ ...CARD, sentAt: 'now' }] }]])(
+    'refuses a reply of the wrong shape: %j',
+    async (body) => {
+      reply(200, body)
+      await expect(getInbox()).rejects.toMatchObject({ code: 'server' })
+    },
+  )
+
+  it('keeps signed_out, so polling can stop', async () => {
+    reply(401, { error: 'signed_out' })
+    await expect(getInbox()).rejects.toMatchObject({ code: 'signed_out' })
+  })
+})
+
+describe('openRecipe', () => {
+  const FROM = { id: 'u2', name: 'Ava', faceKey: 'f1' }
+  const recipe = (steps: unknown[]) => ({
+    title: 'Toast',
+    from: FROM,
+    steps,
+    ingredients: [{ name: 'Bread', qty: '1', unit: '' }],
+    servings: 2,
+  })
+
+  it('posts the open and puts the Worker in front of each media url, keeping null', async () => {
+    reply(200, {
+      recipe: recipe([
+        { text: 'Toast the bread.', action: 'toast', media: { url: '/api/media/m1?g=t1', type: 'image' } },
+        { text: 'Spread it.', action: 'spread', media: { url: null, type: 'video' } },
+        { text: 'Serve.', action: 'serve' },
+      ]),
+    })
+    const opened = await openRecipe('r 1')
+    const [url, init] = sent()
+    expect(url).toBe('https://worker.example/api/recipes/r%201/open')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(opened).toEqual(
+      recipe([
+        { text: 'Toast the bread.', action: 'toast', media: { url: 'https://worker.example/api/media/m1?g=t1', type: 'image' } },
+        { text: 'Spread it.', action: 'spread', media: { url: null, type: 'video' } },
+        { text: 'Serve.', action: 'serve' },
+      ]),
+    )
+  })
+
+  it('gives a 404 gone its own sentence', async () => {
+    reply(404, { error: 'gone', message: "This recipe was already watched or isn't yours." })
+    await expect(openRecipe('r1')).rejects.toMatchObject({ code: 'gone', message: 'This recipe was already watched.' })
+  })
+
+  it.each([[null], [{}], [{ recipe: { title: 'Toast' } }], [{ recipe: { ...recipe([]), from: null } }], [{ recipe: recipe([{ text: 1 }]) }]])(
+    'refuses a reply of the wrong shape: %j',
+    async (body) => {
+      reply(200, body)
+      await expect(openRecipe('r1')).rejects.toMatchObject({ code: 'server' })
+    },
+  )
 })
 
 describe('removeMedia', () => {

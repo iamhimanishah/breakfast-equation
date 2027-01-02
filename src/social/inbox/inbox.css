@@ -1,0 +1,142 @@
+/* Inbox: sealed cards, one per recipe, as in the prototype. */
+.social-app .inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.social-app .seal {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: var(--tap-min);
+  box-sizing: border-box;
+  padding: 18px 20px;
+  background: var(--neutral-0);
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--radius-tile);
+  color: var(--neutral-800);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 0.45s ease, transform 0.45s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.social-app .seal:hover {
+  border-color: var(--blue-100);
+  box-shadow: 0 6px 20px rgba(12, 68, 124, 0.08);
+}
+
+.social-app .seal[aria-disabled='true'] {
+  cursor: progress;
+}
+
+/* Watched: it fades away, then leaves the list. */
+.social-app .seal-fading {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+.social-app .seal-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.social-app .seal-from {
+  font-size: 13px;
+  color: var(--neutral-600);
+}
+
+.social-app .seal-name {
+  font-weight: 600;
+  color: var(--neutral-800);
+}
+
+.social-app .seal-title {
+  margin-top: 2px;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.social-app .seal-hint {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--blue-600);
+}
+
+.social-app .seal-lock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--blue-50);
+  color: var(--blue-600);
+}
+
+/* While its open is on its way. The word keeps full contrast; only its dot pulses. */
+.social-app .seal-opening {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-600);
+}
+
+.social-app .seal-opening::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Set only without reduced motion. */
+.social-app .seal-opening-pulse::before {
+  animation: seal-opening 1.2s ease-in-out infinite;
+}
+
+@keyframes seal-opening {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.social-app .inbox-status {
+  margin: 16px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--neutral-800);
+}
+
+.social-app .inbox-status:empty {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .social-app .seal {
+    gap: 12px;
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .social-app .seal {
+    transition: none;
+  }
+
+  .social-app .seal-opening-pulse::before {
+    animation: none;
+  }
+}

@@ -45,6 +45,19 @@ export type SendInput = {
   recipientIds: string[]
 }
 
+/** A recipe waiting in the inbox. Every card is unread: opening one deletes it. `sentAt` is epoch milliseconds. */
+export type InboxCard = { id: string; title: string; from: Person; sentAt: number }
+/** A step as opened. `url` is a full address, or null when the file can't be shown. */
+export type OpenedStep = DraftStep & { media?: { url: string | null; type: 'image' | 'video' } }
+/** A recipe as opened, once. */
+export type OpenedRecipe = {
+  title: string
+  from: Person
+  steps: OpenedStep[]
+  ingredients: { name: string; qty: string; unit: string }[]
+  servings?: number
+}
+
 type ErrorCode =
   | 'invite_needed'
   | 'invite_expired'
@@ -67,6 +80,7 @@ type ErrorCode =
   | 'bad_recipe'
   | 'upload_limit'
   | 'send_limit'
+  | 'gone'
   | 'network'
   | 'server'
 
@@ -97,6 +111,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   bad_recipe: "Something in the recipe isn't right. Check it and try again.",
   upload_limit: "You've uploaded 200 MB today. Try again tomorrow.",
   send_limit: "You've sent 100 recipes today. Try again tomorrow.",
+  gone: 'This recipe was already watched.',
   network: "Can't reach Breakfast Equation. Check your connection and try again.",
   server: SERVER,
 }
@@ -375,4 +390,38 @@ export async function sendRecipe(input: SendInput): Promise<Person[]> {
 /** The full address of an invite on this site, to send to the friend. */
 export function inviteLink(code: string): string {
   return new URL(`${import.meta.env.BASE_URL}invite/${code}`, window.location.origin).href
+}
+
+function isInboxCard(x: unknown): x is InboxCard {
+  const c = x as Partial<InboxCard> | null
+  return typeof c?.id === 'string' && typeof c.title === 'string' && typeof c.sentAt === 'number' && isPerson(c.from)
+}
+
+/** The recipes waiting for this person, newest first. */
+export async function getInbox(): Promise<InboxCard[]> {
+  const cards = ((await call('GET', '/api/inbox')) as { cards?: unknown } | null | undefined)?.cards
+  if (!Array.isArray(cards) || !cards.every(isInboxCard)) throw new ApiError('server')
+  return cards
+}
+
+function isOpenedStep(x: unknown): x is OpenedStep {
+  const media = (x as { media?: Partial<NonNullable<OpenedStep['media']>> } | null)?.media
+  if (!isDraftStep(x)) return false
+  return media === undefined || ((media.url === null || typeof media.url === 'string') && (media.type === 'image' || media.type === 'video'))
+}
+
+function isOpenedRecipe(x: unknown): x is OpenedRecipe {
+  const r = x as Partial<OpenedRecipe> | null
+  return typeof r?.title === 'string' && isPerson(r.from) && Array.isArray(r.steps) && r.steps.every(isOpenedStep) && Array.isArray(r.ingredients)
+}
+
+/** Opens a recipe from the inbox, which deletes it: a second open is a 404 `gone`. Media urls get the Worker's origin. */
+export async function openRecipe(id: string): Promise<OpenedRecipe> {
+  const recipe = ((await call('POST', `/api/recipes/${encodeURIComponent(id)}/open`)) as { recipe?: unknown } | null | undefined)?.recipe
+  if (!isOpenedRecipe(recipe)) throw new ApiError('server')
+  const base = workerUrl() ?? ''
+  return {
+    ...recipe,
+    steps: recipe.steps.map((step) => (step.media?.url ? { ...step, media: { ...step.media, url: `${base}${step.media.url}` } } : step)),
+  }
 }

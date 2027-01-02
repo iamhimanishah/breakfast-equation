@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { parseRecipe } from '../../engine/parse.ts'
 import { ApiError, messageOf, sendRecipe, type Person, type SendInput } from '../api.ts'
 import { looksEmpty } from '../name.ts'
+import { pushToast } from '../toasts.ts'
 import { MAX_SERVINGS } from './limits.ts'
 import { useStepMedia, type StepMedia } from './step-media-context.ts'
 import { dropSentDraft, type Attempt, type Draft, type useDraft } from './useDraft.ts'
@@ -13,8 +14,8 @@ export type SendFailure = { stage: 3 | 4; badRecipients: boolean; message: strin
 
 type Answer = { to: Person[] } | { error: unknown }
 type Take = (answer: Answer) => void
-/** A send, and how the page takes its answer. `answer` is null until that comes. */
-type Running = { id: string; answer: Answer | null; take: Take }
+/** A send, and how the page takes its answer. `answer` is null until that comes. `names` are whom it is for. */
+type Running = { id: string; names: string[]; answer: Answer | null; take: Take }
 
 /** The sends without an answer yet, by id. One can outlast its page, which can even be open again by then. */
 const onTheWay = new Map<string | undefined, Running>()
@@ -24,8 +25,8 @@ const unsaid = new Map<string, Answer>()
 
 export const isOnTheWay = ({ attempt }: Draft) => onTheWay.has(attempt?.id)
 
-function start(input: SendInput, take: Take) {
-  const running: Running = { id: input.id, answer: null, take }
+function start(input: SendInput, names: string[], take: Take) {
+  const running: Running = { id: input.id, names, answer: null, take }
   onTheWay.set(input.id, running)
   const settle = (answer: Answer) => {
     onTheWay.delete(input.id)
@@ -90,7 +91,7 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
     const failed = unsaid.get(id)
     // Said once, also when it came while this page was drawn, and so is in `running` too.
     unsaid.delete(id)
-    if (running) handOver(running, (answer) => take(running.id, answer))
+    if (running) handOver(running, (answer) => take(running.id, answer, running.names))
     else if (failed) take(id, failed)
   })
   const onLeave = useEffectEvent(() => {
@@ -109,7 +110,8 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
     photosSent.current = false
   }
 
-  function send(recipientIds: string[]) {
+  /** `names` are the picked friends', for the toast if it fails after the page is left. */
+  function send(recipientIds: string[], names: string[]) {
     const input = inputOf(draft, media)
     const files = JSON.stringify(input.steps.map((step) => step.media?.key ?? null))
     let id = ''
@@ -121,14 +123,17 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
     })
     if (onTheWay.has(id)) return
     setFailure(null)
-    start({ id, ...input, recipientIds }, (answer) => take(id, answer))
+    start({ id, ...input, recipientIds }, names, (answer) => take(id, answer, names))
   }
 
-  function take(id: string, answer: Answer) {
+  function take(id: string, answer: Answer, names: string[] = []) {
     if (!here.current) {
       // What went out is not offered again. After a failure everything stays as it was, until the page opens again and says why.
-      if ('error' in answer) unsaid.set(id, answer)
-      else if (dropSentDraft(userId, isSent(id))) clearMedia({ keepUploads: true })
+      // A toast tells of it meanwhile, on whatever page is open.
+      if ('error' in answer) {
+        unsaid.set(id, answer)
+        pushToast(userId, { kind: 'unsent', names })
+      } else if (dropSentDraft(userId, isSent(id))) clearMedia({ keepUploads: true })
       return
     }
     if ('to' in answer) {

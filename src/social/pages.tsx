@@ -5,26 +5,13 @@ import FaceStep from './face/FaceStep.tsx'
 import Figure from './figure/Figure.tsx'
 import { checkName } from './name.ts'
 
-// Inbox is an empty state until S6 fills it.
-
-function Page({ title, lede, children }: { title: string; lede: ReactNode; children: ReactNode }) {
+export function Page({ title, lede, children }: { title: string; lede: ReactNode; children: ReactNode }) {
   return (
     <>
       <h1 className="page-title" tabIndex={-1}>{title}</h1>
       <p className="page-lede">{lede}</p>
       {children}
     </>
-  )
-}
-
-export function Inbox() {
-  return (
-    <Page title="Inbox" lede="Each recipe plays once. Then it's gone.">
-      <div className="card empty">
-        <h2 className="empty-title">All caught up</h2>
-        <p>No recipes waiting.</p>
-      </div>
-    </Page>
   )
 }
 
