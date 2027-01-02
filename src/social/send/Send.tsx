@@ -9,6 +9,7 @@ import { useStepMedia } from './step-media-context.ts'
 import StepsStage from './StepsStage.tsx'
 import { isFresh, useDraft } from './useDraft.ts'
 import { isOnTheWay, useSend } from './useSend.ts'
+import './send.css'
 
 const STAGES = ['Recipe', 'Ingredients', 'Steps', 'Send to']
 

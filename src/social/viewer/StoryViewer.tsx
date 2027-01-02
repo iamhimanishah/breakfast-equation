@@ -3,6 +3,7 @@ import { faceUrl, type Person } from '../api.ts'
 import Figure from '../figure/Figure.tsx'
 import Head from '../Head.tsx'
 import { usePrefersReducedMotion } from '../reduced-motion.ts'
+import './viewer.css'
 
 export type StoryStep = { text: string; action: string; media?: { url: string; type: 'image' | 'video' } }
 
