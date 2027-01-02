@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
-import { afterEach, expect, test, vi } from 'vitest'
+import { MemoryRouter, useNavigate, type NavigateFunction } from 'react-router'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ApiError, getFeed, getInbox, type InboxCard } from './api.ts'
 import { AuthContext, type Auth } from './auth-context.ts'
+import { clearKept, startOpen, watchKept } from './inbox/kept.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
 import { pushToast } from './toasts.ts'
@@ -250,4 +251,52 @@ test('a production build has no /dev/figures, so it redirects to the Feed', () =
   mount('/dev/figures')
   expect(screen.getByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
   expect(screen.queryByRole('checkbox')).toBeNull()
+})
+
+describe('a recipe opened as the Inbox was left', () => {
+  const CARD: InboxCard = { id: 'r9', title: 'Kept oats', from: { id: 'u2', name: 'Ari', faceKey: null }, sentAt: 1 }
+  let go!: NavigateFunction
+  function Nav() {
+    go = useNavigate()
+    return null
+  }
+
+  beforeEach(() => {
+    clearKept()
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      if (!this.open) return
+      this.open = false
+      this.dispatchEvent(new Event('close'))
+    }
+  })
+
+  test('survives a visit to the catch-all route, which unmounts the shell, and plays in the Inbox', async () => {
+    render(
+      <AuthContext value={fakeAuth()}>
+        <MemoryRouter initialEntries={['/']}>
+          <Nav />
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthContext>,
+    )
+    expect(screen.getByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
+    startOpen(CARD, 'u1')({ recipe: { title: 'Kept oats', from: CARD.from, steps: [{ text: 'Stir', action: 'stir' }], ingredients: [] } })
+    await act(async () => go('/no-such-page'))
+    expect(screen.getByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
+    await act(async () => go('/inbox'))
+    expect(await screen.findByRole('dialog', { name: 'Kept oats' })).toBeTruthy()
+  })
+
+  test('is still never given to another person', async () => {
+    startOpen(CARD, 'u1')({ error: new ApiError('gone') })
+    mount('/inbox', fakeAuth({ me: { ...USER, id: 'u3' } }))
+    await act(async () => {})
+    expect(screen.getByRole('status').textContent).toBe('')
+    const take = vi.fn()
+    watchKept('u1', take)()
+    expect(take).not.toHaveBeenCalled()
+  })
 })
