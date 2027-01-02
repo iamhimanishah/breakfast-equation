@@ -11,7 +11,7 @@ type Props = {
   update(change: DraftChange): void
   sending: boolean
   failure: SendFailure | null
-  onSend(recipientIds: string[]): void
+  onSend(recipientIds: string[], names: string[]): void
 }
 
 /** Stage 4: the friends who get it, and Send. */
@@ -152,7 +152,7 @@ export default function FriendsStage({ draft, update, sending, failure, onSend }
           aria-disabled={blocked || undefined}
           aria-describedby={whyId}
           onClick={() => {
-            if (!blocked) onSend(picked.map((f) => f.id))
+            if (!blocked) onSend(picked.map((f) => f.id), picked.map((f) => f.name))
           }}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

@@ -3,7 +3,10 @@ import { NavLink, Outlet, useLocation } from 'react-router'
 import { faceUrl } from './api.ts'
 import { useAuth } from './auth-context.ts'
 import Head from './Head.tsx'
+import { InboxContext, useInboxPoll } from './inbox/useInbox.ts'
 import Mascot from './Mascot.tsx'
+import Toasts from './Toast.tsx'
+import { clearToasts } from './toasts.ts'
 
 // Icons from the prototype. Decorative: every nav item also has a text label.
 function Icon({ children }: { children: ReactNode }) {
@@ -75,8 +78,10 @@ const ITEMS: Item[] = [
 ]
 
 /** The sidebar (a top bar and bottom tab bar under 760 px) around the current page. */
-export default function Shell({ unread = 0 }: { unread?: number }) {
+export default function Shell() {
   const { me, signOut } = useAuth()
+  const inbox = useInboxPoll()
+  const unread = inbox.unread
   const [signOutError, setSignOutError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
   const { pathname } = useLocation()
@@ -86,11 +91,13 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
   const head = me?.faceKey ? faceUrl(me.id, me.faceKey) : null
   const requests = me?.requestCount ?? 0
 
-  // Put the tab title back when the shell goes away (sign out).
+  // Put the tab title back when the shell goes away (sign out). No toast outlives it, or meets the next person.
   useEffect(() => {
     const original = document.title
+    clearToasts()
     return () => {
       document.title = original
+      clearToasts()
     }
   }, [])
 
@@ -132,7 +139,9 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
               aria-label={
                 item.to === '/friends' && requests > 0
                   ? `Friends, ${requests} ${requests === 1 ? 'request' : 'requests'}`
-                  : undefined
+                  : item.to === '/inbox' && unread > 0
+                    ? `Inbox, ${unread} new`
+                    : undefined
               }
               className={({ isActive }) => (isActive ? 'nav nav-on' : 'nav')}
             >
@@ -153,8 +162,8 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
                 </span>
               )}
               {item.to === '/inbox' && unread > 0 && (
-                <span className="badge" aria-label={`${unread} unread`}>
-                  {unread}
+                <span className="badge" aria-hidden="true">
+                  {unread > 99 ? '99+' : unread}
                 </span>
               )}
             </NavLink>
@@ -175,9 +184,12 @@ export default function Shell({ unread = 0 }: { unread?: number }) {
       </aside>
       <main className="shell-main" ref={mainRef}>
         <div className="column">
-          <Outlet />
+          <InboxContext value={inbox}>
+            <Outlet />
+          </InboxContext>
         </div>
       </main>
+      <Toasts />
     </div>
   )
 }
