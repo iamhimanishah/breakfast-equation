@@ -154,6 +154,67 @@ test('a tap on the video is for its controls', async () => {
   expect(shows(3)).toBe(true)
 })
 
+test('a tap inside the video box, as on its controls, does not move between steps', async () => {
+  await open({ steps: [STEPS[0], STEPS[2], STEPS[1]] })
+  key('ArrowRight')
+  const v = video()!
+  v.getBoundingClientRect = () => ({ left: 100, top: 100, right: 300, bottom: 400, width: 200, height: 300, x: 100, y: 100, toJSON() {} })
+  // The scroll area as target, with the point inside the video.
+  const scroll = document.querySelector('.story-scroll')!
+  fireEvent.click(scroll, { clientX: 250, clientY: 200, detail: 1 })
+  fireEvent.click(scroll, { clientX: 120, clientY: 390, detail: 1 })
+  expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Serve')
+})
+
+test('a held key moves nothing', async () => {
+  await open()
+  key('ArrowRight', undefined, { repeat: true })
+  expect(shows(1)).toBe(true)
+  key('ArrowRight')
+  key('ArrowLeft', undefined, { repeat: true })
+  expect(shows(2)).toBe(true)
+})
+
+// Screen readers click with no detail, at x = 0, or both.
+test.each([
+  ['detail 0', { clientX: 10, detail: 0 }],
+  ['x = 0', { clientX: 0, clientY: 0, detail: 1 }],
+])('a click with %s on the content never goes back', async (_, at) => {
+  await open()
+  key('ArrowRight')
+  fireEvent.click(screen.getByRole('heading', { level: 2 }), at)
+  expect(screen.getByRole('heading', { level: 2 }).textContent).not.toBe(STEPS[0].text)
+})
+
+test('a real tap in the left part still goes back, and the back button still works by keyboard', async () => {
+  await open()
+  key('ArrowRight')
+  key('ArrowRight')
+  fireEvent.click(screen.getByRole('heading', { level: 2 }), { clientX: window.innerWidth * 0.2, detail: 1 })
+  expect(shows(2)).toBe(true)
+  button('Previous step').focus()
+  await userEvent.keyboard('{Enter}')
+  expect(shows(1)).toBe(true)
+})
+
+test('the dialog is described by the current step words', async () => {
+  await open()
+  const words = () => document.getElementById(dialog().getAttribute('aria-describedby') ?? '')
+  expect(words()?.textContent).toBe('Whisk the eggs')
+  key('ArrowRight')
+  expect(words()?.textContent).toBe('Fry them')
+})
+
+test('names, titles and steps set their own direction', async () => {
+  await open()
+  expect(screen.getByText('Ari').getAttribute('dir')).toBe('auto')
+  expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)!.getAttribute('dir')).toBe('auto')
+  expect(screen.getByRole('heading', { level: 2 }).getAttribute('dir')).toBe('auto')
+  key('ArrowRight')
+  const by = screen.getByText('Ari', { selector: 'figcaption bdi' })
+  expect(by.parentElement!.textContent).toBe('Added by Ari')
+})
+
 test('each new step is announced, and focus stays where it is', async () => {
   await open()
   const live = document.querySelector('[aria-live="polite"][aria-atomic="true"]')!
@@ -198,11 +259,54 @@ describe('closing', () => {
     expect(gone()).toBe(true)
   })
 
-  test('so does going on from the last step', async () => {
-    await open()
+  // Himani, 2026-12-30: only the button finishes.
+  test.each([false, true])('past the last step a tap, a click, the right arrow or Enter does nothing (preview: %s)', async (preview) => {
+    await open({ preview })
     last()
+    const still = () => {
+      expect(onClose).not.toHaveBeenCalled()
+      expect(gone()).toBe(false)
+    }
     key('ArrowRight')
+    still()
+    await userEvent.click(button('Next step'))
+    still()
+    button('Next step').focus()
+    await userEvent.keyboard('{Enter}')
+    still()
+    screen.getByRole('group', { name: 'Step 3 of 3' }).focus()
+    await userEvent.keyboard('{Enter}')
+    still()
+    fireEvent.click(screen.getByRole('heading', { level: 2 }), { clientX: window.innerWidth * 0.8, detail: 1 })
+    still()
+    expect(shows(3)).toBe(true)
+    expect(button('Next step').getAttribute('aria-disabled')).toBe('true')
+    expect(button('Next step').tabIndex).toBe(0)
+  })
+
+  test('Next step is not disabled before the last step', async () => {
+    await open()
+    key('ArrowRight')
+    expect(button('Next step').getAttribute('aria-disabled')).toBeNull()
+  })
+
+  test('onClose is called at most once, even with a late close event', async () => {
+    const view = render(<StoryViewer title="Eggs" from={ARI} steps={[STEPS[0]]} onClose={onClose} />)
+    await userEvent.click(button('Finish recipe'))
+    await userEvent.click(button('Close recipe'))
+    const cancel = new Event('cancel', { cancelable: true })
+    act(() => void dialog().dispatchEvent(cancel))
+    act(() => dialog().close())
     expect(onClose).toHaveBeenCalledExactlyOnceWith(true)
+    view.unmount()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  test('a late close event after Close recipe does nothing more', async () => {
+    render(<StoryViewer title="Eggs" from={ARI} steps={STEPS} onClose={onClose} />)
+    await userEvent.click(button('Close recipe'))
+    act(() => dialog().close())
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   test('Close recipe does not finish, and focus returns to the opener', async () => {
@@ -247,6 +351,47 @@ describe('media', () => {
     expect(video()!.hasAttribute('playsinline')).toBe(true)
   })
 
+  test('a video offers no download and no picture in picture', async () => {
+    await open({ steps: [STEPS[2]] })
+    expect(video()!.getAttribute('controlslist')).toBe('nodownload')
+    expect(video()!.hasAttribute('disablepictureinpicture')).toBe(true)
+  })
+
+  test('a video that fails while it has focus hands focus to Next step', async () => {
+    await open({ steps: [STEPS[2], STEPS[0]] })
+    video()!.tabIndex = 0
+    video()!.focus()
+    fireEvent.error(video()!)
+    expect(document.activeElement).toBe(button('Next step'))
+  })
+
+  test('a video that fails without focus leaves focus where it is', async () => {
+    await open({ steps: [STEPS[2], STEPS[0]] })
+    button('Close recipe').focus()
+    fireEvent.error(video()!)
+    expect(document.activeElement).toBe(button('Close recipe'))
+  })
+
+  test("can't be shown is said in the live region, once", async () => {
+    await open({ steps: [STEPS[1], { ...STEPS[2], media: { url: null, type: 'video' } }] })
+    const live = document.querySelector('[aria-live="polite"]')!
+    expect(live.textContent).not.toContain("can't be shown")
+    fireEvent.error(screen.getByRole('img', { name: 'Photo the sender added for this step' }))
+    expect(live.textContent).toBe("Step 1 of 2Fry themThis photo can't be shown.")
+    expect(document.querySelectorAll('[aria-live]').length).toBe(1)
+    key('ArrowRight')
+    expect(live.textContent).toBe("Step 2 of 2ServeThis video can't be shown.")
+    // Read once: the copy on the screen is hidden from screen readers.
+    expect(document.querySelector('.story-media-failed')!.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  test("a step whose photo is gone shows the words and This photo can't be shown", async () => {
+    await open({ steps: [{ text: 'Top with berries', action: 'serve', media: { url: null, type: 'image' } }] })
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Top with berries')
+    expect(document.querySelector('.story-media-failed')!.textContent).toBe("This photo can't be shown.")
+    expect(document.querySelector('.story-media img')).toBeNull()
+  })
+
   test('in a preview the sender is you', async () => {
     render(<StoryViewer title="Eggs" from={{ ...ARI, name: 'You' }} steps={[STEPS[1]]} preview onClose={onClose} />)
     expect(screen.getByText('Added by you')).toBeTruthy()
@@ -262,7 +407,7 @@ describe('media', () => {
   test('a photo that cannot load says so in its place, and the step carries on', async () => {
     await open({ steps: [STEPS[1]] })
     fireEvent.error(screen.getByRole('img', { name: 'Photo the sender added for this step' }))
-    expect(screen.getByText("This photo can't be shown here.")).toBeTruthy()
+    expect(screen.getByText("This photo can't be shown.")).toBeTruthy()
     expect(document.querySelector('.story-media img')).toBeNull()
     expect(screen.queryByText('Added by Ari')).toBeNull()
     expect(screen.getByRole('img', { name: 'Ari, fry' })).toBeTruthy()
@@ -275,11 +420,11 @@ describe('media', () => {
         { text: 'Serve', action: 'serve', media: { url: null, type: 'video' } },
       ],
     })
-    expect(screen.getByText("This photo can't be shown here.")).toBeTruthy()
+    expect(screen.getByText("This photo can't be shown.")).toBeTruthy()
     expect(document.querySelector('.story-media img')).toBeNull()
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Fry them')
     key('ArrowRight')
-    expect(screen.getByText("This video can't play here.")).toBeTruthy()
+    expect(screen.getByText("This video can't be shown.")).toBeTruthy()
     expect(video()).toBeNull()
   })
 
@@ -294,7 +439,7 @@ describe('media', () => {
   test('so does a video', async () => {
     await open({ steps: [STEPS[2]] })
     fireEvent.error(video()!)
-    expect(screen.getByText("This video can't play here.")).toBeTruthy()
+    expect(screen.getByText("This video can't be shown.")).toBeTruthy()
     expect(video()).toBeNull()
   })
 
@@ -302,6 +447,6 @@ describe('media', () => {
   test('and a video with no picture', async () => {
     await open({ steps: [STEPS[2]] })
     fireEvent.loadedMetadata(video()!)
-    expect(screen.getByText("This video can't play here.")).toBeTruthy()
+    expect(screen.getByText("This video can't be shown.")).toBeTruthy()
   })
 })

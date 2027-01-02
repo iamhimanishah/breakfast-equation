@@ -197,7 +197,7 @@ test('a step whose file is gone opens with its words and says the photo cannot b
   fireEvent.click(card(OATS))
   const dialog = await viewer('Overnight oats')
   expect(dialog.textContent).toContain('Top with berries')
-  expect(dialog.textContent).toContain("This photo can't be shown here.")
+  expect(dialog.textContent).toContain("This photo can't be shown.")
   expect(dialog.querySelector('.story-media img')).toBeNull()
 })
 
