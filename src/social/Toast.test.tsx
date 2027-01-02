@@ -113,9 +113,10 @@ test('without reduced motion a toast slides in', () => {
 
 describe('focus when a toast is closed by hand', () => {
   /** The toasts beside a page with a heading and a button to come from. */
-  function mountWithPage(showButton = true) {
+  /** On `path`, so that a toast link to it changes no page. */
+  function mountWithPage(showButton = true, path = '/') {
     const view = render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <main className="shell-main">
           <h1 tabIndex={-1}>Feed</h1>
           {showButton && <button type="button">Before</button>}
@@ -149,8 +150,8 @@ describe('focus when a toast is closed by hand', () => {
     expect(document.activeElement).toBe(closeOf(0))
   })
 
-  test("by the link's Enter goes to another toast's close button too", () => {
-    mountWithPage()
+  test("by the link's Enter, on the page it goes to, goes to another toast's close button too", () => {
+    mountWithPage(true, '/send')
     act(() => {
       pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' })
       pushToast({ kind: 'unsent', names: ['Bo'] })
@@ -169,8 +170,8 @@ describe('focus when a toast is closed by hand', () => {
     expect(document.activeElement).toBe(before())
   })
 
-  test("by the link's Enter goes back there as well", () => {
-    mountWithPage()
+  test("by the link's Enter, on the page it goes to, goes back there as well", () => {
+    mountWithPage(true, '/inbox')
     act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
     const link = within(shown()[0]).getByRole('link', { name: 'View in Inbox' })
     tabTo(link)

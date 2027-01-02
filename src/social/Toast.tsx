@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import Head from './Head.tsx'
 import { usePrefersReducedMotion } from './reduced-motion.ts'
 import { closeToast, useToasts, type Toast as Item } from './toasts.ts'
@@ -26,7 +26,8 @@ function Message({ toast }: { toast: Item }) {
   )
 }
 
-type Close = (id: number, toast: HTMLElement | null) => void
+/** `to`: the page a link goes to, when it was a link that closed it. */
+type Close = (id: number, toast: HTMLElement | null, to?: string) => void
 
 function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onClose: Close }) {
   const [hovered, setHovered] = useState(false)
@@ -46,6 +47,7 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
   }, [held, toast.id])
 
   const close = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'))
+  const follow = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'), link.to)
   // "View" alone says nothing out of context, so its name says where it goes.
   const link = toast.kind === 'recipe' ? { to: '/inbox', label: 'View', name: 'View in Inbox' } : { to: '/send', label: 'Try again' }
 
@@ -66,7 +68,7 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
         </span>
       )}
       <Message toast={toast} />
-      <Link to={link.to} className="btn btn-primary btn-sm" aria-label={link.name} onClick={close}>
+      <Link to={link.to} className="btn btn-primary btn-sm" aria-label={link.name} onClick={follow}>
         {link.label}
       </Link>
       <button type="button" className="icon-btn toast-close" aria-label="Close" onClick={close}>
@@ -84,16 +86,18 @@ export default function Toasts() {
   const still = usePrefersReducedMotion()
   // What had focus before it came into the toasts, to go back to.
   const cameFrom = useRef<Element | null>(null)
+  const { pathname } = useLocation()
 
   /**
    * Closed by hand. When focus was in that toast, it goes to another toast's close button, else back to where it
    * came from, else to the page's heading. After the close and any page change have been drawn, so neither leaves
-   * it on the body. The 8 s timer closes a toast only while focus is not in it, so it never moves focus.
+   * it on the body. A link that changes page leaves focus to the Shell, which puts it on the new page's heading.
+   * The 8 s timer closes a toast only while focus is not in it, so it never moves focus.
    */
-  const closeByHand: Close = (id, toast) => {
+  const closeByHand: Close = (id, toast, to) => {
     const hadFocus = toast?.contains(document.activeElement) ?? false
     closeToast(id)
-    if (!hadFocus) return
+    if (!hadFocus || (to !== undefined && to !== pathname)) return
     setTimeout(() => {
       const next = document.querySelector<HTMLElement>('.toasts .toast-close')
       const back = cameFrom.current instanceof HTMLElement && cameFrom.current.isConnected ? cameFrom.current : null

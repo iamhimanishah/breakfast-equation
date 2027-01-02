@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -7,6 +7,7 @@ import { ApiError, getFeed, getInbox, type InboxCard } from './api.ts'
 import { AuthContext, type Auth } from './auth-context.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
+import { pushToast } from './toasts.ts'
 
 vi.mock('./api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api.ts')>()),
@@ -120,6 +121,19 @@ test('the toast region is rendered in the shell while empty', () => {
   const region = document.querySelector('.toasts')
   expect(region?.getAttribute('aria-live')).toBe('polite')
   expect(region?.textContent).toBe('')
+})
+
+test("after a toast's link changes page, that page's heading keeps focus", async () => {
+  mount('/')
+  await act(async () => {})
+  act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+  // Focus comes into the toast from the Feed link, which is still there after the page changes.
+  act(() => screen.getByRole('link', { name: 'Feed' }).focus())
+  const view = screen.getByRole('link', { name: 'View in Inbox' })
+  act(() => view.focus())
+  await userEvent.click(view)
+  await act(() => new Promise((done) => setTimeout(done, 20)))
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Inbox' }))
 })
 
 test('the Friends badge shows the request count with its own accessible name', () => {
