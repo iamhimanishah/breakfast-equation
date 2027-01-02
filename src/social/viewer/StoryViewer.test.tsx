@@ -268,6 +268,21 @@ describe('media', () => {
     expect(screen.getByRole('img', { name: 'Ari, fry' })).toBeTruthy()
   })
 
+  test('a file with no address is shown as one that cannot load', async () => {
+    await open({
+      steps: [
+        { text: 'Fry them', action: 'fry', media: { url: null, type: 'image' } },
+        { text: 'Serve', action: 'serve', media: { url: null, type: 'video' } },
+      ],
+    })
+    expect(screen.getByText("This photo can't be shown here.")).toBeTruthy()
+    expect(document.querySelector('.story-media img')).toBeNull()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Fry them')
+    key('ArrowRight')
+    expect(screen.getByText("This video can't play here.")).toBeTruthy()
+    expect(video()).toBeNull()
+  })
+
   test("one that failed doesn't hide the next step's", async () => {
     await open({ steps: [STEPS[1], { ...STEPS[2], media: { url: 'blob:next', type: 'image' } }] })
     const photo = () => screen.getByRole('img', { name: 'Photo the sender added for this step' })
