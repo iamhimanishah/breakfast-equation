@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import Head from './Head.tsx'
 import { usePrefersReducedMotion } from './reduced-motion.ts'
-import { closeToast, useToasts, type Toast as Item } from './toasts.ts'
+import { closeToast, onEvict, useToasts, type Toast as Item } from './toasts.ts'
 
 /** How long a toast shows, not counting the time it is hovered or focused. */
 const SHOW_MS = 8_000
@@ -54,6 +54,7 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
   return (
     <li
       className={still ? 'toast' : 'toast toast-in'}
+      data-toast={toast.id}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -89,15 +90,10 @@ export default function Toasts() {
   const { pathname } = useLocation()
 
   /**
-   * Closed by hand. When focus was in that toast, it goes to another toast's close button, else back to where it
-   * came from, else to the page's heading. After the close and any page change have been drawn, so neither leaves
-   * it on the body. A link that changes page leaves focus to the Shell, which puts it on the new page's heading.
-   * The 8 s timer closes a toast only while focus is not in it, so it never moves focus.
+   * Focus was in a toast that is going: it goes to another toast's close button, else back to where it came from,
+   * else to the page's heading. After the close and any page change have been drawn, so it is not left on the body.
    */
-  const closeByHand: Close = (id, toast, to) => {
-    const hadFocus = toast?.contains(document.activeElement) ?? false
-    closeToast(id)
-    if (!hadFocus || (to !== undefined && to !== pathname)) return
+  function refocusSoon() {
     setTimeout(() => {
       const next = document.querySelector<HTMLElement>('.toasts .toast-close')
       const back = cameFrom.current instanceof HTMLElement && cameFrom.current.isConnected ? cameFrom.current : null
@@ -106,6 +102,23 @@ export default function Toasts() {
       target?.focus()
     })
   }
+
+  /**
+   * Closed by hand. A link that changes page leaves focus to the Shell, which puts it on the new page's heading.
+   * The 8 s timer closes a toast only while focus is not in it, so it never moves focus.
+   */
+  const closeByHand: Close = (id, toast, to) => {
+    const hadFocus = toast?.contains(document.activeElement) ?? false
+    closeToast(id)
+    if (hadFocus && (to === undefined || to === pathname)) refocusSoon()
+  }
+
+  // Pushed out by the cap of 3: told while the toast is still in the page, so it can be seen whether focus is in it.
+  const onEvicted = useEffectEvent((ids: number[]) => {
+    const going = ids.map((id) => document.querySelector(`.toasts [data-toast="${id}"]`))
+    if (going.some((li) => li?.contains(document.activeElement))) refocusSoon()
+  })
+  useEffect(() => onEvict((ids) => onEvicted(ids)), [])
 
   return (
     <div

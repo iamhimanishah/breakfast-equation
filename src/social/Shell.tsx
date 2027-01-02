@@ -6,7 +6,7 @@ import Head from './Head.tsx'
 import { InboxContext, useInboxPoll } from './inbox/useInbox.ts'
 import Mascot from './Mascot.tsx'
 import Toasts from './Toast.tsx'
-import { clearToasts } from './toasts.ts'
+import { clearToasts, setToastOwner } from './toasts.ts'
 
 // Icons from the prototype. Decorative: every nav item also has a text label.
 function Icon({ children }: { children: ReactNode }) {
@@ -80,7 +80,7 @@ const ITEMS: Item[] = [
 /** The sidebar (a top bar and bottom tab bar under 760 px) around the current page. */
 export default function Shell() {
   const { me, signOut } = useAuth()
-  const inbox = useInboxPoll()
+  const inbox = useInboxPoll(me?.id ?? '')
   const unread = inbox.unread
   const [signOutError, setSignOutError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
@@ -91,15 +91,24 @@ export default function Shell() {
   const head = me?.faceKey ? faceUrl(me.id, me.faceKey) : null
   const requests = me?.requestCount ?? 0
 
-  // Put the tab title back when the shell goes away (sign out). No toast outlives it, or meets the next person.
+  // Put the tab title back when the shell goes away (sign out).
   useEffect(() => {
     const original = document.title
-    clearToasts()
     return () => {
       document.title = original
-      clearToasts()
     }
   }, [])
+
+  // Toasts are for the person signed in here: no toast outlives the shell, and none for anyone else is shown.
+  const myId = me?.id ?? null
+  useEffect(() => {
+    clearToasts()
+    setToastOwner(myId)
+    return () => {
+      setToastOwner(null)
+      clearToasts()
+    }
+  }, [myId])
 
   // Name the page in the tab title. After a page change (not on the first render), move focus to
   // the new heading so keyboard and screen reader users start at the top of the page. Comparing

@@ -30,7 +30,8 @@ const visible = () => document.visibilityState === 'visible'
  * A failed poll is silent and tried again at the next tick; a 401 stops it, as the person is signed out.
  * Each card not seen before gives one toast, except on the first poll, which only notes what is there.
  */
-export function useInboxPoll(): Inbox {
+/** `ownerId`: the signed-in person, whose toasts these are. */
+export function useInboxPoll(ownerId: string): Inbox {
   const [cards, setCards] = useState<InboxCard[]>([])
   // Null until the first poll has answered.
   const seen = useRef<Set<string> | null>(null)
@@ -56,7 +57,7 @@ export function useInboxPoll(): Inbox {
       if (!live.current) return
       const before = seen.current
       for (const { id, title, from } of list) {
-        if (before && !before.has(id)) pushToast({ kind: 'recipe', name: from.name, title, face: from.faceKey && faceUrl(from.id, from.faceKey) })
+        if (before && !before.has(id)) pushToast(ownerId, { kind: 'recipe', name: from.name, title, face: from.faceKey && faceUrl(from.id, from.faceKey) })
       }
       seen.current = new Set([...(before ?? []), ...list.map((c) => c.id)])
       setCards(list)
@@ -69,7 +70,7 @@ export function useInboxPoll(): Inbox {
         if (live.current) restart.current()
       }
     }
-  }, [])
+  }, [ownerId])
   const refresh = useCallback(() => poll(), [poll])
 
   const remove = useCallback((id: string) => {

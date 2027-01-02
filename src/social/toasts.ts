@@ -10,14 +10,34 @@ const MAX_SHOWN = 3
 let toasts: readonly Toast[] = []
 let lastId = 0
 const listeners = new Set<() => void>()
+const evictListeners = new Set<(ids: number[]) => void>()
+/** The signed-in person whose shell is showing, or null. A toast for anyone else is dropped. */
+let owner: string | null = null
 
 function set(next: readonly Toast[]) {
   toasts = next
   for (const listener of listeners) listener()
 }
 
-export function pushToast(news: ToastNews): void {
-  set([...toasts, { ...news, id: ++lastId }].slice(-MAX_SHOWN))
+/** Set by the Shell from the signed-in person while it is mounted, and back to null when it goes. */
+export function setToastOwner(id: string | null): void {
+  owner = id
+}
+
+/** Shows the news to `ownerId` only: it is dropped unless that is who is signed in here now. */
+export function pushToast(ownerId: string, news: ToastNews): void {
+  if (owner === null || ownerId !== owner) return
+  const next = [...toasts, { ...news, id: ++lastId }]
+  const evicted = next.slice(0, -MAX_SHOWN).map((t) => t.id)
+  // Told before they go, while they are still in the page.
+  if (evicted.length > 0) for (const listener of evictListeners) listener(evicted)
+  set(next.slice(-MAX_SHOWN))
+}
+
+/** Calls `listener` with the ids the cap is about to push out, before they leave the page. */
+export function onEvict(listener: (ids: number[]) => void): () => void {
+  evictListeners.add(listener)
+  return () => evictListeners.delete(listener)
 }
 
 export function closeToast(id: number): void {

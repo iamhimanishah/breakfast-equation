@@ -132,7 +132,7 @@ export function useSend(userId: string, { draft, update, clear }: ReturnType<typ
       // A toast tells of it meanwhile, on whatever page is open.
       if ('error' in answer) {
         unsaid.set(id, answer)
-        pushToast({ kind: 'unsent', names })
+        pushToast(userId, { kind: 'unsent', names })
       } else if (dropSentDraft(userId, isSent(id))) clearMedia({ keepUploads: true })
       return
     }
