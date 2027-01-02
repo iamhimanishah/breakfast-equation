@@ -83,6 +83,36 @@
   color: var(--blue-600);
 }
 
+/* While its open is on its way. The word keeps full contrast; only its dot pulses. */
+.social-app .seal-opening {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-600);
+}
+
+.social-app .seal-opening::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Set only without reduced motion. */
+.social-app .seal-opening-pulse::before {
+  animation: seal-opening 1.2s ease-in-out infinite;
+}
+
+@keyframes seal-opening {
+  50% {
+    opacity: 0.25;
+  }
+}
+
 .social-app .inbox-status {
   margin: 16px 0 0;
   font-size: 15px;
@@ -104,5 +134,9 @@
 @media (prefers-reduced-motion: reduce) {
   .social-app .seal {
     transition: none;
+  }
+
+  .social-app .seal-opening-pulse::before {
+    animation: none;
   }
 }

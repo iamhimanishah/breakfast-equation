@@ -576,6 +576,15 @@
   overflow-wrap: anywhere;
 }
 
+/* The line under a watched toast's sentence, as in the prototype. */
+.social-app .toast-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--neutral-600);
+}
+
 .social-app .toast .btn {
   flex: none;
 }

@@ -69,7 +69,7 @@ test('a watched toast says the recipe is gone, with the title in <bdi> and the n
   mount()
   act(() => pushToast('u1', { kind: 'watched', title: 'Eggs', name: 'Ari' }))
   const toast = shown()[0]
-  expect(toast.querySelector('.toast-text')!.textContent).toBe("Recipe watched. It's gone now.Eggs from Ari")
+  expect(toast.querySelector('.toast-text')!.textContent).toBe("Recipe watched. It's gone now. Eggs from Ari")
   const sub = toast.querySelector('.toast-sub')!
   expect(sub.textContent).toBe('Eggs from Ari')
   const title = sub.querySelector('bdi')!

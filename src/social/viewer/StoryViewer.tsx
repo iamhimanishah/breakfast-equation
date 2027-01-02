@@ -179,9 +179,14 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
         </div>
 
         <div className="story-foot">
-          {/* Past the last step only its button finishes, so its hint is only how to go back. */}
-          <p className="story-hint story-hint-mouse">{last ? 'Click left or press ← to go back.' : 'Click right or press → for the next step. Click left or press ← to go back.'}</p>
-          <p className="story-hint story-hint-touch">{last ? 'Tap left to go back.' : 'Tap right for the next step, left to go back.'}</p>
+          {/* Past the last step only its button finishes, so its hint is only how to go back. A one-step
+              recipe has nowhere to go, so it has no hint (Himani, 2027-01-01). */}
+          {steps.length > 1 && (
+            <>
+              <p className="story-hint story-hint-mouse">{last ? 'Click left or press ← to go back.' : 'Click right or press → for the next step. Click left or press ← to go back.'}</p>
+              <p className="story-hint story-hint-touch">{last ? 'Tap left to go back.' : 'Tap right for the next step, left to go back.'}</p>
+            </>
+          )}
           {last && (
             <button type="button" className="btn story-finish" onClick={() => close(true)}>
               {preview ? 'Close preview' : 'Finish recipe'}

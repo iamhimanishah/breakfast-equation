@@ -22,6 +22,16 @@ function Message({ toast }: { toast: Item }) {
       </p>
     )
   }
+  if (toast.kind === 'watched') {
+    return (
+      <p className="toast-text">
+        Recipe watched. It's gone now.{' '}
+        <span className="toast-sub">
+          <bdi dir="auto">{toast.title}</bdi> from <span dir="auto">{toast.name}</span>
+        </span>
+      </p>
+    )
+  }
   const [first, ...rest] = toast.names
   if (first === undefined) return <p className="toast-text">Your recipe didn't send.</p>
   const others = rest.length === 0 ? '' : ` and ${rest.length} ${rest.length === 1 ? 'other' : 'others'}`
@@ -54,9 +64,11 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
   }, [held, toast.id])
 
   const close = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'))
-  const follow = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'), link.to)
-  // "View" alone says nothing out of context, so its name says where it goes.
-  const link = toast.kind !== 'unsent' ? { to: '/inbox', label: 'View', name: 'View in Inbox' } : { to: '/send', label: 'Try again' }
+  const follow = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'), link?.to)
+  // "View" alone says nothing out of context, so its name says where it goes. A watched recipe is gone,
+  // so its toast has nothing to go to.
+  const link =
+    toast.kind === 'watched' ? null : toast.kind !== 'unsent' ? { to: '/inbox', label: 'View', name: 'View in Inbox' } : { to: '/send', label: 'Try again' }
 
   return (
     <li
@@ -69,16 +81,18 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
         if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false)
       }}
     >
-      {toast.kind !== 'unsent' && (
+      {(toast.kind === 'recipe' || toast.kind === 'ready') && (
         <span className="toast-head">
           <Head src={toast.face ?? null} size={40} />
           <span className="toast-dot" />
         </span>
       )}
       <Message toast={toast} />
-      <Link to={link.to} className="btn btn-primary btn-sm" aria-label={link.name} onClick={follow}>
-        {link.label}
-      </Link>
+      {link && (
+        <Link to={link.to} className="btn btn-primary btn-sm" aria-label={link.name} onClick={follow}>
+          {link.label}
+        </Link>
+      )}
       <button type="button" className="icon-btn toast-close" aria-label="Close" onClick={close}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" focusable="false">
           <path d="M6 6l12 12M18 6L6 18" />
