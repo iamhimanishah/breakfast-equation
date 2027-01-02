@@ -266,6 +266,27 @@ describe('cleanUp', () => {
     expect(stored()).not.toContain(bad)
   })
 
+  it("saves a page's last key as its place, so the next run starts after the whole page", async () => {
+    const { sam } = await people()
+    const later = Date.now() + 2 * DAY
+    // Two pages of 3 rows, then an orphan whose deletion throws, which stops the run on the third page.
+    const bad = await filesThenKey(sam, 6, later)
+    await media.put(bad, new Uint8Array([1]))
+    const list = media.list
+    const listed = vi.spyOn(media, 'list').mockImplementation((options) => list({ ...options, limit: 3 }))
+    const failing = vi.spyOn(media, 'delete').mockRejectedValue(new Error('R2 delete failed'))
+
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, failed: ['orphans'] })
+    const saved = mediaObjectKey(sam.id, uuid(5))
+    expect(await column('cleanup_state', 'value')).toEqual([saved])
+
+    failing.mockRestore()
+    listed.mockClear()
+    expect(await cleanUp(env, later)).toEqual({ ...NOTHING, orphans: 1 })
+    expect(listed.mock.calls[0]![0]).toMatchObject({ startAfter: saved })
+    expect(stored()).not.toContain(bad)
+  })
+
   it('gets past the pages it handled when a run is cut off before it ends', async () => {
     const { sam } = await people()
     const later = Date.now() + 2 * DAY
