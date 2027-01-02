@@ -126,7 +126,7 @@ test('the toast region is rendered in the shell while empty', () => {
 test("after a toast's link changes page, that page's heading keeps focus", async () => {
   mount('/')
   await act(async () => {})
-  act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+  act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
   // Focus comes into the toast from the Feed link, which is still there after the page changes.
   act(() => screen.getByRole('link', { name: 'Feed' }).focus())
   const view = screen.getByRole('link', { name: 'View in Inbox' })

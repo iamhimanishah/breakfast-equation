@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import Toasts from './Toast.tsx'
-import { clearToasts, pushToast } from './toasts.ts'
+import { clearToasts, pushToast, setToastOwner } from './toasts.ts'
 
 const region = () => document.querySelector<HTMLElement>('.toasts')!
 const shown = () => within(region()).queryAllByRole('listitem')
@@ -19,6 +19,7 @@ function mount() {
 beforeEach(() => {
   vi.useFakeTimers()
   clearToasts()
+  setToastOwner('u1')
 })
 
 afterEach(() => {
@@ -30,13 +31,13 @@ test('the toast is a polite live region, closes by its button and by itself afte
   mount()
   expect(region().getAttribute('aria-live')).toBe('polite')
   expect(shown()).toHaveLength(0)
-  act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+  act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
   expect(shown()).toHaveLength(1)
   fireEvent.click(within(region()).getByRole('button', { name: 'Close' }))
   expect(shown()).toHaveLength(0)
   expect(region()).toBeTruthy()
 
-  act(() => pushToast({ kind: 'recipe', name: 'Bo', title: 'Ham' }))
+  act(() => pushToast('u1', { kind: 'recipe', name: 'Bo', title: 'Ham' }))
   act(() => vi.advanceTimersByTime(7_999))
   expect(shown()).toHaveLength(1)
   act(() => vi.advanceTimersByTime(1))
@@ -45,7 +46,7 @@ test('the toast is a polite live region, closes by its button and by itself afte
 
 test('a recipe toast says who sent what, with the title in <bdi>, and links to the Inbox', () => {
   mount()
-  act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+  act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
   const toast = shown()[0]
   expect(toast.textContent).toContain('Ari sent you Eggs')
   const title = toast.querySelector('bdi')!
@@ -62,7 +63,7 @@ describe('a failed send', () => {
     [['Ari', 'Bo', 'Cy'], "Your recipe to Ari and 2 others didn't send."],
   ])('to %j says so, with a link to Send', (names, said) => {
     mount()
-    act(() => pushToast({ kind: 'unsent', names }))
+    act(() => pushToast('u1', { kind: 'unsent', names }))
     const toast = shown()[0]
     expect(toast.querySelector('p')!.textContent).toBe(said)
     expect(within(toast).getByText('Ari').getAttribute('dir')).toBe('auto')
@@ -73,14 +74,14 @@ describe('a failed send', () => {
 test('at most 3 show, and the oldest goes first', () => {
   mount()
   act(() => {
-    for (const title of ['A', 'B', 'C', 'D']) pushToast({ kind: 'recipe', name: 'Ari', title })
+    for (const title of ['A', 'B', 'C', 'D']) pushToast('u1', { kind: 'recipe', name: 'Ari', title })
   })
   expect(shown().map((t) => t.querySelector('bdi')!.textContent)).toEqual(['B', 'C', 'D'])
 })
 
 test('the timer waits while the toast is hovered or focused, then goes on from where it was', () => {
   mount()
-  act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+  act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
   act(() => vi.advanceTimersByTime(5_000))
   fireEvent.mouseEnter(shown()[0])
   act(() => vi.advanceTimersByTime(20_000))
@@ -101,13 +102,13 @@ test('the timer waits while the toast is hovered or focused, then goes on from w
 test('with reduced motion a toast does not slide or fade in', () => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', addEventListener() {}, removeEventListener() {} }))
   mount()
-  act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+  act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
   expect(shown()[0].classList.contains('toast-in')).toBe(false)
 })
 
 test('without reduced motion a toast slides in', () => {
   mount()
-  act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+  act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
   expect(shown()[0].classList.contains('toast-in')).toBe(true)
 })
 
@@ -141,8 +142,8 @@ describe('focus when a toast is closed by hand', () => {
   test('goes to the close button of another toast that is still showing', () => {
     mountWithPage()
     act(() => {
-      pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' })
-      pushToast({ kind: 'recipe', name: 'Bo', title: 'Ham' })
+      pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' })
+      pushToast('u1', { kind: 'recipe', name: 'Bo', title: 'Ham' })
     })
     tabTo(closeOf(1))
     closeBy(closeOf(1))
@@ -153,8 +154,8 @@ describe('focus when a toast is closed by hand', () => {
   test("by the link's Enter, on the page it goes to, goes to another toast's close button too", () => {
     mountWithPage(true, '/send')
     act(() => {
-      pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' })
-      pushToast({ kind: 'unsent', names: ['Bo'] })
+      pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' })
+      pushToast('u1', { kind: 'unsent', names: ['Bo'] })
     })
     const link = within(shown()[1]).getByRole('link', { name: 'Try again' })
     tabTo(link)
@@ -164,7 +165,7 @@ describe('focus when a toast is closed by hand', () => {
 
   test('goes back to where focus was before it entered the toasts', () => {
     mountWithPage()
-    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
     tabTo(closeOf(0))
     closeBy(closeOf(0))
     expect(document.activeElement).toBe(before())
@@ -172,7 +173,7 @@ describe('focus when a toast is closed by hand', () => {
 
   test("by the link's Enter, on the page it goes to, goes back there as well", () => {
     mountWithPage(true, '/inbox')
-    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
     const link = within(shown()[0]).getByRole('link', { name: 'View in Inbox' })
     tabTo(link)
     closeBy(link)
@@ -181,7 +182,7 @@ describe('focus when a toast is closed by hand', () => {
 
   test('goes to the main heading when that element is gone', () => {
     const view = mountWithPage()
-    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
     tabTo(closeOf(0))
     view.rerender(
       <MemoryRouter>
@@ -197,7 +198,7 @@ describe('focus when a toast is closed by hand', () => {
 
   test('goes to the main heading when focus came from nowhere', () => {
     mountWithPage(false)
-    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
     act(() => closeOf(0).focus())
     closeBy(closeOf(0))
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Feed' }))
@@ -205,9 +206,9 @@ describe('focus when a toast is closed by hand', () => {
 
   test('closing by the timer never moves focus', () => {
     mountWithPage()
-    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
     act(() => vi.advanceTimersByTime(4_000))
-    act(() => pushToast({ kind: 'recipe', name: 'Bo', title: 'Ham' }))
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Bo', title: 'Ham' }))
     act(() => before().focus())
     act(() => vi.advanceTimersByTime(4_000))
     expect(shown()).toHaveLength(1)
@@ -215,5 +216,59 @@ describe('focus when a toast is closed by hand', () => {
     act(() => vi.advanceTimersByTime(4_000))
     expect(shown()).toHaveLength(0)
     expect(document.activeElement).toBe(before())
+  })
+})
+
+describe('whose toasts show', () => {
+  test("a toast for someone who isn't signed in here is dropped", () => {
+    mount()
+    act(() => pushToast('u2', { kind: 'unsent', names: ['Ari'] }))
+    expect(shown()).toHaveLength(0)
+    act(() => setToastOwner(null))
+    act(() => pushToast('u1', { kind: 'unsent', names: ['Ari'] }))
+    expect(shown()).toHaveLength(0)
+    act(() => setToastOwner('u1'))
+    act(() => pushToast('u1', { kind: 'unsent', names: ['Ari'] }))
+    expect(shown()).toHaveLength(1)
+  })
+})
+
+describe('a toast pushed out by the cap', () => {
+  function mountWithPage() {
+    render(
+      <MemoryRouter>
+        <main>
+          <h1 tabIndex={-1}>Feed</h1>
+          <button type="button">Before</button>
+        </main>
+        <Toasts />
+      </MemoryRouter>,
+    )
+  }
+  const titles = () => shown().map((t) => t.querySelector('bdi')!.textContent)
+
+  test('with focus in it gives focus to the close button of another toast', () => {
+    mountWithPage()
+    act(() => {
+      for (const title of ['A', 'B', 'C']) pushToast('u1', { kind: 'recipe', name: 'Ari', title })
+    })
+    act(() => screen.getByRole('button', { name: 'Before' }).focus())
+    act(() => within(shown()[0]).getByRole('button', { name: 'Close' }).focus())
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'D' }))
+    act(() => vi.advanceTimersByTime(0))
+    expect(titles()).toEqual(['B', 'C', 'D'])
+    expect(document.activeElement).toBe(within(shown()[0]).getByRole('button', { name: 'Close' }))
+  })
+
+  test('without focus in it moves no focus', () => {
+    mountWithPage()
+    act(() => {
+      for (const title of ['A', 'B', 'C']) pushToast('u1', { kind: 'recipe', name: 'Ari', title })
+    })
+    const before = screen.getByRole('button', { name: 'Before' })
+    act(() => before.focus())
+    act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'D' }))
+    act(() => vi.advanceTimersByTime(0))
+    expect(document.activeElement).toBe(before)
   })
 })

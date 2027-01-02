@@ -129,6 +129,25 @@ describe('a send whose page is left before the answer', () => {
     expect(toasts()).toHaveLength(0)
   })
 
+  test('fails after its sender signed out and someone else signed in: no toast for them, and the sender still hears why', async () => {
+    const view = await toFriends([ARI], { recipients: ['f1'] })
+    await userEvent.click(sendButton())
+    await visit('Feed')
+    view.rerender(page({ status: 'signed_out', me: null }))
+    await act(async () => {})
+    view.rerender(page({ me: { ...ME, id: 'u2', name: 'Bea' } }))
+    await act(async () => {})
+    expect(screen.getByRole('heading', { level: 1, name: 'Feed' })).toBeTruthy()
+    await sends[0].fail(new api.ApiError('network'))
+    expect(toasts()).toHaveLength(0)
+    view.rerender(page())
+    await act(async () => {})
+    expect(toasts()).toHaveLength(0)
+    await visit('Send a recipe')
+    expect(heading('Who gets Eggs?')).toBeTruthy()
+    expect(screen.getByText(/^Can't reach/)).toBeTruthy()
+  })
+
   test('says once why it failed when the page opens again', async () => {
     await sendAndLeave()
     await sends[0].fail(new api.ApiError('network'))
