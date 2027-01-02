@@ -56,6 +56,21 @@ test('a recipe toast says who sent what, with the title in <bdi>, and links to t
   expect(within(toast).getByRole('link', { name: 'View in Inbox' }).getAttribute('href')).toBe('/inbox')
 })
 
+test('a ready toast says whose recipe is waiting, with the name in dir auto, and links to the Inbox', () => {
+  mount()
+  act(() => pushToast('u1', { kind: 'ready', name: 'Ari', face: null }))
+  const toast = shown()[0]
+  expect(toast.textContent).toContain('Your recipe from Ari is ready to watch in Inbox.')
+  expect(within(toast).getByText('Ari').getAttribute('dir')).toBe('auto')
+  expect(within(toast).getByRole('link', { name: 'View in Inbox' }).getAttribute('href')).toBe('/inbox')
+})
+
+test("a ready toast for someone else is never shown", () => {
+  mount()
+  act(() => pushToast('u2', { kind: 'ready', name: 'Ari', face: null }))
+  expect(shown()).toHaveLength(0)
+})
+
 describe('a failed send', () => {
   test.each([
     [['Ari'], "Your recipe to Ari didn't send."],

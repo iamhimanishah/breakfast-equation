@@ -3,12 +3,19 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useMemo, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as api from '../api.ts'
+import { AuthContext } from '../auth-context.ts'
+import { pushToast } from '../toasts.ts'
 import Inbox from './Inbox.tsx'
+import { clearKept } from './kept.ts'
 import { InboxContext } from './useInbox.ts'
 
 vi.mock('../api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   openRecipe: vi.fn(),
+}))
+vi.mock('../toasts.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../toasts.ts')>()),
+  pushToast: vi.fn(),
 }))
 
 const ARI: api.Person = { id: 'f1', name: 'Ari', faceKey: 'k9' }
@@ -24,10 +31,14 @@ const recipe = (card: api.InboxCard, steps: api.OpenedStep[] = [{ text: 'Stir th
 })
 
 const open = vi.mocked(api.openRecipe)
+const toast = vi.mocked(pushToast)
 const removed = vi.fn()
 
+const person = (id: string): api.Me => ({ id, name: id, faceKey: null, onboarded: true, friendsCount: 1, requestCount: 0 })
+const auth = (id: string) => ({ status: 'signed_in' as const, me: person(id), error: null, retry: vi.fn(), signedIn: vi.fn(), setMe: vi.fn(), signOut: vi.fn() })
+
 /** The shell's shared inbox, with remove taking the card away as the real one does. */
-function Harness({ cards: first }: { cards: api.InboxCard[] }) {
+function Harness({ cards: first, me = 'u1' }: { cards: api.InboxCard[]; me?: string }) {
   const [cards, setCards] = useState(first)
   const inbox = useMemo(
     () => ({
@@ -43,14 +54,16 @@ function Harness({ cards: first }: { cards: api.InboxCard[] }) {
   )
   return (
     <div className="social-app">
-      <InboxContext value={inbox}>
-        <Inbox />
-      </InboxContext>
+      <AuthContext value={auth(me)}>
+        <InboxContext value={inbox}>
+          <Inbox />
+        </InboxContext>
+      </AuthContext>
     </div>
   )
 }
 
-const mount = (cards: api.InboxCard[]) => render(<Harness cards={cards} />)
+const mount = (cards: api.InboxCard[], me?: string) => render(<Harness cards={cards} me={me} />)
 const card = (c: api.InboxCard) => screen.getByRole('button', { name: `Watch ${c.title} from ${c.from.name}` })
 const queryCard = (c: api.InboxCard) => screen.queryByRole('button', { name: `Watch ${c.title} from ${c.from.name}` })
 const status = () => screen.getByRole('status')
@@ -58,7 +71,9 @@ const viewer = (title: string) => screen.findByRole('dialog', { name: title })
 
 beforeEach(() => {
   open.mockReset()
+  toast.mockReset()
   removed.mockReset()
+  clearKept()
   // jsdom has no modal dialogs.
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
@@ -193,4 +208,104 @@ test('an empty inbox keeps the empty state', () => {
   expect(screen.getByRole('heading', { level: 2, name: 'All caught up' })).toBeTruthy()
   expect(screen.getByText('No recipes waiting.')).toBeTruthy()
   expect(screen.queryByRole('button')).toBeNull()
+})
+
+/** Taps the card, leaves the page while the open is on its way, then lets it settle. */
+async function leaveMidOpen(settle: (answer: (r: api.OpenedRecipe) => void, fail: (e: unknown) => void) => void, cards = [OATS, EGGS]) {
+  let answer!: (r: api.OpenedRecipe) => void
+  let fail!: (e: unknown) => void
+  open.mockReturnValue(new Promise((resolve, reject) => ((answer = resolve), (fail = reject))))
+  const view = mount(cards)
+  fireEvent.click(card(cards[0]))
+  view.unmount()
+  await act(async () => settle(answer, fail))
+}
+
+test('an open that finishes after leaving the page plays on return, and once', async () => {
+  await leaveMidOpen((answer) => answer(recipe(OATS)))
+  expect(removed).toHaveBeenCalledWith('r1')
+  const back = mount([EGGS])
+  await viewer('Overnight oats')
+  fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
+  expect(status().textContent).toBe("Recipe watched. It's gone now.")
+  await waitFor(() => expect(document.activeElement).toBe(card(EGGS)))
+  back.unmount()
+  mount([EGGS])
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(open).toHaveBeenCalledTimes(1)
+})
+
+test('a kept recipe that was the last card leaves focus on the heading once closed', async () => {
+  await leaveMidOpen((answer) => answer(recipe(OATS)), [OATS])
+  mount([])
+  await viewer('Overnight oats')
+  fireEvent.click(screen.getByRole('button', { name: 'Finish recipe' }))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Inbox' })))
+})
+
+test('an open that finishes off the page tells the person with a toast of their own', async () => {
+  await leaveMidOpen((answer) => answer(recipe(OATS)))
+  expect(toast).toHaveBeenCalledTimes(1)
+  expect(toast).toHaveBeenCalledWith('u1', { kind: 'ready', name: 'Ari', face: api.faceUrl(ARI.id, 'k9') })
+})
+
+test('an open that finishes on the page pushes no toast', async () => {
+  open.mockResolvedValue(recipe(OATS))
+  mount([OATS])
+  fireEvent.click(card(OATS))
+  await viewer('Overnight oats')
+  expect(toast).not.toHaveBeenCalled()
+})
+
+test('a gone that settles off the page is said once on return, with no toast', async () => {
+  await leaveMidOpen((_, fail) => fail(new api.ApiError('gone')))
+  expect(toast).not.toHaveBeenCalled()
+  expect(removed).toHaveBeenCalledWith('r1')
+  const back = mount([EGGS])
+  await waitFor(() => expect(status().textContent).toBe('This recipe was already watched.'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  back.unmount()
+  mount([EGGS])
+  expect(status().textContent).toBe('')
+})
+
+test('another failure that settles off the page is said once on return, and the card stays', async () => {
+  await leaveMidOpen((_, fail) => fail(new api.ApiError('network')))
+  expect(removed).not.toHaveBeenCalled()
+  mount([OATS, EGGS])
+  await waitFor(() => expect(status().textContent).toBe(api.messageOf(new api.ApiError('network'))))
+  expect(card(OATS)).toBeTruthy()
+})
+
+test("another person's Inbox never gets the kept recipe, and it is thrown away", async () => {
+  await leaveMidOpen((answer) => answer(recipe(OATS)))
+  const other = mount([], 'u2')
+  await act(async () => {})
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(status().textContent).toBe('')
+  other.unmount()
+  mount([EGGS], 'u1')
+  await act(async () => {})
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('signing out drops the kept recipe', async () => {
+  await leaveMidOpen((answer) => answer(recipe(OATS)))
+  clearKept()
+  mount([EGGS])
+  await act(async () => {})
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('an open still on its way at sign-out is not kept', async () => {
+  let answer!: (r: api.OpenedRecipe) => void
+  open.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  const view = mount([OATS])
+  fireEvent.click(card(OATS))
+  view.unmount()
+  clearKept()
+  await act(async () => answer(recipe(OATS)))
+  mount([])
+  await act(async () => {})
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
