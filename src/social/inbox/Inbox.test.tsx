@@ -33,7 +33,7 @@ const recipe = (card: api.InboxCard, steps: api.OpenedStep[] = [{ text: 'Stir th
 const open = vi.mocked(api.openRecipe)
 const toast = vi.mocked(pushToast)
 const removed = vi.fn()
-const refreshed = vi.fn(async () => {})
+const refreshed = vi.fn(async (_set: (cards: api.InboxCard[]) => void) => {})
 
 const person = (id: string): api.Me => ({ id, name: id, faceKey: null, onboarded: true, friendsCount: 1, requestCount: 0 })
 const auth = (id: string) => ({ status: 'signed_in' as const, me: person(id), error: null, retry: vi.fn(), signedIn: vi.fn(), setMe: vi.fn(), signOut: vi.fn() })
@@ -45,7 +45,7 @@ function Harness({ cards: first, me = 'u1' }: { cards: api.InboxCard[]; me?: str
     () => ({
       cards,
       unread: cards.length,
-      refresh: refreshed,
+      refresh: () => refreshed(setCards),
       remove: (id: string) => {
         removed(id)
         setCards((now) => now.filter((c) => c.id !== id))
@@ -382,6 +382,22 @@ test('Opening pulses, except with reduced motion', async () => {
   mount([OATS])
   expect(document.querySelector('.seal-opening')?.textContent).toBe('Opening')
   expect(document.querySelector('.seal-opening')?.classList.contains('seal-opening-pulse')).toBe(false)
+})
+
+test('an Opening card stays when the refresh on return no longer has it, until the open settles', async () => {
+  let answer!: (r: api.OpenedRecipe) => void
+  open.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  const first = mount([OATS])
+  fireEvent.click(card(OATS))
+  first.unmount()
+  // The server has already taken the recipe, so its list is empty.
+  refreshed.mockImplementationOnce(async (set) => set([]))
+  await act(async () => void mount([OATS]))
+  expect(openingCard(OATS).querySelector('.seal-opening')?.textContent).toBe('Opening')
+  expect(screen.queryByText('All caught up')).toBeNull()
+  await act(async () => answer(recipe(OATS)))
+  await viewer('Overnight oats')
+  expect(document.querySelector('.seal-opening')).toBeNull()
 })
 
 test('a kept recipe played after a remount takes its card out of the new page too', async () => {

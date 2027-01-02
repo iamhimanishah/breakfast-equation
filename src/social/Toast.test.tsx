@@ -25,6 +25,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  document.querySelectorAll('body > dialog').forEach((d) => d.remove())
 })
 
 test('the toast is a polite live region, closes by its button and by itself after 8 s', () => {
@@ -144,6 +146,70 @@ test('the timer waits while the toast is hovered or focused, then goes on from w
   act(() => close.blur())
   act(() => vi.advanceTimersByTime(1))
   expect(shown()).toHaveLength(0)
+})
+
+describe('a toast nobody can see waits', () => {
+  /** What changes in the document is seen in a microtask. */
+  const change = (run: () => void) => act(async () => run())
+  const dialog = () => document.body.appendChild(document.createElement('dialog'))
+  const hide = (hidden: boolean) => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  /** Still there after `ms`, and gone 1 ms later. */
+  const closesAfter = (ms: number) => {
+    act(() => vi.advanceTimersByTime(ms - 1))
+    expect(shown()).toHaveLength(1)
+    act(() => vi.advanceTimersByTime(1))
+    expect(shown()).toHaveLength(0)
+  }
+  const push = () => act(() => pushToast('u1', { kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+
+  test('while a dialog is open, and closes 8 s after the dialog does', async () => {
+    mount()
+    const d = dialog()
+    await change(() => d.setAttribute('open', ''))
+    push()
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(shown()).toHaveLength(1)
+    await change(() => d.removeAttribute('open'))
+    closesAfter(8_000)
+  })
+
+  test('with the time it had left, when a dialog opens over it and is then taken out of the page', async () => {
+    mount()
+    const d = dialog()
+    push()
+    act(() => vi.advanceTimersByTime(5_000))
+    await change(() => d.setAttribute('open', ''))
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(shown()).toHaveLength(1)
+    await change(() => d.remove())
+    closesAfter(3_000)
+  })
+
+  test('while the page is hidden, and closes 8 s after it is visible again', async () => {
+    mount()
+    await change(() => hide(true))
+    push()
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(shown()).toHaveLength(1)
+    await change(() => hide(false))
+    closesAfter(8_000)
+  })
+
+  test('still while hovered, after the dialog has closed', async () => {
+    mount()
+    const d = dialog()
+    await change(() => d.setAttribute('open', ''))
+    push()
+    fireEvent.mouseEnter(shown()[0])
+    await change(() => d.removeAttribute('open'))
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(shown()).toHaveLength(1)
+    fireEvent.mouseLeave(shown()[0])
+    closesAfter(8_000)
+  })
 })
 
 test('with reduced motion a toast does not slide or fade in', () => {
