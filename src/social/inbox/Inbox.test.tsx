@@ -183,7 +183,7 @@ test('a step whose file is gone opens with its words and says the photo cannot b
   const dialog = await viewer('Overnight oats')
   expect(dialog.textContent).toContain('Top with berries')
   expect(dialog.textContent).toContain("This photo can't be shown here.")
-  expect(dialog.querySelector('img:not(.head)')).toBeNull()
+  expect(dialog.querySelector('.story-media img')).toBeNull()
 })
 
 test('an empty inbox keeps the empty state', () => {

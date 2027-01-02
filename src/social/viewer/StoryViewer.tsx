@@ -5,7 +5,7 @@ import Head from '../Head.tsx'
 import { usePrefersReducedMotion } from '../reduced-motion.ts'
 import './viewer.css'
 
-export type StoryStep = { text: string; action: string; media?: { url: string; type: 'image' | 'video' } }
+export type StoryStep = { text: string; action: string; media?: { url: string | null; type: 'image' | 'video' } }
 
 type Props = {
   title: string
@@ -147,12 +147,12 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
   )
 }
 
-/** The sender's photo or video for one step. A friend's browser may not be able to show it. */
+/** The sender's photo or video for one step. A friend's browser may not be able to show it, and a null url is a file that is gone. */
 function StoryMedia({ media: { url, type }, by }: { media: NonNullable<StoryStep['media']>; by: string }) {
   const reduced = usePrefersReducedMotion()
   const [failed, setFailed] = useState(false)
 
-  if (failed) {
+  if (failed || url === null) {
     return <p className="story-media story-media-failed">{type === 'image' ? "This photo can't be shown here." : "This video can't play here."}</p>
   }
   return (
