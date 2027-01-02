@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import Toasts from './Toast.tsx'
@@ -109,4 +109,110 @@ test('without reduced motion a toast slides in', () => {
   mount()
   act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
   expect(shown()[0].classList.contains('toast-in')).toBe(true)
+})
+
+describe('focus when a toast is closed by hand', () => {
+  /** The toasts beside a page with a heading and a button to come from. */
+  function mountWithPage(showButton = true) {
+    const view = render(
+      <MemoryRouter>
+        <main className="shell-main">
+          <h1 tabIndex={-1}>Feed</h1>
+          {showButton && <button type="button">Before</button>}
+        </main>
+        <Toasts />
+      </MemoryRouter>,
+    )
+    return view
+  }
+  const closeOf = (n: number) => within(shown()[n]).getByRole('button', { name: 'Close' })
+  const before = () => screen.getByRole('button', { name: 'Before' })
+  /** Focuses `el` from the Before button, as Tab would. */
+  const tabTo = (el: HTMLElement) => {
+    act(() => before().focus())
+    act(() => el.focus())
+  }
+  const closeBy = (el: HTMLElement) => {
+    fireEvent.click(el)
+    act(() => vi.advanceTimersByTime(0))
+  }
+
+  test('goes to the close button of another toast that is still showing', () => {
+    mountWithPage()
+    act(() => {
+      pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' })
+      pushToast({ kind: 'recipe', name: 'Bo', title: 'Ham' })
+    })
+    tabTo(closeOf(1))
+    closeBy(closeOf(1))
+    expect(shown()).toHaveLength(1)
+    expect(document.activeElement).toBe(closeOf(0))
+  })
+
+  test("by the link's Enter goes to another toast's close button too", () => {
+    mountWithPage()
+    act(() => {
+      pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' })
+      pushToast({ kind: 'unsent', names: ['Bo'] })
+    })
+    const link = within(shown()[1]).getByRole('link', { name: 'Try again' })
+    tabTo(link)
+    closeBy(link)
+    expect(document.activeElement).toBe(closeOf(0))
+  })
+
+  test('goes back to where focus was before it entered the toasts', () => {
+    mountWithPage()
+    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    tabTo(closeOf(0))
+    closeBy(closeOf(0))
+    expect(document.activeElement).toBe(before())
+  })
+
+  test("by the link's Enter goes back there as well", () => {
+    mountWithPage()
+    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    const link = within(shown()[0]).getByRole('link', { name: 'View in Inbox' })
+    tabTo(link)
+    closeBy(link)
+    expect(document.activeElement).toBe(before())
+  })
+
+  test('goes to the main heading when that element is gone', () => {
+    const view = mountWithPage()
+    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    tabTo(closeOf(0))
+    view.rerender(
+      <MemoryRouter>
+        <main className="shell-main">
+          <h1 tabIndex={-1}>Feed</h1>
+        </main>
+        <Toasts />
+      </MemoryRouter>,
+    )
+    closeBy(closeOf(0))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Feed' }))
+  })
+
+  test('goes to the main heading when focus came from nowhere', () => {
+    mountWithPage(false)
+    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    act(() => closeOf(0).focus())
+    closeBy(closeOf(0))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Feed' }))
+  })
+
+  test('closing by the timer never moves focus', () => {
+    mountWithPage()
+    act(() => pushToast({ kind: 'recipe', name: 'Ari', title: 'Eggs' }))
+    act(() => vi.advanceTimersByTime(4_000))
+    act(() => pushToast({ kind: 'recipe', name: 'Bo', title: 'Ham' }))
+    act(() => before().focus())
+    act(() => vi.advanceTimersByTime(4_000))
+    expect(shown()).toHaveLength(1)
+    expect(document.activeElement).toBe(before())
+    act(() => vi.advanceTimersByTime(4_000))
+    expect(shown()).toHaveLength(0)
+    expect(document.activeElement).toBe(before())
+  })
 })

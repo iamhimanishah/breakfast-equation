@@ -157,6 +157,37 @@ test('a failed poll is silent and tried again at the next tick', async () => {
   expect(unread()).toBe('2')
 })
 
+test('a return while a poll is on its way is owed one poll, right after it settles, then the rhythm again', async () => {
+  let answer!: (cards: InboxCard[]) => void
+  await mount()
+  expect(polls()).toBe(1)
+  vi.mocked(getInbox).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+  await wait(30_000)
+  expect(polls()).toBe(2)
+  await setVisibility('hidden')
+  await setVisibility('visible')
+  expect(polls()).toBe(2)
+  await act(async () => answer([]))
+  expect(polls()).toBe(3)
+  await wait(1_000)
+  expect(polls()).toBe(3)
+  await wait(28_999)
+  expect(polls()).toBe(3)
+  await wait(1)
+  expect(polls()).toBe(4)
+})
+
+test('a slow poll that settles while the page is hidden owes nothing', async () => {
+  let answer!: (cards: InboxCard[]) => void
+  await mount()
+  vi.mocked(getInbox).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+  await wait(30_000)
+  await setVisibility('hidden')
+  await act(async () => answer([]))
+  await wait(60_000)
+  expect(polls()).toBe(2)
+})
+
 test('a 401 stops polling', async () => {
   answers(new ApiError('signed_out'))
   await mount()
