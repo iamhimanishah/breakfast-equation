@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ApiError, getFeed } from './api.ts'
+import { ApiError, getFeed, getInbox, type InboxCard } from './api.ts'
 import { AuthContext, type Auth } from './auth-context.ts'
 import { takeInvite } from './invite.ts'
 import { AppRoutes } from './SocialApp.tsx'
@@ -11,7 +11,11 @@ import { AppRoutes } from './SocialApp.tsx'
 vi.mock('./api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api.ts')>()),
   getFeed: vi.fn(async () => ({ items: [], next: null })),
+  getInbox: vi.fn(async () => []),
 }))
+
+const cards = (n: number): InboxCard[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `r${i}`, title: `Recipe ${i}`, from: { id: 'u2', name: 'Ari', faceKey: null }, sentAt: i }))
 
 const USER = { id: 'u1', name: 'Maya', faceKey: null, onboarded: true, friendsCount: 0, requestCount: 0 }
 
@@ -42,6 +46,7 @@ function mount(path: string, auth: Auth = fakeAuth()) {
 afterEach(() => {
   sessionStorage.clear()
   vi.unstubAllEnvs()
+  vi.mocked(getInbox).mockReset().mockResolvedValue([])
 })
 
 test('signed in at /inbox shows the Inbox and marks its link as the current page', () => {
@@ -78,6 +83,43 @@ test('Profile shows the person name', () => {
 test('the Inbox badge is hidden while the count is 0', () => {
   mount('/')
   expect(screen.queryByText(/unread/)).toBeNull()
+})
+
+test('the Inbox badge shows the unread count, folded into the link name and hidden from screen readers', async () => {
+  vi.mocked(getInbox).mockResolvedValue(cards(3))
+  mount('/')
+  const link = await screen.findByRole('link', { name: 'Inbox, 3 new' })
+  const badge = link.querySelector('.badge')!
+  expect(badge.textContent).toBe('3')
+  expect(badge.getAttribute('aria-hidden')).toBe('true')
+})
+
+test('the Inbox badge keeps its name on the current page too', async () => {
+  vi.mocked(getInbox).mockResolvedValue(cards(1))
+  mount('/inbox')
+  const link = await screen.findByRole('link', { name: 'Inbox, 1 new' })
+  expect(link.getAttribute('aria-current')).toBe('page')
+})
+
+test('the Inbox badge shows 99+ above 99', async () => {
+  vi.mocked(getInbox).mockResolvedValue(cards(100))
+  mount('/')
+  const link = await screen.findByRole('link', { name: 'Inbox, 100 new' })
+  expect(link.querySelector('.badge')?.textContent).toBe('99+')
+})
+
+test('the Inbox badge shows 99 as it is', async () => {
+  vi.mocked(getInbox).mockResolvedValue(cards(99))
+  mount('/')
+  const link = await screen.findByRole('link', { name: 'Inbox, 99 new' })
+  expect(link.querySelector('.badge')?.textContent).toBe('99')
+})
+
+test('the toast region is rendered in the shell while empty', () => {
+  mount('/')
+  const region = document.querySelector('.toasts')
+  expect(region?.getAttribute('aria-live')).toBe('polite')
+  expect(region?.textContent).toBe('')
 })
 
 test('the Friends badge shows the request count with its own accessible name', () => {
@@ -165,7 +207,7 @@ test('changing page moves focus to the new heading and updates the title', async
 
 test('the sign-out live region is always rendered', () => {
   mount('/')
-  const region = document.querySelector('[aria-live="polite"]')
+  const region = document.querySelector('.shell-error[aria-live="polite"]')
   expect(region).not.toBeNull()
   expect(region?.textContent).toBe('')
 })

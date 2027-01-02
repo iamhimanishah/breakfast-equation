@@ -12,6 +12,7 @@ import {
   button,
   card,
   chip,
+  CY,
   FRY,
   heading,
   inTheGap,
@@ -41,6 +42,7 @@ import type { Draft } from './useDraft.ts'
 vi.mock('../api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   getFeed: vi.fn(async () => ({ items: [], next: null })),
+  getInbox: vi.fn(async () => []),
   getFriends: vi.fn(),
   sendRecipe: vi.fn(),
   uploadMedia: vi.fn(),
@@ -85,6 +87,46 @@ describe('a send whose page is left before the answer', () => {
     expect(blocked(sendButton())).toBe(false)
     await userEvent.click(sendButton())
     expect(sends[1].input).toStrictEqual(sends[0].input)
+  })
+
+  const toasts = () => Array.from(document.querySelectorAll('.toasts li'))
+
+  test('a send that fails after leaving the Send page shows a toast on any page with a link to Send, once', async () => {
+    await sendAndLeave()
+    await sends[0].fail(new api.ApiError('network'))
+    expect(toasts()).toHaveLength(1)
+    expect(toasts()[0].querySelector('p')!.textContent).toBe("Your recipe to Ari didn't send.")
+    await userEvent.click(screen.getByRole('link', { name: 'Try again' }))
+    await act(async () => {})
+    // The Send page still says why, and the toast is not shown again.
+    expect(heading('Who gets Eggs?')).toBeTruthy()
+    expect(screen.getByText(/^Can't reach/)).toBeTruthy()
+    expect(toasts()).toHaveLength(0)
+    await visit('Feed')
+    await visit('Send a recipe')
+    expect(toasts()).toHaveLength(0)
+  })
+
+  test('the toast names the first friend and counts the others', async () => {
+    await toFriends([ARI, BO, CY], { recipients: ['f1', 'f2', 'f3'] })
+    await userEvent.click(sendButton())
+    await visit('Feed')
+    await sends[0].fail(new api.ApiError('network'))
+    expect(toasts().map((t) => t.querySelector('p')!.textContent)).toEqual(["Your recipe to Ari and 2 others didn't send."])
+  })
+
+  test('a send that fails while its page is open shows no toast', async () => {
+    await toFriends([ARI], { recipients: ['f1'] })
+    await userEvent.click(sendButton())
+    await sends[0].fail(new api.ApiError('network'))
+    expect(screen.getByText(/^Can't reach/)).toBeTruthy()
+    expect(toasts()).toHaveLength(0)
+  })
+
+  test('a send that goes out after leaving the Send page shows no toast', async () => {
+    await sendAndLeave()
+    await sends[0].ok([ARI])
+    expect(toasts()).toHaveLength(0)
   })
 
   test('says once why it failed when the page opens again', async () => {
