@@ -208,8 +208,17 @@ test('the dialog is described by the current step words', async () => {
 
 test('names, titles and steps set their own direction', async () => {
   await open()
-  expect(screen.getByText('Ari').getAttribute('dir')).toBe('auto')
-  expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)!.getAttribute('dir')).toBe('auto')
+  // The name and the title set theirs on a <bdi> around the words only: their blocks are as wide as the
+  // header, and would take right-to-left words to its far end.
+  const isolated = (block: Element) => {
+    expect(block.hasAttribute('dir')).toBe(false)
+    const bdi = block.firstElementChild!
+    expect(bdi.tagName).toBe('BDI')
+    expect(bdi.getAttribute('dir')).toBe('auto')
+    return bdi.textContent
+  }
+  expect(isolated(document.querySelector('.story-from')!)).toBe('Ari')
+  expect(isolated(document.getElementById(dialog().getAttribute('aria-labelledby')!)!)).toBe('Eggs')
   expect(screen.getByRole('heading', { level: 2 }).getAttribute('dir')).toBe('auto')
   key('ArrowRight')
   const by = screen.getByText('Ari', { selector: 'figcaption bdi' })
