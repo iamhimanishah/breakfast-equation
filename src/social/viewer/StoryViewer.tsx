@@ -76,7 +76,10 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
     setAt(n)
     setFailedAt(null)
   }
-  const back = () => go(Math.max(at - 1, 0))
+  // On step 1 nothing happens, so a file that failed there stays failed.
+  const back = () => {
+    if (at > 0) go(at - 1)
+  }
   // Past the last step nothing happens: only its button finishes (Himani, 2026-12-30).
   const forward = () => {
     if (!last) go(at + 1)
@@ -101,7 +104,7 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
 
   /**
    * The content lies over the two buttons, to be able to scroll, so it does their work. A swipe is no click.
-   * A tap on the video, or anywhere in its box, plays or pauses it. A screen reader's click has no detail
+   * A tap on the video, or anywhere in its box, is left to the video's own controls. A screen reader's click has no detail
    * or sits at x = 0, so it never goes back; the Previous step button does that.
    */
   function onTap(e: MouseEvent) {
@@ -176,8 +179,9 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
         </div>
 
         <div className="story-foot">
-          <p className="story-hint story-hint-mouse">Click right or press → for the next step. Click left or press ← to go back.</p>
-          <p className="story-hint story-hint-touch">Tap right for the next step, left to go back.</p>
+          {/* Past the last step only its button finishes, so its hint is only how to go back. */}
+          <p className="story-hint story-hint-mouse">{last ? 'Click left or press ← to go back.' : 'Click right or press → for the next step. Click left or press ← to go back.'}</p>
+          <p className="story-hint story-hint-touch">{last ? 'Tap left to go back.' : 'Tap right for the next step, left to go back.'}</p>
           {last && (
             <button type="button" className="btn story-finish" onClick={() => close(true)}>
               {preview ? 'Close preview' : 'Finish recipe'}
