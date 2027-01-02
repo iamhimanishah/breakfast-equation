@@ -255,6 +255,23 @@ test('the hint says how to go on and back, and on the last step only how to go b
   expect(hints()).toEqual(both)
 })
 
+// Himani, 2027-01-01: a one-step recipe has nowhere to go back to, so it has no hint.
+test.each([false, true])('a one-step recipe shows no hint (preview: %s)', async (preview) => {
+  await open({ steps: [STEPS[0]], preview })
+  expect(screen.getByText('Step 1 of 1')).toBeTruthy()
+  expect(document.querySelectorAll('.story-hint')).toHaveLength(0)
+  expect(screen.queryByText(/go back/)).toBeNull()
+  expect(button(preview ? 'Close preview' : 'Finish recipe')).toBeTruthy()
+})
+
+test('a two-step recipe keeps both hints, and the last step says only how to go back', async () => {
+  await open({ steps: STEPS.slice(0, 2), preview: true })
+  const hints = () => [...document.querySelectorAll('.story-hint')].map((p) => p.textContent)
+  expect(hints()).toEqual(['Click right or press → for the next step. Click left or press ← to go back.', 'Tap right for the next step, left to go back.'])
+  key('ArrowRight')
+  expect(hints()).toEqual(['Click left or press ← to go back.', 'Tap left to go back.'])
+})
+
 describe('closing', () => {
   const last = () => {
     key('ArrowRight')

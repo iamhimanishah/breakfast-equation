@@ -33,6 +33,7 @@ const recipe = (card: api.InboxCard, steps: api.OpenedStep[] = [{ text: 'Stir th
 const open = vi.mocked(api.openRecipe)
 const toast = vi.mocked(pushToast)
 const removed = vi.fn()
+const refreshed = vi.fn(async () => {})
 
 const person = (id: string): api.Me => ({ id, name: id, faceKey: null, onboarded: true, friendsCount: 1, requestCount: 0 })
 const auth = (id: string) => ({ status: 'signed_in' as const, me: person(id), error: null, retry: vi.fn(), signedIn: vi.fn(), setMe: vi.fn(), signOut: vi.fn() })
@@ -44,7 +45,7 @@ function Harness({ cards: first, me = 'u1' }: { cards: api.InboxCard[]; me?: str
     () => ({
       cards,
       unread: cards.length,
-      refresh: async () => {},
+      refresh: refreshed,
       remove: (id: string) => {
         removed(id)
         setCards((now) => now.filter((c) => c.id !== id))
@@ -66,6 +67,9 @@ function Harness({ cards: first, me = 'u1' }: { cards: api.InboxCard[]; me?: str
 const mount = (cards: api.InboxCard[], me?: string) => render(<Harness cards={cards} me={me} />)
 const card = (c: api.InboxCard) => screen.getByRole('button', { name: `Watch ${c.title} from ${c.from.name}` })
 const queryCard = (c: api.InboxCard) => screen.queryByRole('button', { name: `Watch ${c.title} from ${c.from.name}` })
+/** A card whose open is on its way: its name says so. */
+const openingCard = (c: api.InboxCard) => screen.getByRole('button', { name: `Watch ${c.title} from ${c.from.name}, opening` })
+const watchedToast = (c: api.InboxCard) => ['u1', { kind: 'watched', title: c.title, name: c.from.name }] as const
 const status = () => screen.getByRole('status')
 const viewer = (title: string) => screen.findByRole('dialog', { name: title })
 
@@ -73,6 +77,7 @@ beforeEach(() => {
   open.mockReset()
   toast.mockReset()
   removed.mockReset()
+  refreshed.mockClear()
   clearKept()
   // jsdom has no modal dialogs.
   HTMLDialogElement.prototype.showModal = function () {
@@ -112,8 +117,8 @@ test('a double tap opens the recipe once and plays it in the viewer', async () =
   open.mockReturnValue(new Promise((resolve) => (answer = resolve)))
   mount([OATS, EGGS])
   fireEvent.click(card(OATS))
-  expect(card(OATS).getAttribute('aria-disabled')).toBe('true')
-  fireEvent.click(card(OATS))
+  expect(openingCard(OATS).getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(openingCard(OATS))
   expect(open).toHaveBeenCalledTimes(1)
   expect(open).toHaveBeenCalledWith('r1')
   await act(async () => answer(recipe(OATS)))
@@ -146,14 +151,16 @@ test('any other failure keeps the card, says why, and can be tried again', async
   expect(open).toHaveBeenCalledTimes(2)
 })
 
-test('closing says it is gone, fades the card out, and moves focus to the next card', async () => {
+test('closing says it is gone in a toast, fades the card out, and moves focus to the next card', async () => {
   open.mockResolvedValue(recipe(OATS))
   mount([OATS, EGGS])
   fireEvent.click(card(OATS))
   await viewer('Overnight oats')
   vi.useFakeTimers()
   fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
-  expect(status().textContent).toBe("Recipe watched. It's gone now.")
+  expect(toast).toHaveBeenCalledExactlyOnceWith(...watchedToast(OATS))
+  // Said once, by the toast region, and not by the page as well.
+  expect(status().textContent).toBe('')
   const fading = document.querySelector('.seal-fading')
   expect(fading?.textContent).toContain('Overnight oats')
   expect(document.activeElement).toBe(card(EGGS))
@@ -170,7 +177,8 @@ test('finishing the last card fades it out and moves focus to the page heading',
   await viewer('Overnight oats')
   vi.useFakeTimers()
   fireEvent.click(screen.getByRole('button', { name: 'Finish recipe' }))
-  expect(status().textContent).toBe("Recipe watched. It's gone now.")
+  expect(toast).toHaveBeenCalledExactlyOnceWith(...watchedToast(OATS))
+  expect(status().textContent).toBe('')
   expect(document.querySelector('.seal-fading')).not.toBeNull()
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Inbox' }))
   act(() => vi.advanceTimersByTime(1000))
@@ -185,7 +193,8 @@ test('with reduced motion the card goes at once, without a fade', async () => {
   fireEvent.click(card(OATS))
   await viewer('Overnight oats')
   fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
-  expect(status().textContent).toBe("Recipe watched. It's gone now.")
+  expect(toast).toHaveBeenCalledExactlyOnceWith(...watchedToast(OATS))
+  expect(status().textContent).toBe('')
   expect(document.querySelector('.seal-fading')).toBeNull()
   expect(queryCard(OATS)).toBeNull()
   expect(document.activeElement).toBe(card(EGGS))
@@ -226,8 +235,10 @@ test('an open that finishes after leaving the page plays on return, and once', a
   expect(removed).toHaveBeenCalledWith('r1')
   const back = mount([EGGS])
   await viewer('Overnight oats')
+  toast.mockClear()
   fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
-  expect(status().textContent).toBe("Recipe watched. It's gone now.")
+  expect(toast).toHaveBeenCalledExactlyOnceWith(...watchedToast(OATS))
+  expect(status().textContent).toBe('')
   await waitFor(() => expect(document.activeElement).toBe(card(EGGS)))
   back.unmount()
   mount([EGGS])
@@ -317,7 +328,7 @@ test('a return while the open is on its way shows it busy, guards other cards, t
   fireEvent.click(card(OATS))
   first.unmount()
   mount([OATS, EGGS])
-  expect(card(OATS).getAttribute('aria-disabled')).toBe('true')
+  expect(openingCard(OATS).getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(card(EGGS))
   expect(open).toHaveBeenCalledTimes(1)
   await act(async () => answer(recipe(OATS)))
@@ -325,4 +336,84 @@ test('a return while the open is on its way shows it busy, guards other cards, t
   expect(toast).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
   await waitFor(() => expect(document.activeElement).toBe(card(EGGS)))
+})
+
+test('the toast does not take focus, and names the recipe the page played', async () => {
+  open.mockResolvedValue(recipe(OATS))
+  mount([OATS, EGGS])
+  fireEvent.click(card(OATS))
+  await viewer('Overnight oats')
+  fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
+  await waitFor(() => expect(document.activeElement).toBe(card(EGGS)))
+  expect(toast).toHaveBeenCalledExactlyOnceWith(...watchedToast(OATS))
+})
+
+test('a card whose open is on its way says Opening, in its name too, and stays busy', async () => {
+  let answer!: (r: api.OpenedRecipe) => void
+  open.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  mount([OATS, EGGS])
+  expect(card(OATS).textContent).not.toContain('Opening')
+  fireEvent.click(card(OATS))
+  const busy = openingCard(OATS)
+  expect(busy.getAttribute('aria-disabled')).toBe('true')
+  expect(busy.querySelector('.seal-opening')?.textContent).toBe('Opening')
+  expect(card(EGGS).textContent).not.toContain('Opening')
+  await act(async () => answer(recipe(OATS)))
+  await viewer('Overnight oats')
+  expect(document.querySelector('.seal-opening')).toBeNull()
+})
+
+test('Opening is still on the card after a return while the open is on its way', async () => {
+  open.mockReturnValue(new Promise(() => {}))
+  const first = mount([OATS, EGGS])
+  fireEvent.click(card(OATS))
+  first.unmount()
+  mount([OATS, EGGS])
+  expect(openingCard(OATS).querySelector('.seal-opening')?.textContent).toBe('Opening')
+})
+
+test('Opening pulses, except with reduced motion', async () => {
+  open.mockReturnValue(new Promise(() => {}))
+  const moving = mount([OATS])
+  fireEvent.click(card(OATS))
+  expect(document.querySelector('.seal-opening')?.classList.contains('seal-opening-pulse')).toBe(true)
+  moving.unmount()
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+  mount([OATS])
+  expect(document.querySelector('.seal-opening')?.textContent).toBe('Opening')
+  expect(document.querySelector('.seal-opening')?.classList.contains('seal-opening-pulse')).toBe(false)
+})
+
+test('a kept recipe played after a remount takes its card out of the new page too', async () => {
+  let answer!: (r: api.OpenedRecipe) => void
+  open.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  const first = mount([OATS, EGGS])
+  fireEvent.click(card(OATS))
+  first.unmount()
+  // A new Shell, whose first poll still had the card.
+  mount([OATS, EGGS])
+  await act(async () => answer(recipe(OATS)))
+  await viewer('Overnight oats')
+  vi.useFakeTimers()
+  fireEvent.click(screen.getByRole('button', { name: 'Close recipe' }))
+  act(() => vi.advanceTimersByTime(1000))
+  expect(queryCard(OATS)).toBeNull()
+  expect(card(EGGS)).toBeTruthy()
+})
+
+test('a gone after a remount takes its card out of the new page too', async () => {
+  let fail!: (e: unknown) => void
+  open.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+  const first = mount([OATS, EGGS])
+  fireEvent.click(card(OATS))
+  first.unmount()
+  mount([OATS, EGGS])
+  await act(async () => fail(new api.ApiError('gone')))
+  await waitFor(() => expect(status().textContent).toBe('This recipe was already watched.'))
+  expect(queryCard(OATS)).toBeNull()
+})
+
+test('opening the Inbox asks for the latest cards at once', () => {
+  mount([OATS])
+  expect(refreshed).toHaveBeenCalledTimes(1)
 })

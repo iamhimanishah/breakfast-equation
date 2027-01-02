@@ -65,6 +65,38 @@ test('a ready toast says whose recipe is waiting, with the name in dir auto, and
   expect(within(toast).getByRole('link', { name: 'View in Inbox' }).getAttribute('href')).toBe('/inbox')
 })
 
+test('a watched toast says the recipe is gone, with the title in <bdi> and the name in dir auto under it, and no link', () => {
+  mount()
+  act(() => pushToast('u1', { kind: 'watched', title: 'Eggs', name: 'Ari' }))
+  const toast = shown()[0]
+  expect(toast.querySelector('.toast-text')!.textContent).toBe("Recipe watched. It's gone now.Eggs from Ari")
+  const sub = toast.querySelector('.toast-sub')!
+  expect(sub.textContent).toBe('Eggs from Ari')
+  const title = sub.querySelector('bdi')!
+  expect(title.textContent).toBe('Eggs')
+  expect(title.getAttribute('dir')).toBe('auto')
+  expect(within(toast).getByText('Ari').getAttribute('dir')).toBe('auto')
+  expect(within(toast).queryByRole('link')).toBeNull()
+  expect(toast.querySelector('.toast-head')).toBeNull()
+  expect(within(toast).getByRole('button', { name: 'Close' })).toBeTruthy()
+})
+
+test('a watched toast does not take focus, and closes by itself after 8 s', () => {
+  mount()
+  const before = document.activeElement
+  act(() => pushToast('u1', { kind: 'watched', title: 'Eggs', name: 'Ari' }))
+  expect(shown()).toHaveLength(1)
+  expect(document.activeElement).toBe(before)
+  act(() => vi.advanceTimersByTime(8_000))
+  expect(shown()).toHaveLength(0)
+})
+
+test('a watched toast for someone else is never shown', () => {
+  mount()
+  act(() => pushToast('u2', { kind: 'watched', title: 'Eggs', name: 'Ari' }))
+  expect(shown()).toHaveLength(0)
+})
+
 test("a ready toast for someone else is never shown", () => {
   mount()
   act(() => pushToast('u2', { kind: 'ready', name: 'Ari', face: null }))

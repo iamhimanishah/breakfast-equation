@@ -117,6 +117,17 @@ test('the Inbox badge shows 99 as it is', async () => {
   expect(link.querySelector('.badge')?.textContent).toBe('99')
 })
 
+test('opening the Inbox asks for the latest cards at once, without a second request when it is the first poll', async () => {
+  mount('/inbox')
+  await act(async () => {})
+  expect(getInbox).toHaveBeenCalledTimes(1)
+  await userEvent.click(screen.getByRole('link', { name: 'Feed' }))
+  expect(getInbox).toHaveBeenCalledTimes(1)
+  await userEvent.click(screen.getByRole('link', { name: 'Inbox' }))
+  await act(async () => {})
+  expect(getInbox).toHaveBeenCalledTimes(2)
+})
+
 test('the toast region is rendered in the shell while empty', () => {
   mount('/')
   const region = document.querySelector('.toasts')
