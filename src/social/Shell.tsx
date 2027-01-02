@@ -6,6 +6,7 @@ import Head from './Head.tsx'
 import { InboxContext, useInboxPoll } from './inbox/useInbox.ts'
 import Mascot from './Mascot.tsx'
 import Toasts from './Toast.tsx'
+import { clearKept } from './inbox/kept.ts'
 import { clearToasts, setToastOwner } from './toasts.ts'
 
 // Icons from the prototype. Decorative: every nav item also has a text label.
@@ -107,6 +108,8 @@ export default function Shell() {
     return () => {
       setToastOwner(null)
       clearToasts()
+      // A recipe opened as the Inbox was left is this person's only.
+      clearKept()
     }
   }, [myId])
 

@@ -15,6 +15,13 @@ function Message({ toast }: { toast: Item }) {
       </p>
     )
   }
+  if (toast.kind === 'ready') {
+    return (
+      <p className="toast-text">
+        Your recipe from <span dir="auto">{toast.name}</span> is ready to watch in Inbox.
+      </p>
+    )
+  }
   const [first, ...rest] = toast.names
   if (first === undefined) return <p className="toast-text">Your recipe didn't send.</p>
   const others = rest.length === 0 ? '' : ` and ${rest.length} ${rest.length === 1 ? 'other' : 'others'}`
@@ -49,7 +56,7 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
   const close = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'))
   const follow = (e: { currentTarget: HTMLElement }) => onClose(toast.id, e.currentTarget.closest('li'), link.to)
   // "View" alone says nothing out of context, so its name says where it goes.
-  const link = toast.kind === 'recipe' ? { to: '/inbox', label: 'View', name: 'View in Inbox' } : { to: '/send', label: 'Try again' }
+  const link = toast.kind !== 'unsent' ? { to: '/inbox', label: 'View', name: 'View in Inbox' } : { to: '/send', label: 'Try again' }
 
   return (
     <li
@@ -62,7 +69,7 @@ function OneToast({ toast, still, onClose }: { toast: Item; still: boolean; onCl
         if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false)
       }}
     >
-      {toast.kind === 'recipe' && (
+      {toast.kind !== 'unsent' && (
         <span className="toast-head">
           <Head src={toast.face ?? null} size={40} />
           <span className="toast-dot" />

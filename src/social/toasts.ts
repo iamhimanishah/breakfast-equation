@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from 'react'
 
-/** What a toast tells: a recipe that came in (with the sender's face, if any), or a send that failed after its page was left. */
-export type ToastNews = { kind: 'recipe'; name: string; title: string; face?: string | null } | { kind: 'unsent'; names: string[] }
+/**
+ * What a toast tells: a recipe that came in (with the sender's face, if any), a recipe opened as the
+ * Inbox was left and now waiting there, or a send that failed after its page was left.
+ */
+export type ToastNews =
+  | { kind: 'recipe'; name: string; title: string; face?: string | null }
+  | { kind: 'ready'; name: string; face?: string | null }
+  | { kind: 'unsent'; names: string[] }
 export type Toast = ToastNews & { id: number }
 
 /** At most this many show at a time; a new one pushes out the oldest. */

@@ -1,9 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { ApiError, faceUrl, messageOf, openRecipe, type InboxCard, type OpenedRecipe } from '../api.ts'
+import { useAuth } from '../auth-context.ts'
 import Head from '../Head.tsx'
 import { Page } from '../pages.tsx'
 import { usePrefersReducedMotion } from '../reduced-motion.ts'
+import { pushToast } from '../toasts.ts'
 import StoryViewer from '../viewer/StoryViewer.tsx'
+import { openingNow, startOpen, watchKept, type Kept } from './kept.ts'
 import { useInbox } from './useInbox.ts'
 import './inbox.css'
 
@@ -17,19 +20,37 @@ type Held = { card: InboxCard; at: number }
 /** The recipes waiting for this person, each a sealed card that plays once in the viewer. */
 export default function Inbox() {
   const { cards, remove } = useInbox()
+  const ownerId = useAuth().me?.id ?? ''
   const reduced = usePrefersReducedMotion()
-  const [opening, setOpening] = useState<string | null>(null)
+  // An open can still be on its way from before the page was left.
+  const [opening, setOpening] = useState<string | null>(openingNow)
   const [watching, setWatching] = useState<(Held & { recipe: OpenedRecipe }) | null>(null)
   const [fading, setFading] = useState<Held | null>(null)
   const [said, setSaid] = useState('')
   // The place in the list whose card takes focus once a card has gone, or null.
   const [focusAt, setFocusAt] = useState<{ at: number } | null>(null)
-  const busy = useRef(false)
+  // The card this page opened and where it stood, so its result goes back to that place.
+  const tapped = useRef<{ id: string; at: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const fadeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => () => clearTimeout(fadeTimer.current), [])
+
+  // An open's result: this page's own, or one that settled while the page was away. A kept recipe
+  // plays at once; a kept error is said once.
+  const settled = useEffectEvent((k: Kept) => {
+    setOpening(null)
+    const here = tapped.current?.id === k.card.id ? tapped.current.at : null
+    tapped.current = null
+    if ('recipe' in k) {
+      setWatching({ card: k.card, at: here ?? 0, recipe: k.recipe })
+      return
+    }
+    setSaid(messageOf(k.error))
+    if (here !== null && isGone(k.error)) setFocusAt({ at: here })
+  })
+  useEffect(() => watchKept(ownerId, settled), [ownerId])
 
   // After the viewer has handed focus back to its opener, which is on its way out.
   useEffect(() => {
@@ -44,25 +65,24 @@ export default function Inbox() {
   for (const h of held) shown.splice(Math.min(h.at, shown.length), 0, h.card)
 
   async function watch(card: InboxCard) {
-    // One open at a time: a second tap, or a tap on another card, waits for this one.
-    if (busy.current) return
-    busy.current = true
+    // One open at a time, even across leaving the page and coming back.
+    if (openingNow() !== null) return
+    tapped.current = { id: card.id, at: shown.findIndex((c) => c.id === card.id) }
     setOpening(card.id)
     setSaid('')
-    const at = shown.findIndex((c) => c.id === card.id)
+    const settle = startOpen(card, ownerId)
+    let result: { recipe: OpenedRecipe } | { error: unknown }
     try {
-      const recipe = await openRecipe(card.id)
-      remove(card.id)
-      setWatching({ card, at, recipe })
-    } catch (e) {
-      setSaid(messageOf(e))
-      if (e instanceof ApiError && e.code === 'gone') {
-        remove(card.id)
-        setFocusAt({ at })
-      }
-    } finally {
-      busy.current = false
-      setOpening(null)
+      result = { recipe: await openRecipe(card.id) }
+    } catch (error) {
+      result = { error }
+    }
+    // Opened here or anywhere else: the card is gone from the server either way.
+    if ('recipe' in result || isGone(result.error)) remove(card.id)
+    // Off the page: the recipe waits for the Inbox, and a toast says so.
+    if (settle(result) === 'kept' && 'recipe' in result) {
+      const { from } = result.recipe
+      pushToast(ownerId, { kind: 'ready', name: from.name, face: from.faceKey && faceUrl(from.id, from.faceKey) })
     }
   }
 
@@ -111,6 +131,8 @@ export default function Inbox() {
     </div>
   )
 }
+
+const isGone = (e: unknown) => e instanceof ApiError && e.code === 'gone'
 
 type SealProps = { card: InboxCard; opening: boolean; fading: boolean; onOpen(): void }
 
