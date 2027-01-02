@@ -242,6 +242,19 @@ test('a new step starts at its top', async () => {
   expect(scroll.scrollTop).toBe(0)
 })
 
+test('the hint says how to go on and back, and on the last step only how to go back', async () => {
+  await open()
+  const hints = () => [...document.querySelectorAll('.story-hint')].map((p) => p.textContent)
+  const both = ['Click right or press → for the next step. Click left or press ← to go back.', 'Tap right for the next step, left to go back.']
+  expect(hints()).toEqual(both)
+  key('ArrowRight')
+  expect(hints()).toEqual(both)
+  key('ArrowRight')
+  expect(hints()).toEqual(['Click left or press ← to go back.', 'Tap left to go back.'])
+  key('ArrowLeft')
+  expect(hints()).toEqual(both)
+})
+
 describe('closing', () => {
   const last = () => {
     key('ArrowRight')
@@ -384,6 +397,16 @@ describe('media', () => {
     expect(live.textContent).toBe("Step 2 of 2ServeThis video can't be shown.")
     // Read once: the copy on the screen is hidden from screen readers.
     expect(document.querySelector('.story-media-failed')!.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  test('going back on step 1 keeps a photo that failed, and says so only once', async () => {
+    await open({ steps: [STEPS[1], STEPS[0]] })
+    fireEvent.error(screen.getByRole('img', { name: 'Photo the sender added for this step' }))
+    key('ArrowLeft')
+    fireEvent.click(screen.getByRole('heading', { level: 2 }), { clientX: window.innerWidth * 0.1, detail: 1 })
+    await userEvent.click(button('Previous step'))
+    expect(document.querySelector('.story-media img')).toBeNull()
+    expect(document.querySelector('.story-media-failed')!.textContent).toBe("This photo can't be shown.")
   })
 
   test("a step whose photo is gone shows the words and This photo can't be shown", async () => {
