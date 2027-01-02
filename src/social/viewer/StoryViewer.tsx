@@ -23,19 +23,32 @@ const BACK = 0.35
 /** A recipe played one step at a time, over the whole screen. */
 export default function StoryViewer({ title, from, steps, preview = false, onClose }: Props) {
   const [at, setAt] = useState(0)
+  // The step whose photo or video failed to load. A step left and come back to tries again.
+  const [failedAt, setFailedAt] = useState<number | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const next = useRef<HTMLButtonElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const countId = useId()
+  const textId = useId()
+  // Set once onClose has been called, so that nothing calls it again.
+  const closed = useRef(false)
   const step = steps[at]
   const last = at === steps.length - 1
   const head = from.faceKey ? faceUrl(from.id, from.faceKey) : null
+  const failed = step.media !== undefined && (step.media.url === null || failedAt === at)
+
+  function close(finished: boolean) {
+    if (closed.current) return
+    closed.current = true
+    onClose(finished)
+  }
 
   // Without a `cancel` first, as browsers do on a second Escape.
-  const onClosedByBrowser = useEffectEvent(() => onClose(false))
+  const onClosedByBrowser = useEffectEvent(() => close(false))
   useLayoutEffect(() => {
     const el = dialog.current!
+    closed.current = false
     const opener = document.activeElement as HTMLElement | null
     // The event comes late in a browser, when the dialog may be open again (StrictMode).
     const onClosed = () => {
@@ -46,6 +59,7 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
     el.addEventListener('close', onClosed)
     return () => {
       el.removeEventListener('close', onClosed)
+      closed.current = true
       el.close()
       opener?.focus()
     }
@@ -58,10 +72,25 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
     if (!dialog.current!.contains(document.activeElement)) next.current!.focus()
   }, [at])
 
-  const back = () => setAt((n) => Math.max(n - 1, 0))
-  const forward = () => (last ? onClose(true) : setAt(at + 1))
+  const go = (n: number) => {
+    setAt(n)
+    setFailedAt(null)
+  }
+  const back = () => go(Math.max(at - 1, 0))
+  // Past the last step nothing happens: only its button finishes (Himani, 2026-12-30).
+  const forward = () => {
+    if (!last) go(at + 1)
+  }
+
+  /** The step's file can't be shown. If the video had focus, it would be lost with it. */
+  function onMediaFailed(hadFocus: boolean) {
+    if (hadFocus) next.current!.focus()
+    setFailedAt(at)
+  }
 
   function onKeyDown(e: KeyboardEvent) {
+    // A held key would run through the steps.
+    if (e.repeat) return
     // A video's controls use the arrows, and with a modifier they are the browser's.
     if (e.target instanceof HTMLVideoElement || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -70,10 +99,17 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
     else back()
   }
 
-  /** The content lies over the two buttons, to be able to scroll, so it does their work. A swipe is no click. */
+  /**
+   * The content lies over the two buttons, to be able to scroll, so it does their work. A swipe is no click.
+   * A tap on the video, or anywhere in its box, plays or pauses it. A screen reader's click has no detail
+   * or sits at x = 0, so it never goes back; the Previous step button does that.
+   */
   function onTap(e: MouseEvent) {
     if (e.target instanceof HTMLVideoElement) return
-    if (e.clientX < window.innerWidth * BACK) back()
+    const box = scroller.current!.querySelector('video')?.getBoundingClientRect()
+    if (box && box.width > 0 && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) return
+    const pointer = e.detail > 0 && e.clientX > 0
+    if (pointer && e.clientX < window.innerWidth * BACK) back()
     else forward()
   }
 
@@ -82,14 +118,15 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
       ref={dialog}
       className="story"
       aria-labelledby={titleId}
+      aria-describedby={textId}
       onKeyDown={onKeyDown}
       onCancel={(e) => {
         e.preventDefault()
-        onClose(false)
+        close(false)
       }}
     >
       <button type="button" className="story-zone story-zone-back" aria-label="Previous step" aria-disabled={at === 0 || undefined} onClick={back} />
-      <button ref={next} type="button" className="story-zone story-zone-next" aria-label="Next step" onClick={forward} />
+      <button ref={next} type="button" className="story-zone story-zone-next" aria-label="Next step" aria-disabled={last || undefined} onClick={forward} />
 
       <div className="story-layer">
         <div className="story-top">
@@ -101,13 +138,15 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
           <div className="story-who">
             <Head src={head} size={44} />
             <div className="story-names">
-              <div className="story-from">{from.name}</div>
-              <div id={titleId} className="story-title">
+              <div className="story-from" dir="auto">
+                {from.name}
+              </div>
+              <div id={titleId} className="story-title" dir="auto">
                 {title}
               </div>
             </div>
             {preview && <span className="pill story-pill">Preview. Doesn't use their watch.</span>}
-            <button type="button" className="icon-btn story-close" aria-label="Close recipe" onClick={() => onClose(false)}>
+            <button type="button" className="icon-btn story-close" aria-label="Close recipe" onClick={() => close(false)}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false">
                 <path d="M6 6l12 12M18 6 6 18" />
               </svg>
@@ -122,13 +161,16 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
               <div id={countId} className="story-count">
                 Step {at + 1} of {steps.length}
               </div>
-              <h2 className="story-text">{step.text}</h2>
+              <h2 id={textId} className="story-text" dir="auto">
+                {step.text}
+              </h2>
+              {failed && <p className="sr-only">{cantShow(step.media!.type)}</p>}
             </div>
             <div className="story-pictures">
               <div className="story-figure">
                 <Figure action={step.action} head={head} label={`${from.name}, ${step.action}`} />
               </div>
-              {step.media && <StoryMedia key={at} media={step.media} by={preview ? 'you' : from.name} />}
+              {step.media && <StoryMedia key={at} media={step.media} failed={failed} onFailed={onMediaFailed} by={preview ? 'you' : from.name} />}
             </div>
           </div>
         </div>
@@ -137,7 +179,7 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
           <p className="story-hint story-hint-mouse">Click right or press → for the next step. Click left or press ← to go back.</p>
           <p className="story-hint story-hint-touch">Tap right for the next step, left to go back.</p>
           {last && (
-            <button type="button" className="btn story-finish" onClick={() => onClose(true)}>
+            <button type="button" className="btn story-finish" onClick={() => close(true)}>
               {preview ? 'Close preview' : 'Finish recipe'}
             </button>
           )}
@@ -147,35 +189,54 @@ export default function StoryViewer({ title, from, steps, preview = false, onClo
   )
 }
 
-/** The sender's photo or video for one step. A friend's browser may not be able to show it, and a null url is a file that is gone. */
-function StoryMedia({ media: { url, type }, by }: { media: NonNullable<StoryStep['media']>; by: string }) {
-  const reduced = usePrefersReducedMotion()
-  const [failed, setFailed] = useState(false)
+const cantShow = (type: 'image' | 'video') => (type === 'image' ? "This photo can't be shown." : "This video can't be shown.")
 
+type MediaProps = {
+  media: NonNullable<StoryStep['media']>
+  /** A friend's browser may not be able to show it, and a null url is a file that is gone. */
+  failed: boolean
+  onFailed(hadFocus: boolean): void
+  by: string
+}
+
+/** The sender's photo or video for one step. */
+function StoryMedia({ media: { url, type }, failed, onFailed, by }: MediaProps) {
+  const reduced = usePrefersReducedMotion()
+  const fail = (el: HTMLElement) => onFailed(el.contains(document.activeElement))
+
+  // Screen readers hear this in the step's live region.
   if (failed || url === null) {
-    return <p className="story-media story-media-failed">{type === 'image' ? "This photo can't be shown here." : "This video can't play here."}</p>
+    return (
+      <p className="story-media story-media-failed" aria-hidden="true">
+        {cantShow(type)}
+      </p>
+    )
   }
   return (
     <figure className="story-media">
       {type === 'image' ? (
-        <img src={url} alt="Photo the sender added for this step" onError={() => setFailed(true)} />
+        <img src={url} alt="Photo the sender added for this step" onError={(e) => fail(e.currentTarget)} />
       ) : (
         <video
           src={url}
           aria-label="Video the sender added for this step"
           controls
+          controlsList="nodownload"
+          disablePictureInPicture
           autoPlay={!reduced}
           muted
           loop
           playsInline
-          onError={() => setFailed(true)}
+          onError={(e) => fail(e.currentTarget)}
           // No picture: a codec this browser lacks, when it can still play the sound.
           onLoadedMetadata={(e) => {
-            if (e.currentTarget.videoWidth === 0) setFailed(true)
+            if (e.currentTarget.videoWidth === 0) fail(e.currentTarget)
           }}
         />
       )}
-      <figcaption>Added by {by}</figcaption>
+      <figcaption>
+        Added by <bdi>{by}</bdi>
+      </figcaption>
     </figure>
   )
 }

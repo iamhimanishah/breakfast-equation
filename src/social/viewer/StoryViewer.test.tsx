@@ -139,7 +139,8 @@ test('the two buttons go on and back, and Previous step says when there is nothi
 
 test('a tap on the content goes back in the left 35% of the screen and on anywhere else', async () => {
   await open()
-  const at = (share: number, on: Element) => fireEvent.click(on, { clientX: window.innerWidth * share })
+  // A pointer's click: a screen reader's has detail 0.
+  const at = (share: number, on: Element) => fireEvent.click(on, { clientX: window.innerWidth * share, detail: 1 })
   at(0.36, screen.getByRole('heading', { level: 2 }))
   expect(shows(2)).toBe(true)
   at(0.34, screen.getByRole('img', { name: 'Ari, fry' }))
@@ -341,7 +342,7 @@ describe('media', () => {
     expect(document.querySelector('video, .story-media img')).toBeNull()
     key('ArrowRight')
     expect(screen.getByRole('img', { name: 'Photo the sender added for this step' }).getAttribute('src')).toBe('blob:photo')
-    expect(screen.getByText('Added by Ari')).toBeTruthy()
+    expect(document.querySelector('figcaption')!.textContent).toBe('Added by Ari')
     expect(video()).toBeNull()
     key('ArrowRight')
     expect(screen.queryByRole('img', { name: 'Photo the sender added for this step' })).toBeNull()
@@ -394,7 +395,7 @@ describe('media', () => {
 
   test('in a preview the sender is you', async () => {
     render(<StoryViewer title="Eggs" from={{ ...ARI, name: 'You' }} steps={[STEPS[1]]} preview onClose={onClose} />)
-    expect(screen.getByText('Added by you')).toBeTruthy()
+    expect(document.querySelector('figcaption')!.textContent).toBe('Added by you')
   })
 
   test('under reduced motion a video waits to be started', async () => {
@@ -407,9 +408,9 @@ describe('media', () => {
   test('a photo that cannot load says so in its place, and the step carries on', async () => {
     await open({ steps: [STEPS[1]] })
     fireEvent.error(screen.getByRole('img', { name: 'Photo the sender added for this step' }))
-    expect(screen.getByText("This photo can't be shown.")).toBeTruthy()
+    expect(screen.getByText("This photo can't be shown.", { selector: '.story-media-failed' })).toBeTruthy()
     expect(document.querySelector('.story-media img')).toBeNull()
-    expect(screen.queryByText('Added by Ari')).toBeNull()
+    expect(document.querySelector('figcaption')).toBeNull()
     expect(screen.getByRole('img', { name: 'Ari, fry' })).toBeTruthy()
   })
 
@@ -420,11 +421,11 @@ describe('media', () => {
         { text: 'Serve', action: 'serve', media: { url: null, type: 'video' } },
       ],
     })
-    expect(screen.getByText("This photo can't be shown.")).toBeTruthy()
+    expect(screen.getByText("This photo can't be shown.", { selector: '.story-media-failed' })).toBeTruthy()
     expect(document.querySelector('.story-media img')).toBeNull()
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Fry them')
     key('ArrowRight')
-    expect(screen.getByText("This video can't be shown.")).toBeTruthy()
+    expect(screen.getByText("This video can't be shown.", { selector: '.story-media-failed' })).toBeTruthy()
     expect(video()).toBeNull()
   })
 
@@ -439,7 +440,7 @@ describe('media', () => {
   test('so does a video', async () => {
     await open({ steps: [STEPS[2]] })
     fireEvent.error(video()!)
-    expect(screen.getByText("This video can't be shown.")).toBeTruthy()
+    expect(screen.getByText("This video can't be shown.", { selector: '.story-media-failed' })).toBeTruthy()
     expect(video()).toBeNull()
   })
 
@@ -447,6 +448,6 @@ describe('media', () => {
   test('and a video with no picture', async () => {
     await open({ steps: [STEPS[2]] })
     fireEvent.loadedMetadata(video()!)
-    expect(screen.getByText("This video can't be shown.")).toBeTruthy()
+    expect(screen.getByText("This video can't be shown.", { selector: '.story-media-failed' })).toBeTruthy()
   })
 })

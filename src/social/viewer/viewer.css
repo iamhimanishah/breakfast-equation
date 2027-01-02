@@ -258,6 +258,26 @@
   outline-offset: -6px;
 }
 
+/* Next step fills most of the screen and lies under the content, so its ring is the screen's own:
+   3 px of white on the dark ground, in the margin the content keeps, over none of the media. */
+.social-app .story .story-zone-next:focus-visible {
+  outline: none;
+}
+
+.social-app .story:has(.story-zone-next:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: 3;
+  border: 3px solid var(--neutral-0);
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+.social-app .story-zone[aria-disabled="true"] {
+  cursor: default;
+}
+
 /* A narrow screen: the figure and the media share a row, with the text below. */
 @media (max-width: 639px) {
   .social-app .story-layer {
